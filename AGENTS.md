@@ -1,0 +1,12 @@
+# Working on Time-Travel Whiteboard
+
+- Read the project brief, delivery plan, and current issue before making changes. Read the phase's design note when it exists.
+- Work through one agreed learning checkpoint at a time. Explain the goal and how to verify it before making changes. Show the result and give the owner a chance to run the check, interpret it, or explain the decision before advancing.
+- Before starting a design or implementation checkpoint, teach the concepts it depends on. Explain the problem, why the proposed approach fits this project, and how we will verify it. Use a small whiteboard example and give the owner a chance to ask questions or reason through a trade-off before building.
+- When a credible alternative could improve the design, compare it with the current approach. Recommend one for this milestone and explain what it gains, what it costs, and what evidence would change the recommendation. Raise material concerns about existing decisions and let the owner decide whether to revisit them.
+- When a check fails, show the evidence and help the owner form and test a hypothesis. Match the amount of help to what the owner wants to practice.
+- Keep each change focused on the issue's acceptance criteria. Call out changes to scope or design before implementing them.
+- The project owner defines the event schema, sequence allocation, conflict rules, snapshot and fork semantics, reconnect protocol, and correctness invariants. Help by reviewing proposals, asking about failure cases, and translating approved invariants into tests. Leave those design decisions with the owner.
+- For a behavior change, start with a test that can fail for the expected reason. Make the behavior pass, then refactor with the tests green. For infrastructure work, start by defining a reproducible verification check.
+- Run the relevant checks documented in the README. Report the test or check used, the failure observed before the change when applicable, and the final verification results.
+- In handoffs, include what changed, how to demonstrate it, and any design choice the owner should be able to explain. Keep merge and release decisions with the owner.
