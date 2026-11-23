@@ -9,4 +9,5 @@
 - The project owner defines the event schema, sequence allocation, conflict rules, snapshot and fork semantics, reconnect protocol, and correctness invariants. Help by reviewing proposals, asking about failure cases, and translating approved invariants into tests. Leave those design decisions with the owner.
 - For a behavior change, start with a test that can fail for the expected reason. Make the behavior pass, then refactor with the tests green. For infrastructure work, start by defining a reproducible verification check.
 - Run the relevant checks documented in the README. Report the test or check used, the failure observed before the change when applicable, and the final verification results.
+- The project owner reviews and runs the Java backend in IntelliJ IDEA. Include the relevant Java class or test and how to run it in IntelliJ in backend handoffs. Use the Maven Wrapper for the command-line and CI verification.
 - In handoffs, include what changed, how to demonstrate it, and any design choice the owner should be able to explain. Keep merge and release decisions with the owner.
