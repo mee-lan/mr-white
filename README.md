@@ -14,4 +14,20 @@ Install JDK 21 and make sure `./mvnw --version` reports Java 21.
 
 This runs the startup test and checks for wildcard imports in main and test code.
 
-In IntelliJ IDEA, import the root `pom.xml` as a Maven project and select JDK 21 as the Project SDK. Run `WhiteboardApplication.main()` to start the server or `WhiteboardApplicationTest` to run the startup test.
+In IntelliJ IDEA, import the root `pom.xml` as a Maven project and select JDK 21 as the Project SDK. Run `WhiteboardApplicationTest` to check web server startup independently of PostgreSQL.
+
+## Run with local PostgreSQL
+
+Start the development database and wait for it to accept connections:
+
+```sh
+docker compose up -d --wait postgres
+```
+
+Run `WhiteboardApplication.main()` in IntelliJ IDEA with `--spring.profiles.active=local` in **Program arguments**, or use the Maven Wrapper:
+
+```sh
+./mvnw spring-boot:run -Dspring-boot.run.profiles=local
+```
+
+The `local` profile connects to the Compose database at `127.0.0.1:5433`. Flyway applies the SQL migrations during startup.
