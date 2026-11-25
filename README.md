@@ -6,15 +6,23 @@ The project is in kickoff. Start with the [project brief](docs/project-brief.md)
 
 ## Verify locally
 
-Install JDK 21 and make sure `./mvnw --version` reports Java 21.
+Install JDK 21 and make sure `./mvnw --version` reports Java 21. Start Docker before running the full build.
 
 ```sh
 ./mvnw -B verify
 ```
 
-This runs the startup test and checks for wildcard imports in main and test code.
+This runs both startup tests and checks for wildcard imports in main and test code. `PostgreSqlStartupTest` uses Testcontainers to start a fresh PostgreSQL 17 database and check that Flyway applies `V1`. The development Compose service can be stopped while this test runs.
 
-In IntelliJ IDEA, import the root `pom.xml` as a Maven project and select JDK 21 as the Project SDK. Run `WhiteboardApplicationTest` to check web server startup independently of PostgreSQL.
+If you use Docker Desktop on Linux, point Testcontainers at the Desktop socket:
+
+```sh
+export DOCKER_HOST="$(docker context inspect desktop-linux --format '{{.Endpoints.docker.Host}}')"
+export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
+./mvnw -B verify
+```
+
+In IntelliJ IDEA, import the root `pom.xml` as a Maven project and select JDK 21 as the Project SDK. Run `PostgreSqlStartupTest` for the database startup check, or `WhiteboardApplicationTest` for the web startup check. For Docker Desktop on Linux, use the same two environment variables in the `PostgreSqlStartupTest` run configuration. Use the resolved Docker socket URI as the `DOCKER_HOST` value.
 
 ## Run with local PostgreSQL
 
@@ -31,3 +39,11 @@ Run `WhiteboardApplication.main()` in IntelliJ IDEA with `--spring.profiles.acti
 ```
 
 The `local` profile connects to the Compose database at `127.0.0.1:5433`. Flyway applies the SQL migrations during startup.
+
+With the app running, check its health and PostgreSQL connectivity:
+
+```sh
+curl -i http://localhost:8080/actuator/health
+```
+
+Expect HTTP `200` with `UP` for both the overall status and the `db` component.
