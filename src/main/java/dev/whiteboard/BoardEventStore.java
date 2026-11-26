@@ -1,0 +1,33 @@
+package dev.whiteboard;
+
+import java.util.UUID;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
+
+@Repository
+class BoardEventStore {
+
+    private final JdbcTemplate jdbc;
+
+    BoardEventStore(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @Transactional
+    public long appendStroke(UUID boardId, String payload) {
+        long sequence = jdbc.queryForObject("""
+                UPDATE whiteboard.boards
+                SET last_sequence = last_sequence + 1
+                WHERE id = ?
+                RETURNING last_sequence
+                """, Long.class, boardId);
+
+        jdbc.update("""
+                INSERT INTO whiteboard.board_events (board_id, sequence, event_type, payload)
+                VALUES (?, ?, 'StrokeAdded', CAST(? AS jsonb))
+                """, boardId, sequence, payload);
+        return sequence;
+    }
+}
