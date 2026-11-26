@@ -1,0 +1,74 @@
+package dev.whiteboard;
+
+import java.util.List;
+import java.util.UUID;
+
+import org.springframework.dao.EmptyResultDataAccessException;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.json.JsonMapper;
+
+@RestController
+class BoardController {
+
+    private final BoardEventStore events;
+    private final JsonMapper json;
+
+    BoardController(BoardEventStore events, JsonMapper json) {
+        this.events = events;
+        this.json = json;
+    }
+
+    @PostMapping("/boards/{boardId}/strokes")
+    @ResponseStatus(HttpStatus.CREATED)
+    StrokeSaved saveStroke(@PathVariable("boardId") UUID boardId, @RequestBody Stroke stroke) {
+        if (!stroke.isValid()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "A stroke needs valid points, a color, and a positive width");
+        }
+
+        String payload = json.writeValueAsString(stroke);
+        try {
+            return new StrokeSaved(events.appendStroke(boardId, payload));
+        } catch (EmptyResultDataAccessException exception) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Board not found", exception);
+        }
+    }
+
+    @GetMapping("/boards/{boardId}")
+    BoardView loadBoard(@PathVariable("boardId") UUID boardId) {
+        List<String> payloads = events.findStrokePayloads(boardId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Board not found"));
+        List<Stroke> strokes = payloads.stream().map(payload -> json.readValue(payload, Stroke.class)).toList();
+        return new BoardView(strokes);
+    }
+
+    private record Stroke(List<Point> points, String color, Double width) {
+
+        boolean isValid() {
+            return points != null && !points.isEmpty()
+                    && points.stream().allMatch(point -> point != null && point.isValid())
+                    && color != null && !color.isBlank()
+                    && width != null && Double.isFinite(width) && width > 0;
+        }
+    }
+
+    private record Point(Double x, Double y) {
+
+        boolean isValid() {
+            return x != null && y != null && Double.isFinite(x) && Double.isFinite(y);
+        }
+    }
+
+    private record StrokeSaved(long sequence) {
+    }
+
+    private record BoardView(List<Stroke> strokes) {
+    }
+}
