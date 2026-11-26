@@ -4,6 +4,8 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -17,9 +19,15 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "WHITEBOARD_MAYA_PASSWORD=" + StrokeSaveReloadTest.MAYA_PASSWORD,
+        "WHITEBOARD_LEE_PASSWORD=" + StrokeSaveReloadTest.LEE_PASSWORD
+})
 @Import(PostgreSqlStartupTest.Containers.class)
 class StrokeSaveReloadTest {
+
+    static final String MAYA_PASSWORD = "maya-test-password";
+    static final String LEE_PASSWORD = "lee-test-password";
 
     private static final String STROKE = """
             {
@@ -34,6 +42,32 @@ class StrokeSaveReloadTest {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Test
+    void requiresAuthenticationToLoadAnExistingBoard() throws Exception {
+        UUID boardId = createBoard();
+
+        try (HttpClient reader = HttpClient.newHttpClient()) {
+            HttpResponse<Void> response = reader.send(boardRequest(boardId).GET().build(),
+                    HttpResponse.BodyHandlers.discarding());
+            assertThat(response.statusCode()).as("anonymous board load HTTP status").isEqualTo(401);
+        }
+    }
+
+    @Test
+    void authenticatesBothPreCreatedAccounts() throws Exception {
+        UUID boardId = createBoard();
+
+        try (HttpClient reader = HttpClient.newHttpClient()) {
+            HttpResponse.BodyHandler<Void> discard = HttpResponse.BodyHandlers.discarding();
+            assertThat(reader.send(loadBoardRequest(boardId, "maya", MAYA_PASSWORD), discard).statusCode())
+                    .as("Maya's board load HTTP status").isEqualTo(200);
+            assertThat(reader.send(loadBoardRequest(boardId, "lee", LEE_PASSWORD), discard).statusCode())
+                    .as("Lee's board load HTTP status").isEqualTo(200);
+            assertThat(reader.send(loadBoardRequest(boardId, "maya", LEE_PASSWORD), discard).statusCode())
+                    .as("wrong password HTTP status").isEqualTo(401);
+        }
+    }
 
     @Test
     void savesStrokeToAnExistingBoard() throws Exception {
@@ -149,7 +183,17 @@ class StrokeSaveReloadTest {
     }
 
     private HttpRequest loadBoardRequest(UUID boardId) {
-        return HttpRequest.newBuilder(URI.create(boardUrl(boardId))).GET().build();
+        return loadBoardRequest(boardId, "maya", MAYA_PASSWORD);
+    }
+
+    private HttpRequest loadBoardRequest(UUID boardId, String username, String password) {
+        String credentials = Base64.getEncoder()
+                .encodeToString((username + ":" + password).getBytes(StandardCharsets.UTF_8));
+        return boardRequest(boardId).header("Authorization", "Basic " + credentials).GET().build();
+    }
+
+    private HttpRequest.Builder boardRequest(UUID boardId) {
+        return HttpRequest.newBuilder(URI.create(boardUrl(boardId)));
     }
 
     private String boardUrl(UUID boardId) {

@@ -47,3 +47,11 @@ curl -i http://localhost:8080/actuator/health
 ```
 
 Expect HTTP `200` with `UP` for both the overall status and the `db` component.
+
+To load an existing board locally, set `WHITEBOARD_MAYA_PASSWORD` and `WHITEBOARD_LEE_PASSWORD` in the application's environment before startup. Use HTTP Basic with username `maya` or `lee`:
+
+```sh
+curl -i --user maya 'http://localhost:8080/boards/<board-id>'
+```
+
+`curl` prompts for the password. The account is available only when its password is configured.
