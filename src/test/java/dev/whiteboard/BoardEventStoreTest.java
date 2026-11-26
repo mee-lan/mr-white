@@ -22,17 +22,21 @@ class BoardEventStoreTest {
     @Autowired
     private JdbcTemplate jdbc;
 
+
     @Test
     void reusesTheSequenceAfterAnAppendRollsBack() {
         UUID boardId = UUID.randomUUID();
         jdbc.update("INSERT INTO whiteboard.boards (id) VALUES (?)", boardId);
 
+        //First test rejected event returns sequence number 0
         assertThatThrownBy(() -> events.appendStroke(boardId, "{"))
                 .isInstanceOf(DataIntegrityViolationException.class);
         assertThat(jdbc.queryForObject(
                 "SELECT count(*) FROM whiteboard.board_events WHERE board_id = ?", Long.class, boardId))
                 .as("events after the rejected append").isZero();
 
+
+        //Accepted event must increment the sequence number
         String stroke = """
                 {"points": [{"x": 10, "y": 10}, {"x": 10, "y": 30}, {"x": 40, "y": 30}],
                  "color": "#0000ff", "width": 4}
