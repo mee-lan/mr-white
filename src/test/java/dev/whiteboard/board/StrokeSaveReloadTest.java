@@ -7,11 +7,17 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Iterator;
+import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import dev.whiteboard.support.PostgreSqlTestConfiguration;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.skyscreamer.jsonassert.JSONAssert;
 import org.skyscreamer.jsonassert.JSONCompareMode;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,6 +25,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -49,6 +57,12 @@ class StrokeSaveReloadTest {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private BoardEventStore events;
+
+    @Autowired
+    private PlatformTransactionManager transactions;
 
     @Test
     void requiresAuthenticationToLoadAnExistingBoard() throws Exception {
@@ -245,6 +259,74 @@ class StrokeSaveReloadTest {
                     HttpResponse.BodyHandlers.discarding());
             assertThat(unknown.statusCode()).as("load unknown board HTTP status").isEqualTo(404);
         }
+    }
+
+    @Test
+    @Timeout(15)
+    void deliversTheSavedStrokeToAnEditorOnTheSameBoard() throws Exception {
+        UUID boardId = createBoard();
+        addMember(boardId, "lee", "EDITOR");
+
+        try (HttpClient maya = clientWithCookies(); HttpClient lee = HttpClient.newHttpClient()) {
+            String token = loadCsrfToken(maya, boardId, "maya", MAYA_PASSWORD);
+            HttpResponse<Stream<String>> response = lee.send(boardUpdatesRequest(boardId)
+                    .header("Authorization", basicAuthorization("lee", LEE_PASSWORD)).build(),
+                    HttpResponse.BodyHandlers.ofLines());
+
+            try (Stream<String> stream = response.body()) {
+                assertThat(response.statusCode()).as("board stream HTTP status").isEqualTo(200);
+                Iterator<String> lines = stream.iterator();
+                assertThat(readEvent(lines)).contains("event:ready");
+
+                // Roll back after the store publishes the in-process event.
+                new TransactionTemplate(transactions).executeWithoutResult(status -> {
+                    assertThat(events.appendStroke(boardId, "maya", RED_LINE)).hasValue(1L);
+                    status.setRollbackOnly();
+                });
+
+                HttpResponse<Void> saved = maya.send(saveStrokeRequest(boardId, STROKE, token),
+                        HttpResponse.BodyHandlers.discarding());
+                assertThat(saved.statusCode()).isEqualTo(201);
+
+                List<String> stroke = readEvent(lines);
+                assertThat(stroke).contains("id:1", "event:StrokeAdded");
+                String payload = stroke.stream().filter(line -> line.startsWith("data:"))
+                        .findFirst().orElseThrow().substring("data:".length());
+                JSONAssert.assertEquals(STROKE, payload, JSONCompareMode.STRICT_ORDER);
+            }
+        }
+    }
+
+    @Test
+    @Timeout(15)
+    void requiresBoardMembershipToSubscribe() throws Exception {
+        UUID boardId = createBoard();
+
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            HttpResponse.BodyHandler<Void> discard = HttpResponse.BodyHandlers.discarding();
+            HttpRequest signedIn = boardUpdatesRequest(boardId)
+                    .header("Authorization", basicAuthorization("lee", LEE_PASSWORD)).build();
+            assertThat(client.send(signedIn, discard).statusCode()).as("nonmember subscription").isEqualTo(403);
+            assertThat(client.send(boardUpdatesRequest(boardId).build(), discard).statusCode())
+                    .as("anonymous subscription").isEqualTo(401);
+        }
+    }
+
+    private List<String> readEvent(Iterator<String> lines) {
+        List<String> event = new ArrayList<>();
+        while (lines.hasNext()) {
+            String line = lines.next();
+            if (line.isEmpty()) {
+                return event;
+            }
+            event.add(line);
+        }
+        throw new AssertionError("Board stream ended before the next event");
+    }
+
+    private HttpRequest.Builder boardUpdatesRequest(UUID boardId) {
+        return HttpRequest.newBuilder(URI.create(boardUrl(boardId) + "/events"))
+                .header("Accept", "text/event-stream").timeout(Duration.ofSeconds(5)).GET();
     }
 
     private UUID createBoard() {

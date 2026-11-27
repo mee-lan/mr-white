@@ -21,7 +21,7 @@ class BoardSecurity {
 
     @Bean
     SecurityFilterChain boardSecurityFilterChain(HttpSecurity http) {
-        return http.securityMatcher("/boards/{boardId}", "/boards/{boardId}/strokes")
+        return http.securityMatcher("/boards/{boardId}", "/boards/{boardId}/strokes", "/boards/{boardId}/events")
                 .authorizeHttpRequests(requests -> requests.anyRequest().authenticated())
                 .httpBasic(Customizer.withDefaults())
                 // Each request supplies credentials. The session stores the CSRF token.
