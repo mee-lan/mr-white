@@ -2,23 +2,20 @@ package dev.whiteboard;
 
 import java.util.UUID;
 
+import dev.whiteboard.support.PostgreSqlTestConfiguration;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@Import(PostgreSqlStartupTest.Containers.class)
+@Import(PostgreSqlTestConfiguration.class)
 class PostgreSqlStartupTest {
 
     @LocalServerPort
@@ -54,15 +51,5 @@ class PostgreSqlStartupTest {
         assertThat(jdbc.update(insertEvent, firstBoard)).isEqualTo(1);
         assertThat(jdbc.update(insertEvent, secondBoard)).isEqualTo(1);
         assertThatThrownBy(() -> jdbc.update(insertEvent, firstBoard)).isInstanceOf(DuplicateKeyException.class);
-    }
-
-    @TestConfiguration(proxyBeanMethods = false)
-    static class Containers {
-
-        @Bean
-        @ServiceConnection
-        PostgreSQLContainer postgres() {
-            return new PostgreSQLContainer("postgres:17");
-        }
     }
 }

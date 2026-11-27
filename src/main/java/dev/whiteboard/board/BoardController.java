@@ -1,10 +1,13 @@
-package dev.whiteboard;
+package dev.whiteboard.board;
 
+import java.security.Principal;
 import java.util.List;
 import java.util.UUID;
 
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -27,7 +30,8 @@ class BoardController {
 
     @PostMapping("/boards/{boardId}/strokes")
     @ResponseStatus(HttpStatus.CREATED)
-    StrokeSaved saveStroke(@PathVariable("boardId") UUID boardId, @RequestBody Stroke stroke) {
+    StrokeSaved saveStroke(@PathVariable("boardId") UUID boardId, @RequestBody Stroke stroke, Principal caller,
+            CsrfToken csrfToken, HttpServletResponse response) {
         if (!stroke.isValid()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "A stroke needs valid points, a color, and a positive width");
@@ -35,17 +39,30 @@ class BoardController {
 
         String payload = json.writeValueAsString(stroke);
         try {
-            return new StrokeSaved(events.appendStroke(boardId, payload));
+            long sequence = events.appendStroke(boardId, caller.getName(), payload)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Editor role required"));
+            // Basic authentication can clear the token that arrived with the request.
+            response.setHeader(csrfToken.getHeaderName(), csrfToken.getToken());
+            return new StrokeSaved(sequence);
         } catch (EmptyResultDataAccessException exception) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Board not found", exception);
         }
     }
 
     @GetMapping("/boards/{boardId}")
-    BoardView loadBoard(@PathVariable("boardId") UUID boardId) {
-        List<String> payloads = events.findStrokePayloads(boardId)
+    BoardView loadBoard(@PathVariable("boardId") UUID boardId, Principal caller,
+            CsrfToken csrfToken, HttpServletResponse response) {
+        BoardEventStore.BoardRead board = events.findBoardStrokes(boardId, caller.getName())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Board not found"));
-        List<Stroke> strokes = payloads.stream().map(payload -> json.readValue(payload, Stroke.class)).toList();
+        if (!board.member()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Board membership required");
+        }
+
+        List<Stroke> strokes = board.strokePayloads().stream()
+                .map(payload -> json.readValue(payload, Stroke.class))
+                .toList();
+        // The client uses this token for its first stroke save.
+        response.setHeader(csrfToken.getHeaderName(), csrfToken.getToken());
         return new BoardView(strokes);
     }
 
