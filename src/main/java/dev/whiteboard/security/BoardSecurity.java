@@ -1,4 +1,4 @@
-package dev.whiteboard;
+package dev.whiteboard.security;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;

@@ -1,4 +1,4 @@
-package dev.whiteboard;
+package dev.whiteboard.board;
 
 import java.util.ArrayList;
 import java.util.List;

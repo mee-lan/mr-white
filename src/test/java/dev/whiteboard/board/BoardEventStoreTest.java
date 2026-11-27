@@ -1,7 +1,8 @@
-package dev.whiteboard;
+package dev.whiteboard.board;
 
 import java.util.UUID;
 
+import dev.whiteboard.support.PostgreSqlTestConfiguration;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -13,7 +14,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
-@Import(PostgreSqlStartupTest.Containers.class)
+@Import(PostgreSqlTestConfiguration.class)
 class BoardEventStoreTest {
 
     @Autowired

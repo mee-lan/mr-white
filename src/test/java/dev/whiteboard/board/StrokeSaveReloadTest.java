@@ -1,4 +1,4 @@
-package dev.whiteboard;
+package dev.whiteboard.board;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.UUID;
 
+import dev.whiteboard.support.PostgreSqlTestConfiguration;
 import org.junit.jupiter.api.Test;
 import org.skyscreamer.jsonassert.JSONAssert;
 import org.skyscreamer.jsonassert.JSONCompareMode;
@@ -23,7 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         "WHITEBOARD_MAYA_PASSWORD=" + StrokeSaveReloadTest.MAYA_PASSWORD,
         "WHITEBOARD_LEE_PASSWORD=" + StrokeSaveReloadTest.LEE_PASSWORD
 })
-@Import(PostgreSqlStartupTest.Containers.class)
+@Import(PostgreSqlTestConfiguration.class)
 class StrokeSaveReloadTest {
 
     static final String MAYA_PASSWORD = "maya-test-password";

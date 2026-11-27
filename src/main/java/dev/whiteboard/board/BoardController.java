@@ -1,4 +1,4 @@
-package dev.whiteboard;
+package dev.whiteboard.board;
 
 import java.security.Principal;
 import java.util.List;
