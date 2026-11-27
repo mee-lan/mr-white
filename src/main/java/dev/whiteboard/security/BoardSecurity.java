@@ -20,10 +20,11 @@ import org.springframework.security.web.SecurityFilterChain;
 class BoardSecurity {
 
     @Bean
-    SecurityFilterChain boardLoadSecurity(HttpSecurity http) {
-        return http.securityMatcher("/boards/{boardId}")
+    SecurityFilterChain boardSecurityFilterChain(HttpSecurity http) {
+        return http.securityMatcher("/boards/{boardId}", "/boards/{boardId}/strokes")
                 .authorizeHttpRequests(requests -> requests.anyRequest().authenticated())
                 .httpBasic(Customizer.withDefaults())
+                // Each request supplies credentials. The session stores the CSRF token.
                 .sessionManagement(sessions -> sessions.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .build();
     }

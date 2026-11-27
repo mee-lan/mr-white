@@ -1,5 +1,7 @@
 package dev.whiteboard.board;
 
+import java.io.IOException;
+import java.net.CookieManager;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -30,12 +32,16 @@ class StrokeSaveReloadTest {
     static final String MAYA_PASSWORD = "maya-test-password";
     static final String LEE_PASSWORD = "lee-test-password";
 
+    private static final String CSRF_HEADER = "X-CSRF-TOKEN";
     private static final String STROKE = """
             {
               "points": [{"x": 10, "y": 10}, {"x": 10, "y": 30}, {"x": 40, "y": 30}],
               "color": "#0000ff",
               "width": 4
             }
+            """;
+    private static final String RED_LINE = """
+            {"points": [{"x": 1, "y": 2}, {"x": 3, "y": 4}], "color": "#ff0000", "width": 2}
             """;
 
     @LocalServerPort
@@ -87,11 +93,65 @@ class StrokeSaveReloadTest {
     }
 
     @Test
+    void rejectsViewerWritesWithoutConsumingASequence() throws Exception {
+        UUID boardId = createBoard();
+        addMember(boardId, "lee", "VIEWER");
+
+        try (HttpClient editor = clientWithCookies(); HttpClient viewer = clientWithCookies()) {
+            HttpResponse.BodyHandler<String> body = HttpResponse.BodyHandlers.ofString();
+            String editorToken = loadCsrfToken(editor, boardId, "maya", MAYA_PASSWORD);
+            HttpResponse<String> firstSave = editor.send(saveStrokeRequest(boardId, STROKE, editorToken), body);
+            assertThat(firstSave.statusCode()).isEqualTo(201);
+            JSONAssert.assertEquals("{\"sequence\":1}", firstSave.body(), JSONCompareMode.LENIENT);
+
+            // With a valid token, Lee's request reaches the board permission check.
+            String viewerToken = loadCsrfToken(viewer, boardId, "lee", LEE_PASSWORD);
+            HttpRequest viewerSave = strokeRequest(boardId, RED_LINE)
+                    .header("Authorization", basicAuthorization("lee", LEE_PASSWORD))
+                    .header(CSRF_HEADER, viewerToken).build();
+            assertThat(viewer.send(viewerSave, body).statusCode())
+                    .as("viewer stroke save HTTP status").isEqualTo(403);
+
+            HttpResponse<String> reloaded = viewer.send(loadBoardRequest(boardId, "lee", LEE_PASSWORD), body);
+            assertThat(reloaded.statusCode()).isEqualTo(200);
+            JSONAssert.assertEquals("{\"strokes\":[%s]}".formatted(STROKE),
+                    reloaded.body(), JSONCompareMode.STRICT_ORDER);
+
+            String nextEditorToken = firstSave.headers().firstValue(CSRF_HEADER).orElseThrow();
+            HttpResponse<String> secondSave = editor.send(saveStrokeRequest(boardId, RED_LINE, nextEditorToken), body);
+            assertThat(secondSave.statusCode()).isEqualTo(201);
+            JSONAssert.assertEquals("{\"sequence\":2}", secondSave.body(), JSONCompareMode.LENIENT);
+        }
+    }
+
+    @Test
+    void requiresAuthenticationAndCsrfBeforeSaving() throws Exception {
+        UUID boardId = createBoard();
+
+        try (HttpClient client = clientWithCookies()) {
+            String token = loadCsrfToken(client, boardId, "maya", MAYA_PASSWORD);
+            HttpResponse.BodyHandler<Void> discard = HttpResponse.BodyHandlers.discarding();
+            HttpRequest withoutCredentials = strokeRequest(boardId, STROKE).header(CSRF_HEADER, token).build();
+            assertThat(client.send(withoutCredentials, discard).statusCode())
+                    .as("stroke save without credentials").isEqualTo(401);
+
+            HttpRequest withoutToken = strokeRequest(boardId, STROKE)
+                    .header("Authorization", basicAuthorization("maya", MAYA_PASSWORD)).build();
+            assertThat(client.send(withoutToken, discard).statusCode())
+                    .as("stroke save without CSRF token").isEqualTo(403);
+        }
+
+        assertThat(jdbc.queryForObject("SELECT last_sequence FROM whiteboard.boards WHERE id = ?",
+                Long.class, boardId)).isZero();
+    }
+
+    @Test
     void savesStrokeToAnExistingBoard() throws Exception {
         UUID boardId = createBoard();
 
-        try (HttpClient editor = HttpClient.newHttpClient()) {
-            HttpResponse<String> response = editor.send(saveStrokeRequest(boardId, STROKE),
+        try (HttpClient editor = clientWithCookies()) {
+            String token = loadCsrfToken(editor, boardId, "maya", MAYA_PASSWORD);
+            HttpResponse<String> response = editor.send(saveStrokeRequest(boardId, STROKE, token),
                     HttpResponse.BodyHandlers.ofString());
             assertThat(response.statusCode()).as("save stroke HTTP status").isEqualTo(201);
             JSONAssert.assertEquals("{\"sequence\":1}", response.body(), JSONCompareMode.LENIENT);
@@ -106,10 +166,12 @@ class StrokeSaveReloadTest {
 
     @Test
     void rejectsAnUnknownBoardWithoutCreatingIt() throws Exception {
+        UUID existingBoard = createBoard();
         UUID unknownBoard = UUID.randomUUID();
 
-        try (HttpClient editor = HttpClient.newHttpClient()) {
-            HttpResponse<Void> response = editor.send(saveStrokeRequest(unknownBoard, STROKE),
+        try (HttpClient editor = clientWithCookies()) {
+            String token = loadCsrfToken(editor, existingBoard, "maya", MAYA_PASSWORD);
+            HttpResponse<Void> response = editor.send(saveStrokeRequest(unknownBoard, STROKE, token),
                     HttpResponse.BodyHandlers.discarding());
             assertThat(response.statusCode()).as("unknown board HTTP status").isEqualTo(404);
         }
@@ -122,8 +184,9 @@ class StrokeSaveReloadTest {
     void rejectsAnIncompleteStrokeWithoutAllocatingASequence() throws Exception {
         UUID boardId = createBoard();
 
-        try (HttpClient editor = HttpClient.newHttpClient()) {
-            HttpResponse<Void> response = editor.send(saveStrokeRequest(boardId, "{}"),
+        try (HttpClient editor = clientWithCookies()) {
+            String token = loadCsrfToken(editor, boardId, "maya", MAYA_PASSWORD);
+            HttpResponse<Void> response = editor.send(saveStrokeRequest(boardId, "{}", token),
                     HttpResponse.BodyHandlers.discarding());
             assertThat(response.statusCode()).as("incomplete stroke HTTP status").isEqualTo(400);
         }
@@ -135,10 +198,11 @@ class StrokeSaveReloadTest {
     @Test
     void reloadsOneStrokeWithItsOriginalPointsColorAndThickness() throws Exception {
         UUID boardId = createBoard();
-        HttpRequest saveStroke = saveStrokeRequest(boardId, STROKE);
 
-        try (HttpClient editor = HttpClient.newHttpClient();
+        try (HttpClient editor = clientWithCookies();
                 HttpClient freshReader = HttpClient.newHttpClient()) {
+            String token = loadCsrfToken(editor, boardId, "maya", MAYA_PASSWORD);
+            HttpRequest saveStroke = saveStrokeRequest(boardId, STROKE, token);
             HttpResponse<String> saveResponse = editor.send(saveStroke, HttpResponse.BodyHandlers.ofString());
             assertThat(saveResponse.statusCode()).as("save stroke HTTP status").isBetween(200, 299);
 
@@ -154,19 +218,16 @@ class StrokeSaveReloadTest {
     @Test
     void reloadsPersistedStrokesInSequenceOrder() throws Exception {
         UUID boardId = createBoard();
-        String redLine = """
-                {"points": [{"x": 1, "y": 2}, {"x": 3, "y": 4}], "color": "#ff0000", "width": 2}
-                """;
         jdbc.update("""
                 INSERT INTO whiteboard.board_events (board_id, sequence, event_type, payload)
                 VALUES (?, 2, 'StrokeAdded', CAST(? AS jsonb)), (?, 1, 'StrokeAdded', CAST(? AS jsonb))
-                """, boardId, redLine, boardId, STROKE);
+                """, boardId, RED_LINE, boardId, STROKE);
         jdbc.update("UPDATE whiteboard.boards SET last_sequence = 2 WHERE id = ?", boardId);
 
         try (HttpClient reader = HttpClient.newHttpClient()) {
             HttpResponse<String> board = reader.send(loadBoardRequest(boardId), HttpResponse.BodyHandlers.ofString());
             assertThat(board.statusCode()).as("load persisted board HTTP status").isEqualTo(200);
-            JSONAssert.assertEquals("{\"strokes\":[%s,%s]}".formatted(STROKE, redLine),
+            JSONAssert.assertEquals("{\"strokes\":[%s,%s]}".formatted(STROKE, RED_LINE),
                     board.body(), JSONCompareMode.STRICT_ORDER);
         }
     }
@@ -198,11 +259,28 @@ class StrokeSaveReloadTest {
                 boardId, username, role);
     }
 
-    private HttpRequest saveStrokeRequest(UUID boardId, String stroke) {
+    private HttpClient clientWithCookies() {
+        return HttpClient.newBuilder().cookieHandler(new CookieManager()).build();
+    }
+
+    private String loadCsrfToken(HttpClient client, UUID boardId, String username, String password)
+            throws IOException, InterruptedException {
+        HttpResponse<Void> response = client.send(loadBoardRequest(boardId, username, password),
+                HttpResponse.BodyHandlers.discarding());
+        assertThat(response.statusCode()).as("board load for CSRF token").isEqualTo(200);
+        return response.headers().firstValue(CSRF_HEADER).orElseThrow();
+    }
+
+    private HttpRequest saveStrokeRequest(UUID boardId, String stroke, String csrfToken) {
+        return strokeRequest(boardId, stroke)
+                .header("Authorization", basicAuthorization("maya", MAYA_PASSWORD))
+                .header(CSRF_HEADER, csrfToken).build();
+    }
+
+    private HttpRequest.Builder strokeRequest(UUID boardId, String stroke) {
         return HttpRequest.newBuilder(URI.create(boardUrl(boardId) + "/strokes"))
                 .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(stroke))
-                .build();
+                .POST(HttpRequest.BodyPublishers.ofString(stroke));
     }
 
     private HttpRequest loadBoardRequest(UUID boardId) {
@@ -210,9 +288,12 @@ class StrokeSaveReloadTest {
     }
 
     private HttpRequest loadBoardRequest(UUID boardId, String username, String password) {
-        String credentials = Base64.getEncoder()
+        return boardRequest(boardId).header("Authorization", basicAuthorization(username, password)).GET().build();
+    }
+
+    private String basicAuthorization(String username, String password) {
+        return "Basic " + Base64.getEncoder()
                 .encodeToString((username + ":" + password).getBytes(StandardCharsets.UTF_8));
-        return boardRequest(boardId).header("Authorization", "Basic " + credentials).GET().build();
     }
 
     private HttpRequest.Builder boardRequest(UUID boardId) {
