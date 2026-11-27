@@ -57,6 +57,7 @@ class StrokeSaveReloadTest {
     @Test
     void authenticatesBothPreCreatedAccounts() throws Exception {
         UUID boardId = createBoard();
+        addMember(boardId, "lee", "VIEWER");
 
         try (HttpClient reader = HttpClient.newHttpClient()) {
             HttpResponse.BodyHandler<Void> discard = HttpResponse.BodyHandlers.discarding();
@@ -66,6 +67,21 @@ class StrokeSaveReloadTest {
                     .as("Lee's board load HTTP status").isEqualTo(200);
             assertThat(reader.send(loadBoardRequest(boardId, "maya", LEE_PASSWORD), discard).statusCode())
                     .as("wrong password HTTP status").isEqualTo(401);
+        }
+    }
+
+    @Test
+    void checksMembershipForTheRequestedBoard() throws Exception {
+        UUID sharedBoard = createBoard();
+        addMember(sharedBoard, "lee", "VIEWER");
+        UUID privateBoard = createBoard();
+
+        try (HttpClient reader = HttpClient.newHttpClient()) {
+            HttpResponse.BodyHandler<Void> discard = HttpResponse.BodyHandlers.discarding();
+            assertThat(reader.send(loadBoardRequest(sharedBoard, "lee", LEE_PASSWORD), discard).statusCode())
+                    .as("viewer board load HTTP status").isEqualTo(200);
+            assertThat(reader.send(loadBoardRequest(privateBoard, "lee", LEE_PASSWORD), discard).statusCode())
+                    .as("nonmember board load HTTP status").isEqualTo(403);
         }
     }
 
@@ -172,7 +188,13 @@ class StrokeSaveReloadTest {
     private UUID createBoard() {
         UUID boardId = UUID.randomUUID();
         jdbc.update("INSERT INTO whiteboard.boards (id) VALUES (?)", boardId);
+        addMember(boardId, "maya", "EDITOR");
         return boardId;
+    }
+
+    private void addMember(UUID boardId, String username, String role) {
+        jdbc.update("INSERT INTO whiteboard.board_memberships (board_id, username, role) VALUES (?, ?, ?)",
+                boardId, username, role);
     }
 
     private HttpRequest saveStrokeRequest(UUID boardId, String stroke) {

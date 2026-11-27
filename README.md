@@ -48,7 +48,14 @@ curl -i http://localhost:8080/actuator/health
 
 Expect HTTP `200` with `UP` for both the overall status and the `db` component.
 
-To load an existing board locally, set `WHITEBOARD_MAYA_PASSWORD` and `WHITEBOARD_LEE_PASSWORD` in the application's environment before startup. Use HTTP Basic with username `maya` or `lee`:
+To load an existing board locally, set `WHITEBOARD_MAYA_PASSWORD` and `WHITEBOARD_LEE_PASSWORD` in the application's environment before startup. After Flyway runs, open `psql` with `docker compose exec postgres psql -U whiteboard -d whiteboard`. Grant the accounts access using the UUID of an existing board:
+
+```sql
+INSERT INTO whiteboard.board_memberships (board_id, username, role)
+VALUES ('<board-id>', 'maya', 'EDITOR'), ('<board-id>', 'lee', 'VIEWER');
+```
+
+Use HTTP Basic with username `maya` or `lee`:
 
 ```sh
 curl -i --user maya 'http://localhost:8080/boards/<board-id>'

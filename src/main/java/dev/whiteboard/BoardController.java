@@ -1,5 +1,6 @@
 package dev.whiteboard;
 
+import java.security.Principal;
 import java.util.List;
 import java.util.UUID;
 
@@ -42,10 +43,16 @@ class BoardController {
     }
 
     @GetMapping("/boards/{boardId}")
-    BoardView loadBoard(@PathVariable("boardId") UUID boardId) {
-        List<String> payloads = events.findStrokePayloads(boardId)
+    BoardView loadBoard(@PathVariable("boardId") UUID boardId, Principal caller) {
+        BoardEventStore.BoardRead board = events.findBoardStrokes(boardId, caller.getName())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Board not found"));
-        List<Stroke> strokes = payloads.stream().map(payload -> json.readValue(payload, Stroke.class)).toList();
+        if (!board.member()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Board membership required");
+        }
+
+        List<Stroke> strokes = board.strokePayloads().stream()
+                .map(payload -> json.readValue(payload, Stroke.class))
+                .toList();
         return new BoardView(strokes);
     }
 
