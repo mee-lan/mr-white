@@ -6,6 +6,7 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -15,9 +16,11 @@ import org.springframework.transaction.annotation.Transactional;
 class BoardEventStore {
 
     private final JdbcTemplate jdbc;
+    private final ApplicationEventPublisher publisher;
 
-    BoardEventStore(JdbcTemplate jdbc) {
+    BoardEventStore(JdbcTemplate jdbc, ApplicationEventPublisher publisher) {
         this.jdbc = jdbc;
+        this.publisher = publisher;
     }
 
     @Transactional
@@ -49,7 +52,18 @@ class BoardEventStore {
                 INSERT INTO whiteboard.board_events (board_id, sequence, event_type, payload)
                 VALUES (?, ?, 'StrokeAdded', CAST(? AS jsonb))
                 """, boardId, sequence, payload);
+        publisher.publishEvent(new StrokeAdded(boardId, sequence, payload));
         return OptionalLong.of(sequence);
+    }
+
+    Optional<Boolean> findBoardMembership(UUID boardId, String username) {
+        return jdbc.queryForList("""
+                SELECT EXISTS (
+                    SELECT 1 FROM whiteboard.board_memberships membership
+                    WHERE membership.board_id = board.id AND membership.username = ?
+                )
+                FROM whiteboard.boards board WHERE board.id = ?
+                """, Boolean.class, username, boardId).stream().findFirst();
     }
 
     public Optional<BoardRead> findBoardStrokes(UUID boardId, String username) {

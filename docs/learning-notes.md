@@ -4,9 +4,25 @@
 
 An event records something that happened to a board. Replaying events in board sequence rebuilds the board. To see the board just before a blue L was drawn, replay up to the event before its `StrokeAdded`. A record of the latest board alone would lose that history when a stroke is deleted.
 
+`StrokeAdded` keeps the ordered points, original color, and width together in a `jsonb` payload. Changing the default brush later leaves the old stroke looking the same.
+
+## Assign a sequence and save in one transaction
+
+Each board has its own counter. `UPDATE … RETURNING` increments it and hands back the assigned number. The event insert shares that transaction. The rollback test showed what happens when the statements commit separately. A rejected event used up sequence `1`, and the next save got `2`. With one transaction, the next save gets `1`.
+
+We chose `JdbcTemplate` because this write is two SQL statements whose order matters. JPA is still an option when the work is mainly loading and updating Java entities.
+
+## Authenticate the caller, then check board permissions
+
+HTTP Basic verifies the caller's identity. The membership keyed by `(board_id, username)` determines what that caller can do on a particular board. Lee can be a viewer on one board and have no access to another. An unauthenticated board load returns `401`. An authenticated nonmember gets `403` on an existing board.
+
+For a save, PostgreSQL checks editor membership in the same statement that advances the counter. Lee's rejected save leaves the board unchanged, and Maya's next stroke still gets sequence `2`. Spring also checks a CSRF token on writes. The client obtains it on board load and uses the fresh token returned by a successful save for the next write.
+
 ## Test the boundary that can fail
 
 The web startup test checks that Spring can start an HTTP server. The PostgreSQL startup test uses Testcontainers to start a fresh database, then checks that Flyway applied `V1` and created the `whiteboard` schema. Use the second test when the question is whether the app starts against an empty PostgreSQL database.
+
+The save-and-reload test uses real HTTP against a running app. A fresh request must return the blue L exactly once. `MockMvc` is useful for focused routing and validation checks because it exercises Spring MVC without starting a server.
 
 ## Run the same build locally and in CI
 

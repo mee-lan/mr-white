@@ -64,3 +64,11 @@ curl -i --user maya 'http://localhost:8080/boards/<board-id>'
 `curl` prompts for the password. The account is available only when its password is configured.
 
 To save a stroke, use an editor account. Load the board first, then send the returned `X-CSRF-TOKEN` header, the session cookie, and the editor's Basic credentials with `POST /boards/<board-id>/strokes`. Use the token returned by a successful save for the next write. Loading the board also gives you a fresh token.
+
+To watch live strokes as a board member, open `GET /boards/<board-id>/events` in another client:
+
+```sh
+curl -N --user lee 'http://localhost:8080/boards/<board-id>/events'
+```
+
+The stream emits `ready` on connection and `StrokeAdded` after each committed save. The event ID is the board sequence. The stream lasts up to five minutes and delivers new strokes on this app instance.
