@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
@@ -50,12 +51,17 @@ class BoardController {
     }
 
     @GetMapping("/boards/{boardId}")
-    BoardView loadBoard(@PathVariable("boardId") UUID boardId, Principal caller,
+    BoardView loadBoard(@PathVariable("boardId") UUID boardId,
+            @RequestParam(name = "atSequence", required = false) String atSequence, Principal caller,
             CsrfToken csrfToken, HttpServletResponse response) {
-        BoardEventStore.BoardRead board = events.findBoardStrokes(boardId, caller.getName())
+        Long cutoff = parseSequence(atSequence);
+        BoardEventStore.BoardRead board = events.findBoardStrokes(boardId, caller.getName(), cutoff)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Board not found"));
         if (!board.member()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Board membership required");
+        }
+        if (cutoff != null && cutoff > board.lastSequence()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Board version not found");
         }
 
         List<Stroke> strokes = board.strokePayloads().stream()
@@ -64,6 +70,23 @@ class BoardController {
         // The client uses this token for its first stroke save.
         response.setHeader(csrfToken.getHeaderName(), csrfToken.getToken());
         return new BoardView(strokes);
+    }
+
+    private Long parseSequence(String value) {
+        if (value == null) {
+            return null;
+        }
+
+        long sequence;
+        try {
+            sequence = Long.parseLong(value);
+        } catch (NumberFormatException exception) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "atSequence must be an integer", exception);
+        }
+        if (sequence < 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "atSequence must be nonnegative");
+        }
+        return sequence;
     }
 
     private record Stroke(List<Point> points, String color, Double width) {
