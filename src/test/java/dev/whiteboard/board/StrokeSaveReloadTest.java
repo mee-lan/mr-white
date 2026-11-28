@@ -16,6 +16,7 @@ import java.util.UUID;
 import java.util.stream.Stream;
 
 import dev.whiteboard.support.PostgreSqlTestConfiguration;
+import org.json.JSONException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.skyscreamer.jsonassert.JSONAssert;
@@ -247,6 +248,40 @@ class StrokeSaveReloadTest {
     }
 
     @Test
+    void loadsHistoricalStrokesThroughTheRequestedSequence() throws Exception {
+        UUID boardId = createBoard();
+
+        try (HttpClient editor = clientWithCookies(); HttpClient reader = HttpClient.newHttpClient()) {
+            String token = loadCsrfToken(editor, boardId, "maya", MAYA_PASSWORD);
+            HttpResponse.BodyHandler<Void> discard = HttpResponse.BodyHandlers.discarding();
+            HttpResponse<Void> firstSave = editor.send(saveStrokeRequest(boardId, STROKE, token), discard);
+            assertThat(firstSave.statusCode()).isEqualTo(201);
+            String nextToken = firstSave.headers().firstValue(CSRF_HEADER).orElseThrow();
+            assertThat(editor.send(saveStrokeRequest(boardId, RED_LINE, nextToken), discard).statusCode())
+                    .isEqualTo(201);
+
+            assertBoardStrokes(reader, loadBoardAtSequence(boardId, "0"), "");
+            assertBoardStrokes(reader, loadBoardAtSequence(boardId, "1"), STROKE);
+            assertBoardStrokes(reader, loadBoardRequest(boardId), STROKE + "," + RED_LINE);
+            assertThat(reader.send(loadBoardAtSequence(boardId, "3"), discard).statusCode())
+                    .as("a future board version").isEqualTo(404);
+        }
+    }
+
+    @Test
+    void rejectsInvalidReplaySequences() throws Exception {
+        UUID boardId = createBoard();
+
+        try (HttpClient reader = HttpClient.newHttpClient()) {
+            HttpResponse.BodyHandler<Void> discard = HttpResponse.BodyHandlers.discarding();
+            for (String invalid : List.of("-1", "", "abc")) {
+                assertThat(reader.send(loadBoardAtSequence(boardId, invalid), discard).statusCode())
+                        .as("invalid sequence '%s'", invalid).isEqualTo(400);
+            }
+        }
+    }
+
+    @Test
     void distinguishesAnEmptyBoardFromAnUnknownBoard() throws Exception {
         UUID boardId = createBoard();
 
@@ -367,6 +402,19 @@ class StrokeSaveReloadTest {
 
     private HttpRequest loadBoardRequest(UUID boardId) {
         return loadBoardRequest(boardId, "maya", MAYA_PASSWORD);
+    }
+
+    private HttpRequest loadBoardAtSequence(UUID boardId, String sequence) {
+        return HttpRequest.newBuilder(URI.create(boardUrl(boardId) + "?atSequence=" + sequence))
+                .header("Authorization", basicAuthorization("maya", MAYA_PASSWORD)).GET().build();
+    }
+
+    private void assertBoardStrokes(HttpClient reader, HttpRequest request, String expectedStrokes)
+            throws IOException, InterruptedException, JSONException {
+        HttpResponse<String> response = reader.send(request, HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).as("board load at %s", request.uri()).isEqualTo(200);
+        JSONAssert.assertEquals("{\"strokes\":[%s]}".formatted(expectedStrokes),
+                response.body(), JSONCompareMode.STRICT_ORDER);
     }
 
     private HttpRequest loadBoardRequest(UUID boardId, String username, String password) {

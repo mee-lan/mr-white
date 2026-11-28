@@ -63,6 +63,8 @@ curl -i --user maya 'http://localhost:8080/boards/<board-id>'
 
 `curl` prompts for the password. The account is available only when its password is configured.
 
+To load a historical board, append `?atSequence=1` to the board URL. This includes event `1`. Sequence `0` shows the board before any strokes. An invalid sequence returns `400`, and a sequence beyond the latest event returns `404`. Leave out the parameter for the latest board.
+
 To save a stroke, use an editor account. Load the board first, then send the returned `X-CSRF-TOKEN` header, the session cookie, and the editor's Basic credentials with `POST /boards/<board-id>/strokes`. Use the token returned by a successful save for the next write. Loading the board also gives you a fresh token.
 
 To watch live strokes as a board member, open `GET /boards/<board-id>/events` in another client:

@@ -18,6 +18,12 @@ HTTP Basic verifies the caller's identity. The membership keyed by `(board_id, u
 
 For a save, PostgreSQL checks editor membership in the same statement that advances the counter. Lee's rejected save leaves the board unchanged, and Maya's next stroke still gets sequence `2`. Spring also checks a CSRF token on writes. The client obtains it on board load and uses the fresh token returned by a successful save for the next write.
 
+## Send live updates after the database commits
+
+SSE keeps one HTTP response open so the server can send new strokes to board members. Saving a stroke still uses an ordinary HTTP POST. The store publishes a Java event inside the transaction, and an `AFTER_COMMIT` listener sends it over SSE. In the test, a red stroke rolls back and Lee only receives the committed blue L.
+
+The stream's event ID is the board sequence. The PostgreSQL log still holds the history, which matters when a client misses an update or needs to inspect an earlier board state.
+
 ## Test the boundary that can fail
 
 The web startup test checks that Spring can start an HTTP server. The PostgreSQL startup test uses Testcontainers to start a fresh database, then checks that Flyway applied `V1` and created the `whiteboard` schema. Use the second test when the question is whether the app starts against an empty PostgreSQL database.
