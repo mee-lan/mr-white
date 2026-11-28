@@ -67,6 +67,8 @@ To load a historical board, append `?atSequence=1` to the board URL. This includ
 
 To save a stroke, use an editor account. Load the board first, then send the returned `X-CSRF-TOKEN` header, the session cookie, and the editor's Basic credentials with `POST /boards/<board-id>/strokes`. Use the token returned by a successful save for the next write. Loading the board also gives you a fresh token.
 
+To fork a board, use an editor account and the same credentials, cookie, and CSRF header. Send `POST /boards/<board-id>/forks` with JSON such as `{"atSequence":1}`. A successful response returns `201` with the new `boardId` and a `Location` header. The fork starts with events through that sequence, and its creator is its initial editor.
+
 To watch live strokes as a board member, open `GET /boards/<board-id>/events` in another client:
 
 ```sh

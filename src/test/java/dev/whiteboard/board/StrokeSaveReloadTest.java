@@ -52,6 +52,10 @@ class StrokeSaveReloadTest {
     private static final String RED_LINE = """
             {"points": [{"x": 1, "y": 2}, {"x": 3, "y": 4}], "color": "#ff0000", "width": 2}
             """;
+    private static final String GREEN_LOOP = """
+            {"points": [{"x": 20, "y": 10}, {"x": 30, "y": 20}, {"x": 20, "y": 30},
+             {"x": 10, "y": 20}, {"x": 20, "y": 10}], "color": "#008000", "width": 3}
+            """;
 
     @LocalServerPort
     private int port;
@@ -282,6 +286,77 @@ class StrokeSaveReloadTest {
     }
 
     @Test
+    void forksAnEarlierBoardAndKeepsSubsequentEditsIndependent() throws Exception {
+        UUID parent = createBoard();
+        addMember(parent, "lee", "VIEWER");
+        assertThat(events.appendStroke(parent, "maya", STROKE)).hasValue(1L);
+        assertThat(events.appendStroke(parent, "maya", RED_LINE)).hasValue(2L);
+
+        try (HttpClient editor = clientWithCookies(); HttpClient reader = HttpClient.newHttpClient()) {
+            String token = loadCsrfToken(editor, parent, "maya", MAYA_PASSWORD);
+            HttpResponse<String> created = editor.send(forkRequest(parent, "{\"atSequence\":1}",
+                    "maya", MAYA_PASSWORD, token), HttpResponse.BodyHandlers.ofString());
+            UUID fork = createdForkId(created);
+            assertThat(fork).isNotEqualTo(parent);
+            assertBoardStrokes(reader, loadBoardRequest(fork), STROKE);
+
+            String forkToken = loadCsrfToken(editor, fork, "maya", MAYA_PASSWORD);
+            HttpResponse<String> save = editor.send(saveStrokeRequest(fork, GREEN_LOOP, forkToken),
+                    HttpResponse.BodyHandlers.ofString());
+            assertThat(save.statusCode()).isEqualTo(201);
+            JSONAssert.assertEquals("{\"sequence\":2}", save.body(), JSONCompareMode.LENIENT);
+            assertBoardStrokes(reader, loadBoardRequest(fork), STROKE + "," + GREEN_LOOP);
+            assertBoardStrokes(reader, loadBoardRequest(parent), STROKE + "," + RED_LINE);
+
+            assertThat(reader.send(loadBoardRequest(fork, "lee", LEE_PASSWORD),
+                    HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(403);
+            assertThat(jdbc.queryForObject("""
+                    SELECT parent_board_id = ? AND forked_at_sequence = 1 FROM whiteboard.boards WHERE id = ?
+                    """, Boolean.class, parent, fork)).as("the recorded fork point").isTrue();
+        }
+    }
+
+    @Test
+    void rejectsViewerForksWithoutCreatingABoard() throws Exception {
+        UUID parent = createBoard();
+        addMember(parent, "lee", "VIEWER");
+
+        try (HttpClient viewer = clientWithCookies()) {
+            String token = loadCsrfToken(viewer, parent, "lee", LEE_PASSWORD);
+            HttpResponse<Void> response = viewer.send(forkRequest(parent, "{\"atSequence\":0}",
+                    "lee", LEE_PASSWORD, token), HttpResponse.BodyHandlers.discarding());
+            assertThat(response.statusCode()).as("viewer fork HTTP status").isEqualTo(403);
+        }
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM whiteboard.boards WHERE parent_board_id = ?",
+                Long.class, parent)).isZero();
+    }
+
+    @Test
+    void forksAtZeroAndRejectsInvalidOrFutureSequences() throws Exception {
+        UUID parent = createBoard();
+
+        try (HttpClient editor = clientWithCookies()) {
+            for (String invalid : List.of("{}", "{\"atSequence\":-1}", "{\"atSequence\":1.5}")) {
+                String token = loadCsrfToken(editor, parent, "maya", MAYA_PASSWORD);
+                assertThat(editor.send(forkRequest(parent, invalid, "maya", MAYA_PASSWORD, token),
+                        HttpResponse.BodyHandlers.discarding()).statusCode()).as("invalid fork cutoff").isEqualTo(400);
+            }
+
+            String token = loadCsrfToken(editor, parent, "maya", MAYA_PASSWORD);
+            assertThat(editor.send(forkRequest(parent, "{\"atSequence\":1}", "maya", MAYA_PASSWORD, token),
+                    HttpResponse.BodyHandlers.discarding()).statusCode()).as("future fork cutoff").isEqualTo(404);
+
+            String freshToken = loadCsrfToken(editor, parent, "maya", MAYA_PASSWORD);
+            HttpResponse<String> created = editor.send(forkRequest(parent, "{\"atSequence\":0}",
+                    "maya", MAYA_PASSWORD, freshToken), HttpResponse.BodyHandlers.ofString());
+            UUID fork = createdForkId(created);
+            assertBoardStrokes(editor, loadBoardRequest(fork), "");
+            assertThat(events.appendStroke(fork, "maya", STROKE)).hasValue(1L);
+        }
+    }
+
+    @Test
     void distinguishesAnEmptyBoardFromAnUnknownBoard() throws Exception {
         UUID boardId = createBoard();
 
@@ -398,6 +473,23 @@ class StrokeSaveReloadTest {
         return HttpRequest.newBuilder(URI.create(boardUrl(boardId) + "/strokes"))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(stroke));
+    }
+
+    private HttpRequest forkRequest(UUID boardId, String body, String username, String password, String csrfToken) {
+        return HttpRequest.newBuilder(URI.create(boardUrl(boardId) + "/forks"))
+                .header("Content-Type", "application/json")
+                .header("Authorization", basicAuthorization(username, password))
+                .header(CSRF_HEADER, csrfToken)
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+    }
+
+    private UUID createdForkId(HttpResponse<String> response) throws JSONException {
+        assertThat(response.statusCode()).as("create fork HTTP status").isEqualTo(201);
+        String location = response.headers().firstValue("Location").orElseThrow();
+        assertThat(location).startsWith("/boards/");
+        UUID fork = UUID.fromString(location.substring("/boards/".length()));
+        JSONAssert.assertEquals("{\"boardId\":\"%s\"}".formatted(fork), response.body(), JSONCompareMode.STRICT);
+        return fork;
     }
 
     private HttpRequest loadBoardRequest(UUID boardId) {
