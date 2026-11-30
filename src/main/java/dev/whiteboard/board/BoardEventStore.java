@@ -25,6 +25,29 @@ class BoardEventStore {
 
     @Transactional
     public OptionalLong appendStroke(UUID boardId, String username, String payload) {
+        return appendStroke(boardId, username, payload, null);
+    }
+
+    @Transactional
+    public OptionalLong appendStroke(UUID boardId, String username, String payload, UUID requestKey) {
+        if (requestKey != null) {
+            // Wait for any earlier save before looking up the key or reserving a sequence.
+            List<UUID> locked = jdbc.queryForList("""
+                    SELECT board.id FROM whiteboard.boards board
+                    JOIN whiteboard.board_memberships membership ON membership.board_id = board.id
+                    WHERE board.id = ? AND membership.username = ? AND membership.role = 'EDITOR'
+                    FOR UPDATE OF board
+                    """, UUID.class, boardId, username);
+            if (locked.isEmpty()) {
+                return unavailableBoard(boardId);
+            }
+
+            OptionalLong prior = findPriorStroke(boardId, username, requestKey, payload);
+            if (prior.isPresent()) {
+                return prior;
+            }
+        }
+
         // Check editor membership in the same statement that reserves the sequence.
         List<Long> sequences = jdbc.queryForList("""
                 UPDATE whiteboard.boards board
@@ -38,22 +61,43 @@ class BoardEventStore {
                 """, Long.class, boardId, username);
 
         if (sequences.isEmpty()) {
-            // A missing board and a denied write both update zero rows.
-            Boolean boardExists = jdbc.queryForObject(
-                    "SELECT EXISTS (SELECT 1 FROM whiteboard.boards WHERE id = ?)", Boolean.class, boardId);
-            if (!Boolean.TRUE.equals(boardExists)) {
-                throw new EmptyResultDataAccessException(1);
-            }
-            return OptionalLong.empty();
+            return unavailableBoard(boardId);
         }
 
         long sequence = sequences.getFirst();
         jdbc.update("""
-                INSERT INTO whiteboard.board_events (board_id, sequence, event_type, payload)
-                VALUES (?, ?, 'StrokeAdded', CAST(? AS jsonb))
-                """, boardId, sequence, payload);
+                INSERT INTO whiteboard.board_events
+                    (board_id, sequence, event_type, payload, request_username, request_key)
+                VALUES (?, ?, 'StrokeAdded', CAST(? AS jsonb), ?, ?)
+                """, boardId, sequence, payload, requestKey == null ? null : username, requestKey);
         publisher.publishEvent(new StrokeAdded(boardId, sequence, payload));
         return OptionalLong.of(sequence);
+    }
+
+    private OptionalLong unavailableBoard(UUID boardId) {
+        // A missing board and a denied write both return zero rows from the write guard.
+        Boolean boardExists = jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM whiteboard.boards WHERE id = ?)", Boolean.class, boardId);
+        if (!Boolean.TRUE.equals(boardExists)) {
+            throw new EmptyResultDataAccessException(1);
+        }
+        return OptionalLong.empty();
+    }
+
+    private OptionalLong findPriorStroke(UUID boardId, String username, UUID requestKey, String payload) {
+        return jdbc.query("""
+                SELECT sequence, payload = CAST(? AS jsonb) AS same_stroke
+                FROM whiteboard.board_events
+                WHERE board_id = ? AND request_username = ? AND request_key = ?
+                """, rows -> {
+            if (!rows.next()) {
+                return OptionalLong.empty();
+            }
+            if (!rows.getBoolean("same_stroke")) {
+                throw new StrokeKeyConflictException();
+            }
+            return OptionalLong.of(rows.getLong("sequence"));
+        }, payload, boardId, username, requestKey);
     }
 
     Optional<Boolean> findBoardMembership(UUID boardId, String username) {
@@ -101,5 +145,8 @@ class BoardEventStore {
     }
 
     record BoardRead(boolean member, long lastSequence, List<String> strokePayloads) {
+    }
+
+    static class StrokeKeyConflictException extends RuntimeException {
     }
 }
