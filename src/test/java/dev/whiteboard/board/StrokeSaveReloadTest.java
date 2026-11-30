@@ -184,6 +184,43 @@ class StrokeSaveReloadTest {
     }
 
     @Test
+    @Timeout(20)
+    void retriesAStrokeWithoutAppendingOrBroadcastingItAgain() throws Exception {
+        UUID boardId = createBoard();
+        addMember(boardId, "lee", "VIEWER");
+        UUID key = UUID.randomUUID();
+
+        try (HttpClient editor = clientWithCookies(); HttpClient reader = HttpClient.newHttpClient()) {
+            HttpResponse<Stream<String>> subscription = reader.send(boardUpdatesRequest(boardId)
+                    .header("Authorization", basicAuthorization("lee", LEE_PASSWORD)).build(),
+                    HttpResponse.BodyHandlers.ofLines());
+
+            try (Stream<String> stream = subscription.body()) {
+                assertThat(subscription.statusCode()).isEqualTo(200);
+                Iterator<String> lines = stream.iterator();
+                assertThat(readEvent(lines)).contains("event:ready");
+
+                assertThat(saveWithKey(editor, boardId, STROKE, key.toString()).statusCode()).isEqualTo(201);
+                assertThat(readEvent(lines)).contains("id:1", "event:StrokeAdded");
+
+                // Reloading for a fresh CSRF token models a retry after a lost save response.
+                HttpResponse<String> retry = saveWithKey(editor, boardId, STROKE, key.toString());
+                assertThat(retry.statusCode()).isEqualTo(201);
+                JSONAssert.assertEquals("{\"sequence\":1}", retry.body(), JSONCompareMode.STRICT);
+
+                assertThat(saveWithKey(editor, boardId, RED_LINE, key.toString()).statusCode()).isEqualTo(409);
+                assertThat(saveWithKey(editor, boardId, STROKE, "not-a-uuid").statusCode()).isEqualTo(400);
+
+                HttpResponse<String> separateSave = saveWithKey(editor, boardId, STROKE, UUID.randomUUID().toString());
+                assertThat(separateSave.statusCode()).isEqualTo(201);
+                JSONAssert.assertEquals("{\"sequence\":2}", separateSave.body(), JSONCompareMode.STRICT);
+                assertThat(readEvent(lines)).contains("id:2", "event:StrokeAdded");
+                assertBoardStrokes(editor, loadBoardRequest(boardId), STROKE + "," + STROKE);
+            }
+        }
+    }
+
+    @Test
     void rejectsAnUnknownBoardWithoutCreatingIt() throws Exception {
         UUID existingBoard = createBoard();
         UUID unknownBoard = UUID.randomUUID();
@@ -467,6 +504,15 @@ class StrokeSaveReloadTest {
         return strokeRequest(boardId, stroke)
                 .header("Authorization", basicAuthorization("maya", MAYA_PASSWORD))
                 .header(CSRF_HEADER, csrfToken).build();
+    }
+
+    private HttpResponse<String> saveWithKey(HttpClient editor, UUID boardId, String stroke, String key)
+            throws IOException, InterruptedException {
+        String token = loadCsrfToken(editor, boardId, "maya", MAYA_PASSWORD);
+        HttpRequest request = strokeRequest(boardId, stroke)
+                .header("Authorization", basicAuthorization("maya", MAYA_PASSWORD))
+                .header(CSRF_HEADER, token).header("Idempotency-Key", key).build();
+        return editor.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
     private HttpRequest.Builder strokeRequest(UUID boardId, String stroke) {
