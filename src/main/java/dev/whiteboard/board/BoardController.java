@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -31,22 +32,27 @@ class BoardController {
 
     @PostMapping("/boards/{boardId}/strokes")
     @ResponseStatus(HttpStatus.CREATED)
-    StrokeSaved saveStroke(@PathVariable("boardId") UUID boardId, @RequestBody Stroke stroke, Principal caller,
+    StrokeSaved saveStroke(@PathVariable("boardId") UUID boardId, @RequestBody Stroke stroke,
+            @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey, Principal caller,
             CsrfToken csrfToken, HttpServletResponse response) {
         if (!stroke.isValid()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "A stroke needs valid points, a color, and a positive width");
         }
 
+        UUID requestKey = parseRequestKey(idempotencyKey);
         String payload = json.writeValueAsString(stroke);
         try {
-            long sequence = events.appendStroke(boardId, caller.getName(), payload)
+            long sequence = events.appendStroke(boardId, caller.getName(), payload, requestKey)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Editor role required"));
             // Basic authentication can clear the token that arrived with the request.
             response.setHeader(csrfToken.getHeaderName(), csrfToken.getToken());
             return new StrokeSaved(sequence);
         } catch (EmptyResultDataAccessException exception) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Board not found", exception);
+        } catch (BoardEventStore.StrokeKeyConflictException exception) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Idempotency-Key already belongs to a different stroke", exception);
         }
     }
 
@@ -70,6 +76,22 @@ class BoardController {
         // The client uses this token for its first stroke save.
         response.setHeader(csrfToken.getHeaderName(), csrfToken.getToken());
         return new BoardView(strokes);
+    }
+
+    private UUID parseRequestKey(String value) {
+        if (value == null) {
+            return null;
+        }
+
+        try {
+            UUID key = UUID.fromString(value);
+            if (key.toString().equalsIgnoreCase(value)) {
+                return key;
+            }
+        } catch (IllegalArgumentException exception) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Idempotency-Key must be a UUID", exception);
+        }
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Idempotency-Key must be a UUID");
     }
 
     private Long parseSequence(String value) {
