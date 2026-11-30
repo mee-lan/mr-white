@@ -8,6 +8,10 @@ An event records something that happened to a board. Replaying events in board s
 
 Historical reads use an inclusive sequence cutoff. With a blue L at `1` and a red line at `2`, `?atSequence=1` shows just the L. Sequence `0` shows the empty board, and `3` returns `404`. A read leaves the log intact, so the latest board still shows both strokes.
 
+## Fork a board at an earlier event
+
+A fork copies events through the selected sequence under a new board ID. Forking at `1` copies the blue L and starts the fork's counter at `1`. The next edit gets `2` on the fork, while event `2` on the parent still holds the red line. The board, copied events, and creator's editor membership commit together. The parent ID and cutoff record where the fork came from.
+
 ## Assign a sequence and save in one transaction
 
 Each board has its own counter. `UPDATE … RETURNING` increments it and hands back the assigned number. The event insert shares that transaction. The rollback test showed what happens when the statements commit separately. A rejected event used up sequence `1`, and the next save got `2`. With one transaction, the next save gets `1`.
