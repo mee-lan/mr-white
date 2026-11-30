@@ -18,6 +18,12 @@ Each board has its own counter. `UPDATE … RETURNING` increments it and hands b
 
 We chose `JdbcTemplate` because this write is two SQL statements whose order matters. JPA is still an option when the work is mainly loading and updating Java entities.
 
+To prove two saves overlap, the test keeps Maya's transaction open and uses `pg_blocking_pids` to confirm Lee is waiting on it. Then Maya commits and Lee gets sequence `2`. Starting two threads alone can still produce two writes that run one after the other.
+
+## Make a retry safe after a lost reply
+
+If Maya's save commits but the reply is lost, she retries with the same `Idempotency-Key`. Under the board lock, the server checks the key for that editor before advancing the counter. The same stroke gets its original sequence and sends no new SSE event. A different stroke with the same key gets `409`.
+
 ## Authenticate the caller, then check board permissions
 
 HTTP Basic verifies the caller's identity. The membership keyed by `(board_id, username)` determines what that caller can do on a particular board. Lee can be a viewer on one board and have no access to another. An unauthenticated board load returns `401`. An authenticated nonmember gets `403` on an existing board.
