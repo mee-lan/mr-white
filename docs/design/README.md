@@ -12,8 +12,8 @@ Use [Product Discovery](00-product-discovery.md) and the [project brief](../proj
 | 03 · Low-fidelity wireframing | Complete | Owner-approved desktop and narrow [wireframes](03-wireframing.md), with final-design copy feedback recorded. |
 | 04 · Design system and reusable components | Complete | [Verified foundations, controls, and patterns](04-design-system.md) in Light and Dark. |
 | 05 · High-fidelity Figma designs | Complete | [Editable workspace and state frames](05-high-fidelity.md) checked at desktop and narrow sizes in Light and Dark. |
-| 06 · Prototyping and design review | In progress | Wire editor and viewer tasks, verify navigation, and capture findings. |
-| 07 · Design-to-code handoff | Queued | Link approved frames, components, variables, interaction notes, and open API decisions. |
+| 06 · Prototyping and design review | Complete | [Native prototype flows](06-prototype.md) and verified route graph. Presenter playback remains unverified. |
+| 07 · Design-to-code handoff | Next | Link approved frames, components, variables, interaction notes, and API decisions. |
 | 08 · Frontend implementation | Queued | Follow the engineering plan and verify the approved browser behavior against the API. |
 | 09 · Visual QA and testing | Queued | Compare the browser with approved Figma frames and verify interaction, responsive layout, and keyboard access. |
 
@@ -45,4 +45,6 @@ Use [Product Discovery](00-product-discovery.md) and the [project brief](../proj
 
 **05.1 · High-fidelity workspace.** Passed. [Workspace, replay, fork, save, and connection frames](05-high-fidelity.md) passed layer, control, layout, and render checks.
 
-**06.1 · Connect prototype flows.** Wire the editor and viewer journeys and check that the version actions preserve role, mode, and board identity.
+**06.1 · Connect prototype flows.** Passed. [Ten prototype starting points and 36 route checks](06-prototype.md) preserve role, mode, and board identity. Presenter browser access was declined.
+
+**07.1 · Design-to-code handoff.** Next. Document design tokens, interactions, browser integration contracts, and the engineering gate before implementation.
