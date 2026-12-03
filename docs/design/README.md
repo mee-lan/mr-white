@@ -10,7 +10,7 @@ Use [Product Discovery](00-product-discovery.md) and the [project brief](../proj
 | 01 · Figma workspace and MCP setup | Complete | Codex created a native test frame, and the owner edited its label and confirmed the frame resized. [Setup devlog](../devlog/2026-12-03-figma-setup.md) |
 | 02 · UI exploration and visual direction | Complete | The owner approved [Canvas first](02-visual-direction.md#023--review-the-direction) for wireframing. |
 | 03 · Low-fidelity wireframing | Complete | Owner-approved desktop and narrow [wireframes](03-wireframing.md), with final-design copy feedback recorded. |
-| 04 · Design system and reusable components | Queued | Verify named variables, Auto Layout, reusable components, and variants in Figma. |
+| 04 · Design system and reusable components | In progress | [Choose the foundation](04-design-system.md), then verify named variables, Auto Layout, reusable components, and variants in Figma. |
 | 05 · High-fidelity Figma designs | Queued | Inspect editable native layers for the approved workspace, playback, fork, save, and connection states. |
 | 06 · Prototyping and design review | Queued | Walk through editor and viewer tasks, capture findings, and review revisions. |
 | 07 · Design-to-code handoff | Queued | Link approved frames, components, variables, interaction notes, and open API decisions. |
@@ -35,4 +35,10 @@ Use [Product Discovery](00-product-discovery.md) and the [project brief](../proj
 
 **03.3 · Wireframe feedback and review.** Passed. The owner approved the [save and connection wireframes](03-wireframing.md#033--wireframe-feedback-and-review) and asked for fewer persistent explanations in the final design. [Wireframing devlog](../devlog/2026-12-03-wireframing.md)
 
-**Next.** Milestone 04, design system and reusable components, awaits owner approval. Carry the [copy and disclosure guidance](../phase-5/ui-design-plan.md#final-design-copy-and-disclosure) into component examples and high-fidelity review.
+**04.1 · Choose the design system foundation.** The owner requested a system reusable across future projects with Light and Dark modes. The [foundation decision](04-design-system.md#041--choose-the-foundation) uses shared primitives, semantic modes, and Lucide for standard icons. The next checkpoint builds and verifies those variables in Figma.
+
+**04.2 · Build and verify the variables.** The [Light and Dark foundations](04-design-system.md#042--build-and-verify-the-variables) passed the Figma mode switch, alias isolation, binding, preview, and contrast checks. The owner approved proceeding to components.
+
+**04.3 · Build the component dependencies.** Passed. The owner approved the [control sets and themed instances](04-design-system.md#043--build-the-component-dependencies) after the layer, property, sizing, and preview checks.
+
+**Next · 04.4.** [Compose and review](04-design-system.md#044--compose-and-review) the History panel and fork confirmation using linked controls in Light and Dark.
