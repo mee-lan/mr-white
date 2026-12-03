@@ -50,3 +50,11 @@ The owner approved the control gallery on 3 December 2026. To repeat the check, 
 ## 04.4 · Compose and review
 
 Compose the History panel and fork confirmation from instances of the approved controls. Use Auto Layout and present a compact set of desktop and narrow examples in both modes. Verify that a variable change propagates to linked instances, that the selected version and confirmation actions stay readable at the narrow size, and that the owner can identify state and primary actions with details closed. Record the owner review before advancing to high-fidelity designs.
+
+Built **History panel** with Editor and Viewer variants. Both use linked Version option instances. The Editor variant adds the shared **Fork this version** button. The workspace determines whether the panel docks or overlays. Built **Fork confirmation** with editable **Source board** and **Source version** properties and Ready, Creating, Failed, and Unconfirmed variants. Creating disables confirmation, Failed offers **Try again**, and Unconfirmed offers **Back to history** because the child may already exist.
+
+The desktop and 390 px narrow galleries show the same component sets in Light and Dark. Codex verified nested instances, role and state properties, text and control bounds, and rendered previews. A temporary Light primary-action alias change updated both the selected version and **Create fork** while Dark kept its own value. The alias was restored.
+
+For owner review, compare Editor and Viewer History in the narrow gallery, then compare Failed and Unconfirmed. Check which actions are available in each state and whether the source board and version stay clear with supporting details closed.
+
+Milestone 04 passed the delegated review on 3 December 2026. The [design system devlog](../devlog/2026-12-03-design-system.md) records the checks and decisions for owner review after Milestone 09.

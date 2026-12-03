@@ -10,8 +10,8 @@ Use [Product Discovery](00-product-discovery.md) and the [project brief](../proj
 | 01 · Figma workspace and MCP setup | Complete | Codex created a native test frame, and the owner edited its label and confirmed the frame resized. [Setup devlog](../devlog/2026-12-03-figma-setup.md) |
 | 02 · UI exploration and visual direction | Complete | The owner approved [Canvas first](02-visual-direction.md#023--review-the-direction) for wireframing. |
 | 03 · Low-fidelity wireframing | Complete | Owner-approved desktop and narrow [wireframes](03-wireframing.md), with final-design copy feedback recorded. |
-| 04 · Design system and reusable components | In progress | [Choose the foundation](04-design-system.md), then verify named variables, Auto Layout, reusable components, and variants in Figma. |
-| 05 · High-fidelity Figma designs | Queued | Inspect editable native layers for the approved workspace, playback, fork, save, and connection states. |
+| 04 · Design system and reusable components | Complete | [Verified foundations, controls, and patterns](04-design-system.md) in Light and Dark. |
+| 05 · High-fidelity Figma designs | In progress | Build and inspect editable workspace, playback, fork, save, and connection states. |
 | 06 · Prototyping and design review | Queued | Walk through editor and viewer tasks, capture findings, and review revisions. |
 | 07 · Design-to-code handoff | Queued | Link approved frames, components, variables, interaction notes, and open API decisions. |
 | 08 · Frontend implementation | Queued | Follow the engineering plan and verify the approved browser behavior against the API. |
@@ -41,4 +41,6 @@ Use [Product Discovery](00-product-discovery.md) and the [project brief](../proj
 
 **04.3 · Build the component dependencies.** Passed. The owner approved the [control sets and themed instances](04-design-system.md#043--build-the-component-dependencies) after the layer, property, sizing, and preview checks.
 
-**Next · 04.4.** [Compose and review](04-design-system.md#044--compose-and-review) the History panel and fork confirmation using linked controls in Light and Dark.
+**04.4 · Compose and review.** Passed under the owner's delegated review. The [History and fork patterns](04-design-system.md#044--compose-and-review) passed the nested instance, theme propagation, layout, and preview checks at desktop and narrow sizes.
+
+**05.1 · High-fidelity workspace.** Compose the final workspace and core journeys from the approved components and both theme modes. Review the key decisions after Milestone 09 under the owner's delegated workflow.
