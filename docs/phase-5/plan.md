@@ -1,0 +1,49 @@
+# Phase 5 implementation plan
+
+## Current checkpoint
+
+- **Verified baseline.** Concurrent writes and idempotent retries passed CI and merged in PRs #8 and #9.
+- **Design preparation.** [Milestone 00 product discovery](../design/00-product-discovery.md) is complete and reviewed. The Codex plugin confirmed the Education workspace during [Milestone 01 Figma setup](../design/README.md#current-checkpoint). File location and edit access are next, pending owner review. Review the API questions before wireframing.
+- **Next.** Checkpoint 1, snapshots and replay. Review the [snapshot concepts](concepts.md#1-event-history-sequence-numbers-and-snapshots), then agree on the first test for P5-S1 through P5-S4. Snapshot implementation is awaiting the owner's go-ahead.
+- **Later decisions.** Frontend design follows snapshot verification. Review how the browser obtains board role, committed head, initial cursor and fork lineage. React is the current preference, with the implementation stack to be decided separately after the UI design review.
+
+Keep this section current at each checkpoint handoff. Record what passed, the next checkpoint, and any pending owner decision.
+
+## Phase goal
+
+The phase has two demonstrations. In the browser, two collaborators draw on the same board, revisit its history, and continue on a fork. In the reliability demo, a client recovers committed strokes after a missed notification or an app instance stops. The browser gets its first checkpoint after snapshot replay is verified and before Redis enters the system.
+
+Use the [Phase 5 requirements and acceptance criteria](requirements.md) for backend checks. Their checkpoint headings group the backend work. This plan sets the order across backend and browser work. The [project brief](../project-brief.md) supplies the browser MVP outcomes, and the [delivery plan](../delivery-plan.md) places this phase before staging and release.
+
+## Checkpoints in order
+
+| Checkpoint | What we do | What the owner can verify |
+| --- | --- | --- |
+| **1. Snapshots and replay** | Store ordered stroke state at a fixed committed sequence boundary. Generate snapshots through a reproducible local run. Read from the newest eligible snapshot plus later events, with full replay when no snapshot qualifies. | On the same board, compare full replay with snapshot replay before, at, and after the snapshot. With a snapshot at `2`, a read at `3` returns the same strokes and reads only event `3` from the log. Run P5-S1 through P5-S4. |
+| **2. Frontend design** | Sketch the draw, replay, and fork journey. Agree on the browser stack, how it connects to Spring Boot, and how we’ll test the interface. Check whether the existing API supplies everything the browser needs. | Walk through the sketch as an editor and as a viewer. Explain what each sees in live, historical, saving, and disconnected states. Record the tools and any required API changes before building. |
+| **3. Single-instance browser** | Build the minimum browser experience using one Spring Boot instance. Connect drawing and saving, live updates, historical playback, and forking to the existing backend behavior. | Run the two-session browser walkthrough below. Verify the save, history, fork, and permissions before adding multi-instance delivery. |
+| **4. Durable catch-up** | Add the authenticated catch-up read. Use the Java HTTP/SSE client to prove cursor handling, paging, and the periodic check on one instance. Then wire the browser to the verified catch-up protocol. | Suppress the final notice without closing the stream or saving another stroke. In the Java test, trigger the periodic check directly and verify the event applies once. In the browser, show that the missing stroke appears without reloading. Run P5-C1 through P5-C4. |
+| **5. Redis and failover** | Run two app instances with shared PostgreSQL and Redis. Publish notices after commit and forward them through each instance’s SSE connections. Keep the Java client as the repeatable failure harness. | Watch on B and save through A. Stop the instance serving the Java watcher, recover through the healthy instance, and compare the final state with a fresh read. Retry a committed save and verify the original sequence. Run P5-R1 through P5-R3 and P5-D1 through P5-D2. |
+| **6. Evidence and handoff** | Repeat the browser walkthrough, measure replay and recovery, and document the results and limitations. | Record event rows read, replay timing, and separate timings for a missed final notice and an instance stop. Record the workload and local setup so the results can be reproduced. Run P5-D3 through P5-D4. |
+
+## Single-instance browser walkthrough
+
+1. Open the same board in two authenticated browser sessions. Use an editor in one and a viewer in the other. Save a freehand stroke, check that it appears in the second session without a reload, then reload and check that it persists.
+2. Draw a second stroke, scrub to the version immediately before it, and confirm that the historical view shows only the first stroke. Return to live and confirm that both strokes appear.
+3. Fork the earlier version as an editor. Add a stroke to the fork and verify that the parent board is unchanged.
+4. Confirm that the viewer can follow live and historical states. Verify that the backend rejects viewer attempts to save a stroke or create a fork, even if a request bypasses the interface.
+
+## Decisions for the frontend session
+
+Use the [UI design plan](ui-design-plan.md) for the Figma workflow, prototype review, and optional MCP handoff.
+
+- **Interaction and visual design.** Sketch the canvas, history controls, fork flow, and the feedback for an empty board, a pending or failed save, and a lost connection. Decide how keyboard users can operate the controls and how the layout behaves on a smaller screen.
+- **Tools and project structure.** Compare a small browser-native implementation with a component framework using a representative draw-and-replay flow. Decide on language, rendering approach, build tooling, test tooling, and where the frontend will be served. Use the learning goals, the expected UI state, and the local development workflow to make the choice.
+- **API integration.** Walk through authentication, writes and CSRF, the initial board load, live notices, and recovery. Determine how the replay slider gets the committed head and how the browser can pair its initial board state with a sequence cursor, or whether it will build its initial state from catch-up. Review any contract change before implementing it.
+- **Verification.** Define the first browser check, how to reproduce it locally, and what belongs in automated API, interaction, and browser-level tests. Make the two-session walkthrough reproducible before advancing to Redis.
+
+## Scope and handoff
+
+- Keep the browser slice centered on freehand drawing, viewer access, history, and forks. Review account management, extra drawing tools, presence, and undo/redo against the original PDF when deciding release scope.
+- The two-instance failover demo and replay measurements are the evidence planned here. Decide separately whether the release also needs the original PDF’s load simulator, three instances behind a proxy, automated snapshots, rate limiting, or dashboards. Staging, release, and rollback belong to Phase 6.
+- At each checkpoint, agree on the goal and expected failing test or reproducible check, then give the owner a chance to run and interpret the result before advancing. Run `./mvnw -B verify` for backend changes and record the IntelliJ test entry point. At the validated milestone, record the results in the devlog and update the content tracker under the [build-in-public strategy](../build-in-public/strategy.md).
