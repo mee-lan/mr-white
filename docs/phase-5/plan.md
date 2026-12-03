@@ -3,7 +3,7 @@
 ## Current checkpoint
 
 - **Verified baseline.** Concurrent writes and idempotent retries passed CI and merged in PRs #8 and #9.
-- **Design preparation.** [Milestone 00 product discovery](../design/00-product-discovery.md) is complete and reviewed. The Codex plugin confirmed the Education workspace during [Milestone 01 Figma setup](../design/README.md#current-checkpoint). File location and edit access are next, pending owner review. Review the API questions before wireframing.
+- **Design preparation.** [Milestone 00 product discovery](../design/00-product-discovery.md) is complete and reviewed. [Milestone 01 Figma setup](../design/README.md#current-checkpoint) passed the native-layer and Auto Layout check. The owner approved [Canvas first](../design/02-visual-direction.md) and the [desktop and narrow wireframes](../design/03-wireframing.md). Milestone 04 awaits owner approval. Follow the [copy and disclosure guidance](ui-design-plan.md#final-design-copy-and-disclosure) in the final designs. Use fixture values while the API questions await review.
 - **Next.** Checkpoint 1, snapshots and replay. Review the [snapshot concepts](concepts.md#1-event-history-sequence-numbers-and-snapshots), then agree on the first test for P5-S1 through P5-S4. Snapshot implementation is awaiting the owner's go-ahead.
 - **Later decisions.** Frontend design follows snapshot verification. Review how the browser obtains board role, committed head, initial cursor and fork lineage. React is the current preference, with the implementation stack to be decided separately after the UI design review.
 

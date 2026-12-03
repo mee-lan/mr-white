@@ -16,13 +16,13 @@ Use one Figma Design file and one visual direction after the wireframe review. A
 ## Pass 1 — Design the interaction in grayscale
 
 1. Create a Figma Design draft called **Time-Travel Whiteboard**. On one page, create sections named **Flows and wireframes**, **Workspace**, and **Handoff**. Make a starting desktop frame at about `1440 × 900` and use `390 × 844` as a narrow-layout check. These are review sizes. The design should adapt between them.
-2. Draw the canvas as the largest region. Add a compact header with the board identity and its mode. Put the history controls under the canvas in the first sketch, then try a collapsible side panel in the second. Start with the bottom timeline because it keeps the board wide during a two-tab or side-by-side demo. If the version and fork controls crowd the canvas on a small screen, try moving secondary controls into a separate row before reconsidering the panel.
+2. Draw the canvas as the largest region. Add a compact header with the board identity, mode, and History control. Review a [collapsible right-side History panel](../design/03-wireframing.md#031--choose-a-history-layout-to-wireframe) that docks at desktop widths and overlays the right edge at the narrow size. Keep the bottom area available for live editor drawing controls.
 3. Use a shared fixture in every frame. Version `0` is empty, `1` adds a blue L, `2` adds a red line across it, and `3` adds a green circle. Follow the flow from live at `3` to historical at `2`, then fork and add one stroke to the child. Add the viewer’s version of the same journey.
 4. Review the wireframes before styling. Ask someone to point out whether they are live, rewind to `2`, explain which board a new stroke would affect, and return to live without guidance. Choose the layout that makes those answers clearest and record why.
 
 ## Pass 2 — Build the workspace and its states
 
-1. Use a vertical Auto Layout frame for the workspace, with a header, a flexible canvas region, and a history bar. Use content-sized controls and a fill-width history slider where space allows. Duplicate the frame at the narrow size, wrap or stack the controls, and check that the mode, selected version, and return-to-live action stay legible. Use the same scene across both sizes so the canvas behavior can be discussed directly.
+1. Use a vertical Auto Layout frame for the workspace, with a header, a flexible canvas region, and contextual drawing controls. Group version selection and the editor's fork action in the History panel. Stack header controls at the narrow size and check that the mode, selected version, and return-to-live action stay legible when the panel closes. Use the same scene across both sizes so the canvas behavior can be discussed directly.
 2. Set up a small visual foundation in the file. Use one text family, a short spacing scale, and named styles for surfaces, text, borders, actions, focus, and status. Keep the interface understated so the strokes and the active history position stand out. Use text or an icon with text for `Live`, `Viewing version 2`, and `Reconnecting` so the meaning survives without color.
 3. Make components for repeated buttons, history controls, and status messages. Add only the variants visible in the flow, including an obvious keyboard focus state and disabled states where needed. Annotate the expected tab order and slider arrow-key behavior. Figma is where we review these expectations. The built browser UI is where we test keyboard access and status announcements. [Figma component variants](https://help.figma.com/hc/en-us/articles/360061175334-Create-interactive-components-with-variants) · [W3C slider keyboard pattern](https://www.w3.org/WAI/ARIA/apg/patterns/slider/)
 
@@ -36,6 +36,12 @@ Start with the states below. Reuse the same workspace frame and add variants or 
 | **Historical view** | The selected version, a return-to-live action, and an editor’s fork action. While a collaborator saves `3`, the historical view at `2` stays at `2`. Show the new board head when it is known. |
 | **Fork** | The source board and chosen version before confirmation. After success, show the child workspace and its source so a new stroke clearly belongs to the fork. Include failure feedback that preserves the selected version. |
 | **Reconnecting** | Keep the last rendered board visible and indicate that it may be stale. Show when catch-up completes. Discuss what happens to an in-flight save separately from what the user sees when only live updates are interrupted. |
+
+### Final-design copy and disclosure
+
+Let the drawing, control grouping, familiar icons, and visible state changes carry the interface. Keep persistent copy concise. Show the board identity, displayed version and mode, read-only status, and any save or connection issue that needs attention. Keep recovery actions easy to find.
+
+Move supporting explanations, shortcuts, and secondary details to tooltips on hover and keyboard focus. Provide a tap-accessible disclosure for the same information on touch devices. Give each icon-only control an accessible name. In design review, verify that the main tasks are understandable with the details closed and that the extra information can be reached with a pointer, keyboard, and touch.
 
 ## Pass 3 — Prototype, review, and hand off
 

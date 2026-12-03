@@ -7,9 +7,9 @@ Use [Product Discovery](00-product-discovery.md) and the [project brief](../proj
 | Milestone | Status | Review evidence |
 | --- | --- | --- |
 | 00 · Product discovery | Reviewed | [Discovery report](00-product-discovery.md) and [devlog](../devlog/2026-12-03-product-discovery.md) in `0638473`. |
-| 01 · Figma workspace and MCP setup | In progress | The intended workspace is confirmed, and the owner can inspect and edit a test layer through the Figma workflow. |
-| 02 · UI exploration and visual direction | Queued | Review visual alternatives using the same draw, rewind, and fork story and record the direction chosen. |
-| 03 · Low-fidelity wireframing | Queued | Review editor and viewer flows at desktop and narrow sizes with the shared fixture. |
+| 01 · Figma workspace and MCP setup | Complete | Codex created a native test frame, and the owner edited its label and confirmed the frame resized. [Setup devlog](../devlog/2026-12-03-figma-setup.md) |
+| 02 · UI exploration and visual direction | Complete | The owner approved [Canvas first](02-visual-direction.md#023--review-the-direction) for wireframing. |
+| 03 · Low-fidelity wireframing | Complete | Owner-approved desktop and narrow [wireframes](03-wireframing.md), with final-design copy feedback recorded. |
 | 04 · Design system and reusable components | Queued | Verify named variables, Auto Layout, reusable components, and variants in Figma. |
 | 05 · High-fidelity Figma designs | Queued | Inspect editable native layers for the approved workspace, playback, fork, save, and connection states. |
 | 06 · Prototyping and design review | Queued | Walk through editor and viewer tasks, capture findings, and review revisions. |
@@ -19,8 +19,20 @@ Use [Product Discovery](00-product-discovery.md) and the [project brief](../proj
 
 ## Current checkpoint
 
-**01.1 · Verify the Figma connection** (3 December 2026). Passed. After the owner switched to Education, the Codex plugin's `whoami` reported tier `student`, seat `View`, and team role `admin`. File-level edit access is pending verification. [Figma plugin setup](https://developers.figma.com/docs/figma-mcp-server/remote-server-installation/#codex) · [Figma access and seat details](https://developers.figma.com/docs/figma-mcp-server/rate-limits-access/)
+**01.1 · Verify the Figma connection** (3 December 2026). Passed. After the owner switched to Education, the Codex plugin's `whoami` reported tier `student`, seat `View`, and team role `admin`. [Figma plugin setup](https://developers.figma.com/docs/figma-mcp-server/remote-server-installation/#codex) · [Figma access and seat details](https://developers.figma.com/docs/figma-mcp-server/rate-limits-access/)
 
-**01.2 · Set up the design file.** Next, pending owner review of 01.1. Choose the file destination and confirm the owner can reopen one Time-Travel Whiteboard Figma Design file with edit access. Record its link here once the owner approves storing it in the repository.
+**01.2 · Set up the design file.** Passed. The owner created the Time-Travel Whiteboard Design file in Figma after MCP creation returned `Invalid planKey` for the Education team. Codex read Page 1, and the owner confirmed browser edit access. Record the file link here once the owner approves storing it in the repository.
 
-**01.3 · Verify file access.** In the approved file, read a test frame and make a small native-layer edit. Have the owner inspect the Layers panel and verify the change in Figma. Review the milestone before starting visual exploration.
+**01.3 · Verify file access.** Passed. Codex created **MCP setup check** on Page 1 and read back the horizontal Auto Layout frame and its native **Live** text child. The owner edited the label and confirmed the frame widened to fit it.
+
+**02.1–02.2 · Choose a direction and build the study.** The owner selected Canvas first. Codex built and checked the editable [historical replay study](02-visual-direction.md#022--build-the-figma-study).
+
+**02.3 · Review the direction.** Passed. The owner approved [Canvas first](02-visual-direction.md#023--review-the-direction). Use its review questions in the wireframe walkthrough.
+
+**03.1 · Choose a history layout to wireframe.** Passed. The owner approved the [history panel wireframes](03-wireframing.md#031--choose-a-history-layout-to-wireframe) at desktop and narrow sizes.
+
+**03.2 · Wireframe the editor, viewer, and fork flow.** The [desktop and narrow wireframes](03-wireframing.md#032--wireframe-the-editor-viewer-and-fork-flow) passed the layer and preview checks. The owner approved proceeding to feedback.
+
+**03.3 · Wireframe feedback and review.** Passed. The owner approved the [save and connection wireframes](03-wireframing.md#033--wireframe-feedback-and-review) and asked for fewer persistent explanations in the final design. [Wireframing devlog](../devlog/2026-12-03-wireframing.md)
+
+**Next.** Milestone 04, design system and reusable components, awaits owner approval. Carry the [copy and disclosure guidance](../phase-5/ui-design-plan.md#final-design-copy-and-disclosure) into component examples and high-fidelity review.
