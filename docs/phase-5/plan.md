@@ -4,8 +4,8 @@
 
 - **Verified baseline.** Concurrent writes and idempotent retries passed CI and merged in PRs #8 and #9.
 - **Design handoff.** [Milestones 00–07](../design/README.md) passed. The [handoff](../design/07-design-to-code.md) records the approved references, browser state, API contracts, and approach. Presenter playback remains unverified.
-- **Engineering on hold.** The owner stopped at Milestone 07. When engineering resumes, finish Checkpoint 1 by verifying that a read at version 3 uses a snapshot at 2 and reads only event 3, then run P5-S1 through P5-S4.
-- **Owner decision.** Resume engineering when ready. Browser construction follows the snapshot gate.
+- **Engineering on hold.** The owner stopped at Milestone 07. Plan Checkpoint 1 together before implementing snapshot replay. Verify that a read at version 3 uses a snapshot at 2 and reads only event 3, then run P5-S1 through P5-S4.
+- **Owner decision.** Review and approve the implementation plan before engineering resumes. Browser construction follows the snapshot gate.
 
 Keep this section current at each checkpoint handoff. Record what passed, the next checkpoint, and any pending owner decision.
 
