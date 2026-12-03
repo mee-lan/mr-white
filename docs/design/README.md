@@ -14,7 +14,7 @@ Use [Product Discovery](00-product-discovery.md) and the [project brief](../proj
 | 05 · High-fidelity Figma designs | Complete | [Editable workspace and state frames](05-high-fidelity.md) checked at desktop and narrow sizes in Light and Dark. |
 | 06 · Prototyping and design review | Complete | [Native prototype flows](06-prototype.md) and verified route graph. Presenter playback remains unverified. |
 | 07 · Design-to-code handoff | Complete | [Layout, controls, browser and API handoff](07-design-to-code.md) reviewed against four MCP renders. |
-| 08 · Frontend implementation | Queued | Follow the engineering plan and verify the approved browser behavior against the API. |
+| 08 · Frontend implementation | On hold | The owner paused engineering after Milestone 07. Snapshot replay verification still gates the browser build. |
 | 09 · Visual QA and testing | Queued | Compare the browser with approved Figma frames and verify interaction, responsive layout, and keyboard access. |
 
 ## Current checkpoint
@@ -47,4 +47,4 @@ Use [Product Discovery](00-product-discovery.md) and the [project brief](../proj
 
 **06.1 · Connect prototype flows.** Passed. [Ten prototype starting points and 36 route checks](06-prototype.md) preserve role, mode, and board identity. Presenter browser access was declined.
 
-**07.1 · Design-to-code handoff.** Passed under delegated review. The [handoff](07-design-to-code.md) records reference frames, state and API contracts, and browser verification. Phase 5 snapshot replay verification is the prerequisite for Milestone 08.
+**07.1 · Design-to-code handoff.** Passed under delegated review. The [handoff](07-design-to-code.md) records reference frames, state and API contracts, and browser verification. The owner paused at this handoff. Phase 5 snapshot replay verification is the prerequisite for Milestone 08 when work resumes.
