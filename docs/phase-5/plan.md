@@ -3,9 +3,9 @@
 ## Current checkpoint
 
 - **Verified baseline.** Concurrent writes and idempotent retries passed CI and merged in PRs #8 and #9.
-- **Design preparation.** [Milestones 00–06](../design/README.md) are complete. The [high-fidelity workspace](../design/05-high-fidelity.md) passed native layer, layout, and visual checks. The [prototype](../design/06-prototype.md) passed the saved reaction and route audit, and presenter playback remains unverified. The design-to-code handoff is next. Follow the [copy and disclosure guidance](ui-design-plan.md#final-design-copy-and-disclosure) and record the browser API and engineering decisions before implementation.
-- **Next.** Checkpoint 1, snapshots and replay. Review the [snapshot concepts](concepts.md#1-event-history-sequence-numbers-and-snapshots), then agree on the first test for P5-S1 through P5-S4. Snapshot implementation is awaiting the owner's go-ahead.
-- **Later decisions.** Frontend design follows snapshot verification. Review how the browser obtains board role, committed head, initial cursor and fork lineage. React is the current preference, with the implementation stack to be decided separately after the UI design review.
+- **Design handoff.** [Milestones 00–07](../design/README.md) passed. The [handoff](../design/07-design-to-code.md) records the approved references, browser state, API contracts, and approach. Presenter playback remains unverified.
+- **Next.** Checkpoint 1, snapshots and replay. The owner delegated local implementation. Verify that a read at version 3 uses a snapshot at 2 and reads only event 3, then run P5-S1 through P5-S4.
+- **Owner review.** Review the recorded design and implementation decisions after Milestone 09. Browser construction follows the snapshot gate.
 
 Keep this section current at each checkpoint handoff. Record what passed, the next checkpoint, and any pending owner decision.
 

@@ -1,0 +1,28 @@
+# Milestone 07 — Design-to-code handoff
+
+The [Workspace page](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=29-562) holds the editable workspace variants. Use the [desktop and narrow state matrix](05-high-fidelity.md#figma-evidence), the [ten native prototype starts](06-prototype.md), and the [theme and component system](04-design-system.md). Figma MCP returned source context and renders for desktop live (`30:2`), desktop replay (`30:85`), desktop fork confirmation (`30:443`), and narrow Dark live (`30:2670`). The prototype has prior route-graph evidence. Presenter playback remains unverified, and the drawing interaction there is a click fixture.
+
+## Layout and controls
+
+- Keep the workspace canvas-first at 1440 × 900 and 390 × 844. Desktop has 32 px outer spacing and a 296 px docked History panel. Narrow has 16 px outer spacing, stacked header status and controls, and a right overlay that leaves the canvas dimensions stable. Keep the Pen centered in the bottom tray for live editors.
+- Map Figma **Theme** roles to CSS custom properties. Light workspace/canvas/panel are `#F1F5F9`, `#FFFFFF`, `#F8FAFC`; Dark uses `#090F19`, `#101820`, `#17212E`. Use Inter typography, 24/32 headings, 14/20 labels and body, 12/16 metadata, 44 px interactive surfaces, 6 px control radii and 12 px surface radii.
+- Carry over **Button**, **Icon button**, **Version option**, **Status indicator**, **Supporting detail**, **History panel**, and **Fork confirmation**. Use the linked Lucide History, Close, Moon/Sun, Pen, and state/detail icons where the frames show them. Keep canvas content data-driven. The sample blue L, red line, and green circle belong to a seeded local board.
+- Keep the board identity, mode, displayed version, read-only label, and actionable recovery cues visible. Give icon controls accessible names. Supporting Pen and lineage details open on hover, focus, and tap. Use native dialog focus containment and restore focus on dismissal. Version navigation needs arrow keys, Home and End, and explicit selection.
+
+## State and API contract
+
+| User action or state | Browser behavior and server contract |
+| --- | --- |
+| Open known board | Serve the shell from Spring Boot at `/workspace/{boardId}`. Load `GET /boards/{boardId}` with the browser's same-origin Basic credentials and session cookie. Show loading, empty editor/viewer, denied, missing, and retryable unavailable states. |
+| Identify the board and its head | Extend the board response additively with the caller's membership role, committed head, displayed sequence, and nullable parent UUID and fork cutoff. Read those and the strokes from the same statement. Preserve `strokes`, status behavior, and `X-CSRF-TOKEN`. Board names are presentation labels for the demo UUID and child identities. |
+| Draw and save | Capture pointer input on a fixed logical board plane and preserve its aspect ratio across sizes. Store the stroke and one UUID key before the first request. Send `POST /boards/{boardId}/strokes` with the existing stroke schema, `Idempotency-Key`, and a fresh CSRF token. Keep the pending stroke visually distinct. A confirmed rejection can be retried with the same stroke and key. A network or server error leaves the result uncertain. Reconcile confirmed saves by their returned sequence against the authoritative read. |
+| See a live update or reconnect | Use the existing same-origin EventSource. Treat `ready` and `StrokeAdded` as refresh signals, coalesce overlapping reads, and replace the live board from a successful latest read. Keep the prior canvas visible during interruption and update the live cache on reconnect. This is the single-instance full-read strategy. The later durable cursor and polling checkpoint retains its own requirements. |
+| Replay and return live | Read `GET /boards/{boardId}?atSequence=N` with an inclusive cutoff. Separate selected history from the committed head, including when both match. Ignore superseded history requests. A committed update may advance Latest while historical strokes remain pinned. Return to live uses the latest authoritative board and restores the editor's Pen. |
+| Fork | Show source board and selected version. Submit `POST /boards/{boardId}/forks` with `{atSequence}` and CSRF. On success, navigate to the returned child UUID. Show lineage on the child through supporting detail. A rejection preserves selection and allows retry. An uncertain result offers **Back to history**, since this endpoint can create a second child if retried. |
+| Viewer | The role comes from the server for this board. Replay and live remain available. Omit drawing and fork controls. Exercise direct viewer writes against both API endpoints in verification. |
+
+## Engineering and verification
+
+Use HTML, CSS, and browser ES modules served by the existing Spring application. React would make a growing component tree easier to compose and introduce a build pipeline. The current workspace has one view and a small set of stable controls. Native modules, a dialog, and pointer events keep startup and debugging on the existing path. Split API, drawing, and workspace state responsibilities into modules where they have distinct work.
+
+Use real PostgreSQL for the snapshot gate and browser journeys. Compare actual Chromium behavior at both review sizes and themes, including editor/viewer sessions, keyboard focus and navigation, touch, delayed and uncertain writes, reconnect, and fork isolation. Compare the screenshots with the Figma renders. Run Maven verification for server changes. Browser construction starts after P5-S1 through P5-S4 pass.
