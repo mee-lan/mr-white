@@ -3,7 +3,7 @@
 ## Current checkpoint
 
 - **Verified baseline.** Concurrent writes and idempotent retries passed CI and merged in PRs #8 and #9.
-- **Design preparation.** [Milestones 00–04](../design/README.md) are complete. The composed History panel and fork confirmation passed both theme checks at desktop and narrow sizes. High-fidelity workspace design is underway under the owner's delegated review. Follow the [copy and disclosure guidance](ui-design-plan.md#final-design-copy-and-disclosure). Use fixture values while the API decisions are documented for the handoff.
+- **Design preparation.** [Milestones 00–05](../design/README.md) are complete. The [high-fidelity workspace](../design/05-high-fidelity.md) passed native layer, layout, and visual checks. Prototype navigation is next under the owner's delegated review. Follow the [copy and disclosure guidance](ui-design-plan.md#final-design-copy-and-disclosure). Use fixture values while the API decisions are documented for the handoff.
 - **Next.** Checkpoint 1, snapshots and replay. Review the [snapshot concepts](concepts.md#1-event-history-sequence-numbers-and-snapshots), then agree on the first test for P5-S1 through P5-S4. Snapshot implementation is awaiting the owner's go-ahead.
 - **Later decisions.** Frontend design follows snapshot verification. Review how the browser obtains board role, committed head, initial cursor and fork lineage. React is the current preference, with the implementation stack to be decided separately after the UI design review.
 
