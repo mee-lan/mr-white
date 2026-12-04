@@ -20,6 +20,8 @@ The original plan introduces live drawing before event sourcing. This draft move
 3. Open a pull request with the issue, the checks you ran, and the design decision you want reviewed. Read the diff yourself and verify CI before merging.
 4. When a change goes into a release, verify the deployed version. Use the release record to tie the deployed image back to the commit and CI results.
 
+When an issue changes the board API, update the affected controller's OpenAPI annotations and the [API reference](api.md) in the same change. Review the generated contract in Swagger UI for the request, response, status codes, and authentication behavior that changed. Extend the HTTP and OpenAPI integration checks when the contract changes, then run backend verification before handoff.
+
 ## Setup checkpoints
 
 1. **Establish the Git baseline.** Initialize the repo on `main` and review which files belong in the first commit. Know how to inspect what has been staged before committing.

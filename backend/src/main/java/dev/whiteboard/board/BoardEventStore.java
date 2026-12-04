@@ -111,40 +111,66 @@ class BoardEventStore {
     }
 
     public Optional<BoardRead> findBoardStrokes(UUID boardId, String username, Long atSequence) {
-        // Keep the cutoff in the join so version zero still returns the board row.
         return jdbc.query("""
-                SELECT board.last_sequence, membership.username IS NOT NULL AS is_member,
-                    stored_event.payload::text AS payload
+                SELECT membership.role, board.last_sequence AS head_sequence, cutoff.sequence AS displayed_sequence,
+                    COALESCE(snapshot.sequence, 0) AS snapshot_sequence,
+                    replay.event_sequence, replay.payload::text AS payload
                 FROM whiteboard.boards board
+                CROSS JOIN LATERAL (
+                    SELECT COALESCE(?, board.last_sequence) AS sequence
+                ) cutoff
                 LEFT JOIN whiteboard.board_memberships membership
                     ON membership.board_id = board.id AND membership.username = ?
-                LEFT JOIN whiteboard.board_events stored_event
-                    ON stored_event.board_id = membership.board_id AND stored_event.event_type = 'StrokeAdded'
-                    AND COALESCE(?, board.last_sequence) BETWEEN stored_event.sequence AND board.last_sequence
+                LEFT JOIN LATERAL (
+                    SELECT sequence, strokes FROM whiteboard.board_snapshots
+                    WHERE board_id = membership.board_id AND sequence <= cutoff.sequence
+                        AND cutoff.sequence <= board.last_sequence
+                    ORDER BY sequence DESC LIMIT 1
+                ) snapshot ON true
+                LEFT JOIN LATERAL (
+                    SELECT stroke.position, NULL::bigint AS event_sequence, stroke.payload
+                    FROM jsonb_array_elements(snapshot.strokes) WITH ORDINALITY AS stroke(payload, position)
+                    UNION ALL
+                    SELECT NULL::bigint, stored_event.sequence, stored_event.payload
+                    FROM whiteboard.board_events stored_event
+                    WHERE stored_event.board_id = membership.board_id AND stored_event.event_type = 'StrokeAdded'
+                        AND stored_event.sequence > COALESCE(snapshot.sequence, 0)
+                        AND stored_event.sequence <= cutoff.sequence AND cutoff.sequence <= board.last_sequence
+                ) replay ON true
                 WHERE board.id = ?
-                ORDER BY stored_event.sequence
+                ORDER BY replay.event_sequence NULLS FIRST, replay.position
                 """, rows -> {
             if (!rows.next()) {
                 return Optional.empty();
             }
-            long lastSequence = rows.getLong("last_sequence");
-            if (!rows.getBoolean("is_member")) {
-                return Optional.of(new BoardRead(false, lastSequence, List.of()));
+            String role = rows.getString("role");
+            long headSequence = rows.getLong("head_sequence");
+            long displayedSequence = rows.getLong("displayed_sequence");
+            if (role == null) {
+                return Optional.of(new BoardRead(null, headSequence, displayedSequence, List.of(), 0, List.of()));
             }
 
+            long snapshotSequence = rows.getLong("snapshot_sequence");
             List<String> payloads = new ArrayList<>();
+            List<Long> eventSequences = new ArrayList<>();
             do {
-                // A version with no matching strokes has a null payload from the left join.
+                // Snapshot strokes have no event sequence. An empty replay keeps only the board row.
                 String payload = rows.getString("payload");
                 if (payload != null) {
                     payloads.add(payload);
+                    Long eventSequence = rows.getObject("event_sequence", Long.class);
+                    if (eventSequence != null) {
+                        eventSequences.add(eventSequence);
+                    }
                 }
             } while (rows.next());
-            return Optional.of(new BoardRead(true, lastSequence, payloads));
-        }, username, atSequence, boardId);
+            return Optional.of(new BoardRead(role, headSequence, displayedSequence,
+                    payloads, snapshotSequence, eventSequences));
+        }, atSequence, username, boardId);
     }
 
-    record BoardRead(boolean member, long lastSequence, List<String> strokePayloads) {
+    record BoardRead(String role, long headSequence, long displayedSequence, List<String> strokePayloads,
+            long snapshotSequence, List<Long> eventSequences) {
     }
 
     static class StrokeKeyConflictException extends RuntimeException {

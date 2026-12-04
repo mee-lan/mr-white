@@ -4,6 +4,14 @@ import java.security.Principal;
 import java.util.List;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.http.HttpStatus;
@@ -32,9 +40,31 @@ class BoardController {
 
     @PostMapping("/boards/{boardId}/strokes")
     @ResponseStatus(HttpStatus.CREATED)
+    @Operation(summary = "Save a stroke",
+            description = "Requires an editor. Repeating the same board, user, stroke, and key returns the original sequence.",
+            parameters = @Parameter(name = "X-CSRF-TOKEN", in = ParameterIn.HEADER, required = true,
+                    description = "Token from a board read or successful write in the same browser session.",
+                    schema = @Schema(type = "string")),
+            responses = {
+                @ApiResponse(responseCode = "201", description = "Saved or previously accepted keyed stroke",
+                        headers = @Header(name = "X-CSRF-TOKEN", description = "Token for the next write",
+                                schema = @Schema(type = "string")),
+                        content = @Content(mediaType = "application/json",
+                                schema = @Schema(implementation = StrokeSaved.class))),
+                @ApiResponse(responseCode = "400", description = "Invalid board ID, stroke, or idempotency key",
+                        content = @Content),
+                @ApiResponse(responseCode = "401", description = "Missing or invalid credentials", content = @Content),
+                @ApiResponse(responseCode = "403", description = "Editor role or valid CSRF token required",
+                        content = @Content),
+                @ApiResponse(responseCode = "404", description = "Board not found", content = @Content),
+                @ApiResponse(responseCode = "409", description = "Key was used for a different stroke",
+                        content = @Content)
+            })
     StrokeSaved saveStroke(@PathVariable("boardId") UUID boardId, @RequestBody Stroke stroke,
+            @Parameter(description = "Optional UUID identifying one intended save for this board and user.",
+                    schema = @Schema(type = "string", format = "uuid"))
             @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey, Principal caller,
-            CsrfToken csrfToken, HttpServletResponse response) {
+            @Parameter(hidden = true) CsrfToken csrfToken, HttpServletResponse response) {
         if (!stroke.isValid()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "A stroke needs valid points, a color, and a positive width");
@@ -57,16 +87,31 @@ class BoardController {
     }
 
     @GetMapping("/boards/{boardId}")
+    @Operation(summary = "Read the latest or a historical board",
+            description = "Returns strokes in sequence order. Both editors and viewers can read.",
+            responses = {
+                @ApiResponse(responseCode = "200", description = "Board at the requested version",
+                        headers = @Header(name = "X-CSRF-TOKEN", description = "Token to use with the session cookie",
+                                schema = @Schema(type = "string")),
+                        content = @Content(mediaType = "application/json",
+                                schema = @Schema(implementation = BoardView.class))),
+                @ApiResponse(responseCode = "400", description = "Invalid board ID or version", content = @Content),
+                @ApiResponse(responseCode = "401", description = "Missing or invalid credentials", content = @Content),
+                @ApiResponse(responseCode = "403", description = "Board membership required", content = @Content),
+                @ApiResponse(responseCode = "404", description = "Board or version not found", content = @Content)
+            })
     BoardView loadBoard(@PathVariable("boardId") UUID boardId,
+            @Parameter(description = "Inclusive historical cutoff. Zero is empty. Omit to read the latest version.",
+                    schema = @Schema(type = "integer", format = "int64", minimum = "0", example = "2"))
             @RequestParam(name = "atSequence", required = false) String atSequence, Principal caller,
-            CsrfToken csrfToken, HttpServletResponse response) {
+            @Parameter(hidden = true) CsrfToken csrfToken, HttpServletResponse response) {
         Long cutoff = parseSequence(atSequence);
         BoardEventStore.BoardRead board = events.findBoardStrokes(boardId, caller.getName(), cutoff)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Board not found"));
-        if (!board.member()) {
+        if (board.role() == null) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Board membership required");
         }
-        if (cutoff != null && cutoff > board.lastSequence()) {
+        if (board.displayedSequence() > board.headSequence()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Board version not found");
         }
 
@@ -75,7 +120,7 @@ class BoardController {
                 .toList();
         // The client uses this token for its first stroke save.
         response.setHeader(csrfToken.getHeaderName(), csrfToken.getToken());
-        return new BoardView(strokes);
+        return new BoardView(strokes, board.role(), board.headSequence(), board.displayedSequence());
     }
 
     private UUID parseRequestKey(String value) {
@@ -111,7 +156,10 @@ class BoardController {
         return sequence;
     }
 
-    private record Stroke(List<Point> points, String color, Double width) {
+    @Schema(requiredProperties = {"points", "color", "width"})
+    private record Stroke(@ArraySchema(minItems = 1) List<Point> points,
+            @Schema(description = "Nonblank color string.", example = "#0000ff") String color,
+            @Schema(description = "Finite positive stroke width in board units.", example = "4") Double width) {
 
         boolean isValid() {
             return points != null && !points.isEmpty()
@@ -121,16 +169,21 @@ class BoardController {
         }
     }
 
-    private record Point(Double x, Double y) {
+    @Schema(requiredProperties = {"x", "y"})
+    private record Point(@Schema(example = "10") Double x, @Schema(example = "20") Double y) {
 
         boolean isValid() {
             return x != null && y != null && Double.isFinite(x) && Double.isFinite(y);
         }
     }
 
-    private record StrokeSaved(long sequence) {
+    private record StrokeSaved(@Schema(description = "Committed sequence of the stroke.", example = "3") long sequence) {
     }
 
-    private record BoardView(List<Stroke> strokes) {
+    @Schema(requiredProperties = {"strokes", "role", "headSequence", "displayedSequence"})
+    private record BoardView(List<Stroke> strokes,
+            @Schema(allowableValues = {"EDITOR", "VIEWER"}, example = "VIEWER") String role,
+            @Schema(description = "Latest committed sequence in this read.", example = "3") long headSequence,
+            @Schema(description = "Version of the returned strokes.", example = "2") long displayedSequence) {
     }
 }

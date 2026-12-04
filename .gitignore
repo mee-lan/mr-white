@@ -1,7 +1,23 @@
+# IntelliJ IDEA
 /.idea/
+/backend/.idea/
+/frontend/.idea/
 *.iml
+.obsidian/
+
+# Maven and IntelliJ build output
 /target/
 /out/
+/backend/target/
+/backend/out/
+
+# Frontend dependencies, builds, and browser test results
+/frontend/node_modules/
+/frontend/dist/
+/frontend/playwright-report/
+/frontend/test-results/
+
+# Local project notes and reference material
 /AGENTS.md
 README-KICKOFF.md
 Time-Travel Whiteboard Full Project Plan_1.pdf

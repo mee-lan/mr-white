@@ -14,7 +14,7 @@ Use [Product Discovery](00-product-discovery.md) and the [project brief](../proj
 | 05 · High-fidelity Figma designs | Complete | [Editable workspace and state frames](05-high-fidelity.md) checked at desktop and narrow sizes in Light and Dark. |
 | 06 · Prototyping and design review | Complete | [Native prototype flows](06-prototype.md) and verified route graph. Presenter playback remains unverified. |
 | 07 · Design-to-code handoff | Complete | [Layout, controls, browser and API handoff](07-design-to-code.md) reviewed against four MCP renders. |
-| 08 · Frontend implementation | On hold | Review and approve the implementation plan before engineering resumes. Snapshot replay verification still gates the browser build. |
+| 08 · Frontend implementation | Board read contract verified | The [snapshot and board read checks](../phase-5/plan.md#current-checkpoint) passed. React, TypeScript, Vite, and Konva are approved. Review the first browser check before construction. |
 | 09 · Visual QA and testing | Queued | Compare the browser with approved Figma frames and verify interaction, responsive layout, and keyboard access. |
 
 ## Current checkpoint

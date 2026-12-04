@@ -27,7 +27,7 @@ At `1`, start empty and apply event `1`. At `2`, take the snapshot and apply zer
 
 </details>
 
-**Explore the existing code.** Open `StrokeSaveReloadTest` in IntelliJ and run the historical replay test from the gutter with JDK 21 and Docker. Put one breakpoint at `BoardController.loadBoard` and another in `BoardEventStore.findBoardStrokes`, where the query result is read. Predict the cutoff and payloads for version `0` and a version that contains a stroke. During implementation we’ll use the same exercise at the snapshot selection and tail query. [Historical read test](../../src/test/java/dev/whiteboard/board/StrokeSaveReloadTest.java) · [Board event store](../../src/main/java/dev/whiteboard/board/BoardEventStore.java) · [Local verification setup](../../README.md#verify-locally)
+**Explore the existing code.** Open `StrokeSaveReloadTest` in IntelliJ and run the historical replay test from the gutter with JDK 21 and Docker. Put one breakpoint at `BoardController.loadBoard` and another in `BoardEventStore.findBoardStrokes`, where the query result is read. Predict the cutoff and payloads for version `0` and a version that contains a stroke. During implementation we’ll use the same exercise at the snapshot selection and tail query. [Historical read test](../../backend/src/test/java/dev/whiteboard/board/StrokeSaveReloadTest.java) · [Board event store](../../backend/src/main/java/dev/whiteboard/board/BoardEventStore.java) · [Local verification setup](../../README.md#verify-locally)
 
 ## 2. SSE, a client cursor, and durable catch-up
 

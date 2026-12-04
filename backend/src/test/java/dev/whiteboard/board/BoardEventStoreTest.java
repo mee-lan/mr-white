@@ -1,6 +1,7 @@
 package dev.whiteboard.board;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
 import java.util.UUID;
@@ -36,7 +37,97 @@ class BoardEventStoreTest {
     private JdbcTemplate jdbc;
 
     @Autowired
+    private BoardSnapshotStore snapshots;
+
+    @Autowired
     private PlatformTransactionManager transactions;
+
+    @Test
+    void reconstructsHistoryFromSnapshotAndOnlyTheRequiredTail() {
+        UUID boardId = createBoardWithEditors();
+        appendStrokes(boardId, 3);
+        List<BoardEventStore.BoardRead> fullReplay = List.of(
+                read(boardId, 0L), read(boardId, 1L), read(boardId, 2L), read(boardId, 3L));
+        seedSnapshot(boardId, 2);
+
+        assertReplay(read(boardId, 3L), fullReplay.get(3), 2, 3L);
+        assertReplay(read(boardId, 2L), fullReplay.get(2), 2);
+        assertReplay(read(boardId, 0L), fullReplay.get(0), 0);
+        assertReplay(read(boardId, 1L), fullReplay.get(1), 0, 1L);
+        assertReplay(read(boardId, null), fullReplay.get(3), 2, 3L);
+    }
+
+    @Test
+    void usesTheNewestEligibleSnapshotForTheRequestedBoard() {
+        UUID boardId = createBoardWithEditors();
+        UUID otherBoard = createBoardWithEditors();
+        appendStrokes(boardId, 5);
+        appendStrokes(otherBoard, 4);
+        var versionThree = read(boardId, 3L);
+        var versionFive = read(boardId, 5L);
+        seedSnapshot(boardId, 2);
+        seedSnapshot(otherBoard, 4);
+
+        assertReplay(read(boardId, 5L), versionFive, 2, 3L, 4L, 5L);
+        seedSnapshot(boardId, 4);
+        assertReplay(read(boardId, 3L), versionThree, 2, 3L);
+        assertReplay(read(boardId, 5L), versionFive, 4, 5L);
+    }
+
+    @Test
+    void generatesAnEquivalentSnapshotOnceAtACommittedBoundary() {
+        UUID boardId = createBoardWithEditors();
+        appendStrokes(boardId, 2);
+        var versionTwo = read(boardId, 2L);
+
+        snapshots.generate(boardId, 2, 2);
+        assertThat(events.appendStroke(boardId, "maya", versionTwo.strokePayloads().getFirst())).hasValue(3L);
+        snapshots.generate(boardId, 2, 2);
+        assertReplay(read(boardId, 2L), versionTwo, 2);
+
+        assertThatThrownBy(() -> snapshots.generate(boardId, 3, 2))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("boundary");
+        assertThatThrownBy(() -> snapshots.generate(boardId, 0, 2))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("boundary");
+        assertThatThrownBy(() -> snapshots.generate(boardId, 2, 0))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("interval");
+        assertThatThrownBy(() -> snapshots.generate(boardId, 4, 2))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("committed head");
+        assertThatThrownBy(() -> snapshots.generate(UUID.randomUUID(), 2, 2))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("unknown");
+        assertThat(jdbc.queryForList("SELECT sequence FROM whiteboard.board_snapshots WHERE board_id = ?",
+                Long.class, boardId)).containsExactly(2L);
+    }
+
+    private void appendStrokes(UUID boardId, int count) {
+        for (int number = 1; number <= count; number++) {
+            String stroke = """
+                    {"points":[{"x":%d,"y":10},{"x":20,"y":%d}],"color":"#0000ff","width":%d}
+                    """.formatted(number, number, number);
+            assertThat(events.appendStroke(boardId, "maya", stroke)).hasValue(number);
+        }
+    }
+
+    private void seedSnapshot(UUID boardId, long cutoff) {
+        jdbc.update("""
+                INSERT INTO whiteboard.board_snapshots (board_id, sequence, strokes)
+                SELECT ?, ?, jsonb_agg(payload ORDER BY sequence)
+                FROM whiteboard.board_events WHERE board_id = ? AND sequence <= ?
+                """, boardId, cutoff, boardId, cutoff);
+    }
+
+    private BoardEventStore.BoardRead read(UUID boardId, Long cutoff) {
+        return events.findBoardStrokes(boardId, "maya", cutoff).orElseThrow();
+    }
+
+    private void assertReplay(BoardEventStore.BoardRead actual, BoardEventStore.BoardRead fullReplay,
+            long snapshotSequence, Long... eventSequences) {
+        assertThat(actual.strokePayloads()).as("ordered strokes match full replay")
+                .containsExactlyElementsOf(fullReplay.strokePayloads());
+        assertThat(actual.eventSequences()).as("event sequences fetched from the log").containsExactly(eventSequences);
+        assertThat(actual.snapshotSequence()).as("selected snapshot sequence, or 0 for full replay")
+                .isEqualTo(snapshotSequence);
+    }
 
     @Test
     void allocatesConsecutiveSequencesWhileAnotherEditorWaitsForTheBoardLock() throws Exception {

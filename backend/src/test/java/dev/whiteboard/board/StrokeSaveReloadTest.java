@@ -28,6 +28,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -67,7 +69,59 @@ class StrokeSaveReloadTest {
     private BoardEventStore events;
 
     @Autowired
+    private BoardSnapshotStore snapshots;
+
+    @Autowired
     private PlatformTransactionManager transactions;
+
+    @Test
+    void publishesTheBoardOpenApiContractAndSwaggerUi() throws Exception {
+        try (HttpClient reader = HttpClient.newHttpClient()) {
+            String base = "http://localhost:" + port;
+            HttpResponse<String> spec = reader.send(
+                    HttpRequest.newBuilder(URI.create(base + "/v3/api-docs")).build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertThat(spec.statusCode()).as("OpenAPI JSON status").isEqualTo(200);
+            JsonNode document = JsonMapper.builder().build().readTree(spec.body());
+            assertThat(document.at("/components/securitySchemes/basicAuth/scheme").asString()).isEqualTo("basic");
+            assertThat(document.at("/security/0").has("basicAuth")).isTrue();
+            JsonNode paths = document.path("paths");
+            JsonNode board = paths.path("/boards/{boardId}").path("get");
+            JsonNode save = paths.path("/boards/{boardId}/strokes").path("post");
+            JsonNode fork = paths.path("/boards/{boardId}/forks").path("post");
+            JsonNode stream = paths.path("/boards/{boardId}/events").path("get");
+
+            assertThat(board.at("/responses/200/headers").has(CSRF_HEADER)).isTrue();
+            String boardSchema = board.at("/responses/200/content/application~1json/schema/$ref").asString();
+            assertThat(boardSchema).startsWith("#/components/schemas/");
+            JsonNode boardFields = document.at(boardSchema.substring(1) + "/properties");
+            assertThat(Stream.of("strokes", "role", "headSequence", "displayedSequence")).allMatch(boardFields::has);
+            assertThat(save.path("parameters").toString()).contains(CSRF_HEADER, "Idempotency-Key")
+                    .doesNotContain("csrfToken");
+            assertThat(save.at("/requestBody/content/application~1json/schema/$ref").asString())
+                    .isEqualTo("#/components/schemas/Stroke");
+            assertThat(Stream.of("201", "403", "409")).allMatch(save.path("responses")::has);
+            assertThat(Stream.of("Location", CSRF_HEADER)).allMatch(fork.at("/responses/201/headers")::has);
+            assertThat(fork.at("/requestBody/content/application~1json/schema/$ref").asString())
+                    .isEqualTo("#/components/schemas/ForkRequest");
+            assertThat(document.at("/components/schemas/ForkRequest/properties/atSequence/type").asString())
+                    .isEqualTo("integer");
+            assertThat(stream.at("/responses/200/content").has("text/event-stream")).isTrue();
+
+            HttpResponse<String> ui = reader.send(
+                    HttpRequest.newBuilder(URI.create(base + "/swagger-ui/index.html")).build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertThat(ui.statusCode()).as("Swagger UI status").isEqualTo(200);
+            assertThat(ui.body()).contains("Swagger UI");
+
+            HttpResponse<String> uiConfig = reader.send(
+                    HttpRequest.newBuilder(URI.create(base + "/v3/api-docs/swagger-config")).build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertThat(uiConfig.statusCode()).as("Swagger UI config status").isEqualTo(200);
+            assertThat(JsonMapper.builder().build().readTree(uiConfig.body()).path("url").asString())
+                    .isEqualTo("/v3/api-docs");
+        }
+    }
 
     @Test
     void requiresAuthenticationToLoadAnExistingBoard() throws Exception {
@@ -283,14 +337,16 @@ class StrokeSaveReloadTest {
         try (HttpClient reader = HttpClient.newHttpClient()) {
             HttpResponse<String> board = reader.send(loadBoardRequest(boardId), HttpResponse.BodyHandlers.ofString());
             assertThat(board.statusCode()).as("load persisted board HTTP status").isEqualTo(200);
-            JSONAssert.assertEquals("{\"strokes\":[%s,%s]}".formatted(STROKE, RED_LINE),
-                    board.body(), JSONCompareMode.STRICT_ORDER);
+            JSONAssert.assertEquals("""
+                    {"strokes":[%s,%s],"role":"EDITOR","headSequence":2,"displayedSequence":2}
+                    """.formatted(STROKE, RED_LINE), board.body(), JSONCompareMode.STRICT);
         }
     }
 
     @Test
     void loadsHistoricalStrokesThroughTheRequestedSequence() throws Exception {
         UUID boardId = createBoard();
+        addMember(boardId, "lee", "VIEWER");
 
         try (HttpClient editor = clientWithCookies(); HttpClient reader = HttpClient.newHttpClient()) {
             String token = loadCsrfToken(editor, boardId, "maya", MAYA_PASSWORD);
@@ -300,12 +356,34 @@ class StrokeSaveReloadTest {
             String nextToken = firstSave.headers().firstValue(CSRF_HEADER).orElseThrow();
             assertThat(editor.send(saveStrokeRequest(boardId, RED_LINE, nextToken), discard).statusCode())
                     .isEqualTo(201);
+            snapshots.generate(boardId, 1, 1);
 
             assertBoardStrokes(reader, loadBoardAtSequence(boardId, "0"), "");
             assertBoardStrokes(reader, loadBoardAtSequence(boardId, "1"), STROKE);
             assertBoardStrokes(reader, loadBoardRequest(boardId), STROKE + "," + RED_LINE);
+            assertBoardStrokes(reader, loadBoardRequest(boardId, "lee", LEE_PASSWORD), STROKE + "," + RED_LINE);
             assertThat(reader.send(loadBoardAtSequence(boardId, "3"), discard).statusCode())
                     .as("a future board version").isEqualTo(404);
+        }
+    }
+
+    @Test
+    void reportsBoardRoleAndBothVersionsWhenAViewerReadsHistory() throws Exception {
+        UUID boardId = createBoard();
+        addMember(boardId, "lee", "VIEWER");
+        assertThat(events.appendStroke(boardId, "maya", STROKE)).hasValue(1L);
+        assertThat(events.appendStroke(boardId, "maya", RED_LINE)).hasValue(2L);
+        snapshots.generate(boardId, 2, 2);
+        assertThat(events.appendStroke(boardId, "maya", GREEN_LOOP)).hasValue(3L);
+
+        try (HttpClient reader = HttpClient.newHttpClient()) {
+            HttpRequest request = loadBoardAtSequence(boardId, "2", "lee", LEE_PASSWORD);
+            HttpResponse<String> history = reader.send(request, HttpResponse.BodyHandlers.ofString());
+            assertThat(history.statusCode()).isEqualTo(200);
+            assertThat(history.headers().firstValue(CSRF_HEADER)).isPresent();
+            JSONAssert.assertEquals("""
+                    {"strokes":[%s,%s],"role":"VIEWER","headSequence":3,"displayedSequence":2}
+                    """.formatted(STROKE, RED_LINE), history.body(), JSONCompareMode.STRICT);
         }
     }
 
@@ -328,6 +406,7 @@ class StrokeSaveReloadTest {
         addMember(parent, "lee", "VIEWER");
         assertThat(events.appendStroke(parent, "maya", STROKE)).hasValue(1L);
         assertThat(events.appendStroke(parent, "maya", RED_LINE)).hasValue(2L);
+        snapshots.generate(parent, 1, 1);
 
         try (HttpClient editor = clientWithCookies(); HttpClient reader = HttpClient.newHttpClient()) {
             String token = loadCsrfToken(editor, parent, "maya", MAYA_PASSWORD);
@@ -335,6 +414,8 @@ class StrokeSaveReloadTest {
                     "maya", MAYA_PASSWORD, token), HttpResponse.BodyHandlers.ofString());
             UUID fork = createdForkId(created);
             assertThat(fork).isNotEqualTo(parent);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM whiteboard.board_snapshots WHERE board_id = ?",
+                    Long.class, fork)).isZero();
             assertBoardStrokes(reader, loadBoardRequest(fork), STROKE);
 
             String forkToken = loadCsrfToken(editor, fork, "maya", MAYA_PASSWORD);
@@ -400,7 +481,9 @@ class StrokeSaveReloadTest {
         try (HttpClient reader = HttpClient.newHttpClient()) {
             HttpResponse<String> empty = reader.send(loadBoardRequest(boardId), HttpResponse.BodyHandlers.ofString());
             assertThat(empty.statusCode()).as("load empty board HTTP status").isEqualTo(200);
-            JSONAssert.assertEquals("{\"strokes\":[]}", empty.body(), JSONCompareMode.STRICT_ORDER);
+            JSONAssert.assertEquals("""
+                    {"strokes":[],"role":"EDITOR","headSequence":0,"displayedSequence":0}
+                    """, empty.body(), JSONCompareMode.STRICT);
 
             HttpResponse<Void> unknown = reader.send(loadBoardRequest(UUID.randomUUID()),
                     HttpResponse.BodyHandlers.discarding());
@@ -543,8 +626,12 @@ class StrokeSaveReloadTest {
     }
 
     private HttpRequest loadBoardAtSequence(UUID boardId, String sequence) {
+        return loadBoardAtSequence(boardId, sequence, "maya", MAYA_PASSWORD);
+    }
+
+    private HttpRequest loadBoardAtSequence(UUID boardId, String sequence, String username, String password) {
         return HttpRequest.newBuilder(URI.create(boardUrl(boardId) + "?atSequence=" + sequence))
-                .header("Authorization", basicAuthorization("maya", MAYA_PASSWORD)).GET().build();
+                .header("Authorization", basicAuthorization(username, password)).GET().build();
     }
 
     private void assertBoardStrokes(HttpClient reader, HttpRequest request, String expectedStrokes)

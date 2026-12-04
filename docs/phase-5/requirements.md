@@ -65,5 +65,5 @@ Run A and B on separate ports with shared PostgreSQL and Redis. In Redis mode, a
 ## Evidence for handoff
 
 - For every behavior change, record the test and its expected failure before the change, then the passing result. For infrastructure, record the reproducible check and its result.
-- Run `./mvnw -B verify` with JDK 21 and Docker as described in the [README](../../README.md). At each checkpoint, name the test to run in IntelliJ and give the owner a chance to reproduce and interpret the result.
+- Run backend verification with the Maven Wrapper, JDK 21, and Docker as described in the [README](../../README.md#verify-locally). At each checkpoint, name the test to run in IntelliJ and give the owner a chance to reproduce and interpret the result.
 - At the validated Phase 5 handoff, record the evidence and trade-offs in the devlog and update the content tracker. The owner reviews merge and publication decisions. Follow the [build-in-public strategy](../build-in-public/strategy.md).
