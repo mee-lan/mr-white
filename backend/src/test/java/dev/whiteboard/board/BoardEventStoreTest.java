@@ -1,0 +1,273 @@
+package dev.whiteboard.board;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.OptionalLong;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
+
+import dev.whiteboard.support.PostgreSqlTestConfiguration;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@Import(PostgreSqlTestConfiguration.class)
+class BoardEventStoreTest {
+
+    @Autowired
+    private BoardEventStore events;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private BoardSnapshotStore snapshots;
+
+    @Autowired
+    private PlatformTransactionManager transactions;
+
+    @Test
+    void reconstructsHistoryFromSnapshotAndOnlyTheRequiredTail() {
+        UUID boardId = createBoardWithEditors();
+        appendStrokes(boardId, 3);
+        List<BoardEventStore.BoardRead> fullReplay = List.of(
+                read(boardId, 0L), read(boardId, 1L), read(boardId, 2L), read(boardId, 3L));
+        seedSnapshot(boardId, 2);
+
+        assertReplay(read(boardId, 3L), fullReplay.get(3), 2, 3L);
+        assertReplay(read(boardId, 2L), fullReplay.get(2), 2);
+        assertReplay(read(boardId, 0L), fullReplay.get(0), 0);
+        assertReplay(read(boardId, 1L), fullReplay.get(1), 0, 1L);
+        assertReplay(read(boardId, null), fullReplay.get(3), 2, 3L);
+    }
+
+    @Test
+    void usesTheNewestEligibleSnapshotForTheRequestedBoard() {
+        UUID boardId = createBoardWithEditors();
+        UUID otherBoard = createBoardWithEditors();
+        appendStrokes(boardId, 5);
+        appendStrokes(otherBoard, 4);
+        var versionThree = read(boardId, 3L);
+        var versionFive = read(boardId, 5L);
+        seedSnapshot(boardId, 2);
+        seedSnapshot(otherBoard, 4);
+
+        assertReplay(read(boardId, 5L), versionFive, 2, 3L, 4L, 5L);
+        seedSnapshot(boardId, 4);
+        assertReplay(read(boardId, 3L), versionThree, 2, 3L);
+        assertReplay(read(boardId, 5L), versionFive, 4, 5L);
+    }
+
+    @Test
+    void generatesAnEquivalentSnapshotOnceAtACommittedBoundary() {
+        UUID boardId = createBoardWithEditors();
+        appendStrokes(boardId, 2);
+        var versionTwo = read(boardId, 2L);
+
+        snapshots.generate(boardId, 2, 2);
+        assertThat(events.appendStroke(boardId, "maya", versionTwo.strokePayloads().getFirst())).hasValue(3L);
+        snapshots.generate(boardId, 2, 2);
+        assertReplay(read(boardId, 2L), versionTwo, 2);
+
+        assertThatThrownBy(() -> snapshots.generate(boardId, 3, 2))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("boundary");
+        assertThatThrownBy(() -> snapshots.generate(boardId, 0, 2))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("boundary");
+        assertThatThrownBy(() -> snapshots.generate(boardId, 2, 0))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("interval");
+        assertThatThrownBy(() -> snapshots.generate(boardId, 4, 2))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("committed head");
+        assertThatThrownBy(() -> snapshots.generate(UUID.randomUUID(), 2, 2))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("unknown");
+        assertThat(jdbc.queryForList("SELECT sequence FROM whiteboard.board_snapshots WHERE board_id = ?",
+                Long.class, boardId)).containsExactly(2L);
+    }
+
+    private void appendStrokes(UUID boardId, int count) {
+        for (int number = 1; number <= count; number++) {
+            String stroke = """
+                    {"points":[{"x":%d,"y":10},{"x":20,"y":%d}],"color":"#0000ff","width":%d}
+                    """.formatted(number, number, number);
+            assertThat(events.appendStroke(boardId, "maya", stroke)).hasValue(number);
+        }
+    }
+
+    private void seedSnapshot(UUID boardId, long cutoff) {
+        jdbc.update("""
+                INSERT INTO whiteboard.board_snapshots (board_id, sequence, strokes)
+                SELECT ?, ?, jsonb_agg(payload ORDER BY sequence)
+                FROM whiteboard.board_events WHERE board_id = ? AND sequence <= ?
+                """, boardId, cutoff, boardId, cutoff);
+    }
+
+    private BoardEventStore.BoardRead read(UUID boardId, Long cutoff) {
+        return events.findBoardStrokes(boardId, "maya", cutoff).orElseThrow();
+    }
+
+    private void assertReplay(BoardEventStore.BoardRead actual, BoardEventStore.BoardRead fullReplay,
+            long snapshotSequence, Long... eventSequences) {
+        assertThat(actual.strokePayloads()).as("ordered strokes match full replay")
+                .containsExactlyElementsOf(fullReplay.strokePayloads());
+        assertThat(actual.eventSequences()).as("event sequences fetched from the log").containsExactly(eventSequences);
+        assertThat(actual.snapshotSequence()).as("selected snapshot sequence, or 0 for full replay")
+                .isEqualTo(snapshotSequence);
+    }
+
+    @Test
+    void allocatesConsecutiveSequencesWhileAnotherEditorWaitsForTheBoardLock() throws Exception {
+        UUID boardId = createBoardWithEditors();
+        String blueStroke = """
+                {"points": [{"x": 10, "y": 10}, {"x": 10, "y": 30}, {"x": 40, "y": 30}],
+                 "color": "#0000ff", "width": 4}
+                """;
+        String redStroke = """
+                {"points": [{"x": 1, "y": 2}, {"x": 3, "y": 4}], "color": "#ff0000", "width": 2}
+                """;
+        assertThat(saveWhileFirstTransactionHoldsTheLock(
+                () -> events.appendStroke(boardId, "maya", blueStroke),
+                () -> events.appendStroke(boardId, "lee", redStroke))).hasValue(2L);
+
+        assertThat(jdbc.query("""
+                SELECT sequence, payload ->> 'color' AS color
+                FROM whiteboard.board_events WHERE board_id = ? ORDER BY sequence
+                """, (row, index) -> Map.entry(row.getLong("sequence"), row.getString("color")), boardId))
+                .containsExactly(Map.entry(1L, "#0000ff"), Map.entry(2L, "#ff0000"));
+        assertThat(jdbc.queryForObject("SELECT last_sequence FROM whiteboard.boards WHERE id = ?",
+                Long.class, boardId)).isEqualTo(2L);
+    }
+
+    @Test
+    void concurrentRetriesShareTheSameSequence() throws Exception {
+        UUID boardId = createBoardWithEditors();
+        UUID requestKey = UUID.randomUUID();
+        String stroke = """
+                {"points": [{"x": 10, "y": 10}, {"x": 10, "y": 30}], "color": "#0000ff", "width": 4}
+                """;
+        Supplier<OptionalLong> save = () -> events.appendStroke(boardId, "maya", stroke, requestKey);
+
+        assertThat(saveWhileFirstTransactionHoldsTheLock(save, save)).hasValue(1L);
+        assertThat(jdbc.queryForList("SELECT sequence FROM whiteboard.board_events WHERE board_id = ?",
+                Long.class, boardId)).containsExactly(1L);
+        assertThat(jdbc.queryForObject("SELECT last_sequence FROM whiteboard.boards WHERE id = ?",
+                Long.class, boardId)).isEqualTo(1L);
+    }
+
+    @Test
+    void scopesKeysToTheBoardAndEditor() {
+        UUID firstBoard = createBoardWithEditors();
+        UUID secondBoard = createBoardWithEditors();
+        UUID requestKey = UUID.randomUUID();
+        String stroke = """
+                {"points": [{"x": 10, "y": 10}], "color": "#0000ff", "width": 4}
+                """;
+
+        assertThat(events.appendStroke(firstBoard, "maya", stroke, requestKey)).hasValue(1L);
+        assertThat(events.appendStroke(firstBoard, "lee", stroke, requestKey)).hasValue(2L);
+        assertThat(events.appendStroke(secondBoard, "maya", stroke, requestKey)).hasValue(1L);
+
+        jdbc.update("UPDATE whiteboard.board_memberships SET role = 'VIEWER' WHERE board_id = ? AND username = 'maya'",
+                firstBoard);
+        assertThat(events.appendStroke(firstBoard, "maya", stroke, requestKey)).isEmpty();
+    }
+
+    private OptionalLong saveWhileFirstTransactionHoldsTheLock(Supplier<OptionalLong> firstSave,
+            Supplier<OptionalLong> secondSave) throws Exception {
+        TransactionTemplate transaction = new TransactionTemplate(transactions);
+        CompletableFuture<Integer> secondPid = new CompletableFuture<>();
+
+        try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            Future<OptionalLong> result = transaction.execute(firstTransaction -> {
+                int firstPid = databasePid();
+                assertThat(firstSave.get()).hasValue(1L);
+
+                Future<OptionalLong> pending = executor.submit(() -> transaction.execute(secondTransaction -> {
+                    jdbc.execute("SET LOCAL lock_timeout = '15s'");
+                    secondPid.complete(databasePid());
+                    return secondSave.get();
+                }));
+
+                // Poll while the first transaction still holds the board lock.
+                await("the second save is blocked in PostgreSQL").pollInSameThread().atMost(Duration.ofSeconds(8))
+                        .until(() -> {
+                            Integer pid = secondPid.getNow(null);
+                            return pid != null && Boolean.TRUE.equals(jdbc.queryForObject(
+                                    "SELECT ? = ANY(pg_blocking_pids(?))", Boolean.class, firstPid, pid));
+                        });
+                return pending;
+            });
+
+            return result.get(5, TimeUnit.SECONDS);
+        }
+    }
+
+    private UUID createBoardWithEditors() {
+        UUID boardId = UUID.randomUUID();
+        jdbc.update("INSERT INTO whiteboard.boards (id) VALUES (?)", boardId);
+        jdbc.update("""
+                INSERT INTO whiteboard.board_memberships (board_id, username, role)
+                VALUES (?, 'maya', 'EDITOR'), (?, 'lee', 'EDITOR')
+                """, boardId, boardId);
+        return boardId;
+    }
+
+    private int databasePid() {
+        return jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+    }
+
+    @Test
+    void reusesTheSequenceAfterAnAppendRollsBack() {
+        UUID boardId = UUID.randomUUID();
+        jdbc.update("INSERT INTO whiteboard.boards (id) VALUES (?)", boardId);
+        jdbc.update("INSERT INTO whiteboard.board_memberships (board_id, username, role) VALUES (?, 'maya', 'EDITOR')",
+                boardId);
+
+        // Malformed JSON makes the insert fail after the counter update.
+        assertThatThrownBy(() -> events.appendStroke(boardId, "maya", "{"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM whiteboard.board_events WHERE board_id = ?", Long.class, boardId))
+                .as("events after the rejected append").isZero();
+
+
+        // The rolled-back sequence is available to the next valid save.
+        String stroke = """
+                {"points": [{"x": 10, "y": 10}, {"x": 10, "y": 30}, {"x": 40, "y": 30}],
+                 "color": "#0000ff", "width": 4}
+                """;
+        assertThat(events.appendStroke(boardId, "maya", stroke))
+                .as("sequence after the rejected append").hasValue(1L);
+        assertThat(jdbc.queryForObject("""
+                SELECT payload = CAST(? AS jsonb)
+                FROM whiteboard.board_events
+                WHERE board_id = ? AND sequence = 1 AND event_type = 'StrokeAdded'
+                """, Boolean.class, stroke, boardId)).as("the saved stroke payload").isTrue();
+    }
+
+    @Test
+    void leavesTheCounterUntouchedWhenTheCallerIsAViewer() {
+        UUID boardId = UUID.randomUUID();
+        jdbc.update("INSERT INTO whiteboard.boards (id) VALUES (?)", boardId);
+        jdbc.update("INSERT INTO whiteboard.board_memberships (board_id, username, role) VALUES (?, 'lee', 'VIEWER')",
+                boardId);
+
+        assertThat(events.appendStroke(boardId, "lee", "{}")).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT last_sequence FROM whiteboard.boards WHERE id = ?",
+                Long.class, boardId)).isZero();
+    }
+}

@@ -4,12 +4,20 @@ A collaborative whiteboard that lets people draw together, revisit an earlier ve
 
 The project is in kickoff. Start with the [project brief](docs/project-brief.md) for the proposed v1 demo and the [delivery plan](docs/delivery-plan.md) for milestones and setup checkpoints.
 
+With the backend running, open [Swagger UI](http://localhost:8080/swagger-ui/index.html) or the [generated OpenAPI JSON](http://localhost:8080/v3/api-docs). The [Board API reference](docs/api.md) includes curl examples and the authentication and CSRF walkthrough.
+
+## Repository layout
+
+- [`backend/`](backend/) contains the Spring Boot API, Java tests, Flyway migrations, and Maven Wrapper.
+- [`frontend/`](frontend/) is reserved for the React workspace.
+- [`compose.yaml`](compose.yaml) runs local PostgreSQL from the repository root. Shared project documentation lives in [`docs/`](docs/).
+
 ## Verify locally
 
-Install JDK 21 and make sure `./mvnw --version` reports Java 21. Start Docker before running the full build.
+Run the commands in this README from the repository root. Install JDK 21, make sure `./backend/mvnw --version` reports Java 21, and start Docker before running the full build.
 
 ```sh
-./mvnw -B verify
+./backend/mvnw -f backend/pom.xml -B verify
 ```
 
 This runs both startup tests and checks for wildcard imports in main and test code. `PostgreSqlStartupTest` uses Testcontainers to start a fresh PostgreSQL 17 database and check that Flyway applies `V1`. The development Compose service can be stopped while this test runs.
@@ -19,10 +27,10 @@ If you use Docker Desktop on Linux, point Testcontainers at the Desktop socket:
 ```sh
 export DOCKER_HOST="$(docker context inspect desktop-linux --format '{{.Endpoints.docker.Host}}')"
 export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
-./mvnw -B verify
+./backend/mvnw -f backend/pom.xml -B verify
 ```
 
-In IntelliJ IDEA, import the root `pom.xml` as a Maven project and select JDK 21 as the Project SDK. Run `PostgreSqlStartupTest` for the database startup check, or `WhiteboardApplicationTest` for the web startup check. For Docker Desktop on Linux, use the same two environment variables in the `PostgreSqlStartupTest` run configuration. Use the resolved Docker socket URI as the `DOCKER_HOST` value.
+In IntelliJ IDEA, open [`backend/pom.xml`](backend/pom.xml) as a Maven project and select JDK 21 as the Project SDK. Run `PostgreSqlStartupTest` for the database startup check, or `WhiteboardApplicationTest` for the web startup check. For Docker Desktop on Linux, use the same two environment variables in the `PostgreSqlStartupTest` run configuration. Use the resolved Docker socket URI as the `DOCKER_HOST` value.
 
 ## Run with local PostgreSQL
 
@@ -35,7 +43,7 @@ docker compose up -d --wait postgres
 Run `WhiteboardApplication.main()` in IntelliJ IDEA with `--spring.profiles.active=local` in **Program arguments**, or use the Maven Wrapper:
 
 ```sh
-./mvnw spring-boot:run -Dspring-boot.run.profiles=local
+./backend/mvnw -f backend/pom.xml spring-boot:run -Dspring-boot.run.profiles=local
 ```
 
 The `local` profile connects to the Compose database at `127.0.0.1:5433`. Flyway applies the SQL migrations during startup.
@@ -78,3 +86,20 @@ curl -N --user lee 'http://localhost:8080/boards/<board-id>/events'
 ```
 
 The stream emits `ready` on connection and `StrokeAdded` after each committed save. The event ID is the board sequence. The stream lasts up to five minutes and delivers new strokes on this app instance.
+
+## Generate a local board snapshot
+
+With the local PostgreSQL service running, use an existing board with at least two committed strokes. Replace `<board-id>` with its UUID. The `snapshot` profile generates one snapshot and runs without an HTTP server.
+
+```sh
+./backend/mvnw -f backend/pom.xml spring-boot:run -Dspring-boot.run.profiles=local,snapshot \
+  '-Dspring-boot.run.arguments=--whiteboard.snapshot.board-id=<board-id> --whiteboard.snapshot.cutoff=2 --whiteboard.snapshot.interval=2'
+```
+
+In IntelliJ IDEA, use a separate `WhiteboardApplication.main()` run configuration with these **Program arguments**.
+
+```text
+--spring.profiles.active=local,snapshot --whiteboard.snapshot.board-id=<board-id> --whiteboard.snapshot.cutoff=2 --whiteboard.snapshot.interval=2
+```
+
+Expect a log message that the snapshot at sequence `2` is available. A repeat leaves one snapshot for that board and cutoff. The command rejects nonpositive cutoffs, cutoffs that aren't multiples of the interval, and cutoffs above the committed head. With the normal app running, read versions `2` and `3` after the third stroke is saved. Both return the ordinary board response. In IntelliJ, run `BoardEventStoreTest.reconstructsHistoryFromSnapshotAndOnlyTheRequiredTail` to see the selected snapshot and verify that the event tail is empty at `2` and contains only event `3` at `3`.
