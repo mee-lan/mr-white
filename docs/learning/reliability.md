@@ -1,6 +1,6 @@
-# Phase 5 concepts
+# Reliability study guide
 
-Read this in order, one checkpoint at a time. Try each prediction on paper before opening the answer. Before starting a checkpoint, write a few sentences in your own words about the behavior, one trade-off, and the failure you want a test to catch. Use the [acceptance criteria](requirements.md) to see how each idea will be verified.
+Read this in order, one checkpoint at a time. Try each prediction on paper before opening the answer. Use the exercises when preparing the corresponding milestone. Discuss unfamiliar trade-offs before implementing them. Use the [snapshot criteria](../phases/03-replay-forks-and-snapshots.md#legacy-acceptance-cross-reference) and [recovery criteria](../phases/05-durable-recovery.md#legacy-acceptance-cross-reference) to see how each idea is verified.
 
 ## 1. Event history, sequence numbers, and snapshots
 
@@ -27,7 +27,7 @@ At `1`, start empty and apply event `1`. At `2`, take the snapshot and apply zer
 
 </details>
 
-**Explore the existing code.** Open `StrokeSaveReloadTest` in IntelliJ and run the historical replay test from the gutter with JDK 21 and Docker. Put one breakpoint at `BoardController.loadBoard` and another in `BoardEventStore.findBoardStrokes`, where the query result is read. Predict the cutoff and payloads for version `0` and a version that contains a stroke. During implementation we’ll use the same exercise at the snapshot selection and tail query. [Historical read test](../../backend/src/test/java/dev/whiteboard/board/StrokeSaveReloadTest.java) · [Board event store](../../backend/src/main/java/dev/whiteboard/board/BoardEventStore.java) · [Local verification setup](../../README.md#verify-locally)
+**Explore the existing code.** Open `StrokeSaveReloadTest` in IntelliJ and run the historical replay test from the gutter with JDK 21 and Docker. Put one breakpoint at `BoardController.loadBoard` and another in `BoardEventStore.findBoardStrokes`, where the query result is read. Predict the cutoff and payloads for version `0` and a version that contains a stroke. The snapshot implementation now supports the same exercise at snapshot selection and the tail query. [Historical read test](../../backend/src/test/java/dev/whiteboard/board/StrokeSaveReloadTest.java) · [Board event store](../../backend/src/main/java/dev/whiteboard/board/BoardEventStore.java) · [Local verification setup](../../README.md#verify-locally)
 
 ## 2. SSE, a client cursor, and durable catch-up
 
@@ -76,4 +76,4 @@ The retry returns `1`. The watcher applies `2` once and ends at cursor `2`, and 
 
 </details>
 
-Before the first implementation checkpoint, be ready to explain why a read at `1` cannot use snapshot `2`, and how you would prove a read at `3` actually used it. You can come back to the catch-up and Redis exercises when those checkpoints begin.
+For the snapshot review, be ready to explain why a read at `1` cannot use snapshot `2`, and how you would prove a read at `3` actually used it. You can come back to the catch-up and Redis exercises when those checkpoints begin.

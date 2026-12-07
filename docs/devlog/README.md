@@ -1,0 +1,16 @@
+# Engineering devlog
+
+Record completed, validated milestones here. Give each future entry a date and a descriptive filename such as `YYYY-MM-DD-board-replay.md`. Use the [milestone template](../build-in-public/templates/milestone.md) and link to the relevant PR, test, ADR, or [learning notes](../learning-notes.md) where the details already live.
+
+- [Backend milestone retrospective](backend-milestone-retrospective.md) covers the merged work through PR #8 and supplies evidence for the first set of drafts.
+- [Milestone 00 product discovery](2026-12-03-product-discovery.md) records the first browser scope and open design decisions.
+- [Milestone 01 Figma setup](2026-12-03-figma-setup.md) records the Education workspace, MCP access, and native-layer edit check.
+- [Milestone 02 Canvas first](2026-12-03-canvas-first.md) records the approved visual direction and the trade-off to test in wireframing.
+- [Milestone 03 wireframing](2026-12-03-wireframing.md) records the approved layouts, state checks, and final-design feedback.
+- [Milestone 04 design system](2026-12-03-design-system.md) records the shared Light and Dark foundation and linked component checks.
+- [Milestone 05 high-fidelity whiteboard](2026-12-03-high-fidelity.md) records the desktop and narrow frames and their interaction decisions.
+- [Milestone 06 prototype](2026-12-03-prototype.md) records the flow starts and native reaction checks.
+
+Use the [Build in Public strategy](../build-in-public/strategy.md) at handoff and record the sharing decision in the [content tracker](../build-in-public/content-tracker.md).
+
+- [Documentation consolidation](documentation-consolidation.md) records the migration, contradictions, and new workflow.

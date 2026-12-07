@@ -1,0 +1,46 @@
+# Workspace interaction specification
+
+The [Workspace page](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=29-562) holds all 164 editable Slate frost workspace frames. Use the [desktop and narrow state matrix](README.md), the [ten native prototype starts](README.md), and the [theme and component system](design-system.md). The migration verified frame bounds, representative renders, and the prototype route graph. Presenter playback remains unverified. The Figma drawing interaction is a click fixture.
+
+## Layout and controls
+
+- Use an edge-to-edge drawing viewport at 1440 × 900 and 390 × 844. Float the desktop header and History with a 24 px inset and the narrow controls with a 12 px inset. The header is 52 px tall on desktop and 50 px for live or 98 px for replay at narrow width. History is 272 px wide on desktop and 248 px at narrow width. Opening History keeps the canvas size and pointer-to-board transform stable. The live editor's pen tray floats at bottom center.
+- Map the [Slate frost Theme roles](design-system.md) to the Light and Dark palettes. Keep the neutral drawing surface and restrained workspace wash. Use 12 px backdrop blur for floating controls and History. Fork confirmation and recovery use solid `surface/panel`. Use Inter 18/24 and 16/22 for workspace headings, 13 px for compact actions, 14/20 for standard labels and body, and 12/16 for metadata.
+- Carry over **Button**, **Icon button**, their compact variants, **History graph**, **Status indicator**, **Supporting detail**, **History panel**, and **Fork confirmation**. Compact controls have 44 px minimum targets around 36 px visual surfaces, and History rows are 48 px tall. Focus styling fits inside the same target footprint. The sample blue L, red line, and green circle belong to a seeded local board.
+- **Fork lanes** orders events newest first and uses event labels for replay selection. A filled marker and **Live** identify the head. An outlined marker, highlighted row, and **Viewing** identify replay, including replay of the head. A side connector can show a known child at its source event. Keep the sequence as the replay identifier and in fork confirmation where it disambiguates the source. [Desktop editor](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=30-85) · [Narrow viewer](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=30-2778)
+- **Sketch study** is a sample existing child in Figma. Parent History needs data about children the caller can see before it can draw their branch lanes. The planned board response provides parent lineage on the child. Use the single parent rail when visible child lineage is unavailable and review any additional API work during implementation planning.
+- Keep the board identity and actionable recovery cues visible. During replay, show **Return to live** and a plain clock with a dot when a newer known version exists. Use the arrow-clock to open History, the eye to indicate viewer permissions, and a live dot for the live state. Give each icon an accessible name. Show exact versions, viewer permissions, and optional details on hover, keyboard focus, and tap. Reveal the full child-board name when truncated. Use dialog focus containment and restore focus on dismissal. Version navigation needs arrow keys, Home and End, and explicit selection.
+
+## State and API contract
+
+| User action or state | Browser behavior and server contract |
+| --- | --- |
+| Open known board | Serve the shell from Spring Boot at `/workspace/{boardId}`. Load `GET /boards/{boardId}` with the browser's same-origin Basic credentials and session cookie. Show loading, empty editor/viewer, denied, missing, and retryable unavailable states. |
+| Identify the board and its head | The board response includes role, committed head, and displayed sequence. P04-M03 adds nullable parent UUID and fork cutoff. Read those and the strokes from the same statement. Preserve `strokes`, status behavior, and `X-CSRF-TOKEN`. Board names are presentation labels for the demo UUID and child identities. |
+| Draw and save | The implemented input uses a fixed 1440 × 900 logical plane. P04-M02 replaces its bounds with an agreed world/view transform for full-viewport panning. Store the stroke and one UUID key before the first request. Send `POST /boards/{boardId}/strokes` with the existing stroke schema, `Idempotency-Key`, and a fresh CSRF token. Keep queued strokes solid with their original color and width. Accept subsequent strokes immediately and dispatch writes in order. Routine saves are quiet, with one notice after two seconds of sustained saving. A confirmed rejection can be retried with the same stroke and key. A network or server error leaves the result uncertain. Reconcile confirmed saves by their returned sequence against the authoritative read. |
+| See a live update or reconnect | Use the existing same-origin EventSource. Treat `ready` and `StrokeAdded` as refresh signals, coalesce overlapping reads, and replace the live board from a successful latest read. Keep the prior canvas visible during interruption and update the live cache on reconnect. This is the single-instance full-read strategy. The later durable cursor and polling checkpoint retains its own requirements. |
+| Replay and return live | Read `GET /boards/{boardId}?atSequence=N` with an inclusive cutoff. Separate selected history from the committed head, including when both match. Ignore superseded history requests. A committed update may advance Latest while historical strokes remain pinned. Return to live uses the latest authoritative board and restores the editor's Pen. |
+| Fork | Show source board and selected version. Submit `POST /boards/{boardId}/forks` with `{atSequence}` and CSRF. On success, navigate to the returned child UUID. Show lineage on the child through supporting detail. A rejection preserves selection and allows retry. An uncertain result offers **Back to history**, since this endpoint can create a second child if retried. |
+| Viewer | The role comes from the server for this board. Replay and live remain available. Omit drawing and fork controls. Exercise direct viewer writes against both API endpoints in verification. |
+
+## Engineering and verification
+
+The implemented stack is React, TypeScript, Vite, and Konva, with built assets served by Spring. [ADR 0004](../adr/0004-react-konva-workspace.md) records the approved change from native modules and dashed pending ink.
+
+Use real PostgreSQL for the snapshot gate and browser journeys. Compare actual Chromium behavior at both review sizes and themes, including editor/viewer sessions, keyboard focus and navigation, touch, delayed and uncertain writes, reconnect, and fork isolation. Compare the screenshots with the Figma renders. Run Maven verification for server changes. Snapshots and the initial browser slice are integrated. The [browser phase](../phases/04-browser-workspace.md) owns the next increments and their evidence.
+
+## Entry and error behavior
+
+Load the board and its role before enabling drawing. Distinguish loading, empty, unknown, denied, and transient-unavailable states. Keep the prior historical canvas during a failed or superseded selection. Expose retry for recoverable failures. Keep the board hidden when access is denied. A live viewer can replay and return live but cannot draw or fork.
+
+For stroke failures, retain the intended stroke and its key. An uncertain result may already have committed. A retry resolves the oldest queued write before later dispatch. Browser tab persistence is not implemented. Fork failure preserves the selected version, and an uncertain creation offers Back to history because the child may already exist.
+
+## Copy, access, and review fixture
+
+Keep the drawing dominant. Use concise control labels and meaningful status feedback. Expose secondary details through hover, keyboard focus, and tap, with accessible names and visible focus. Keep recovery, Return to live, and fork source/version discoverable.
+
+Use the same fixture for review. Version 0 is empty, 1 adds a blue L, 2 adds a red line, and 3 adds a green circle. Replay 2 while live advances, then fork 2 and add a different child stroke. Verify board identity and independence. The known-board demo uses preconfigured Basic accounts. Account onboarding belongs to Phase 06.
+
+## Approved evolution
+
+The earlier desktop docked History panel was replaced by the floating overlay. Quiet solid queued strokes replace the earlier dashed pending and saving/saved frames. Figma may retain those illustrative historical states, so use this specification and ADR 0004 for current save behavior. Full-viewport panning is the next implementation increment and requires its gesture/coordinate decision before construction.

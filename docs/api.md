@@ -8,7 +8,7 @@ The examples use `http://localhost:8080`. Start the app, configure the local acc
 2. Run a board read with **Try it out**. For writes, copy `X-CSRF-TOKEN` from the read response headers into the write operation's header field. Stay in the same browser session so it sends the matching cookie. Copy the new token after a successful write or read the board again.
 3. Use the [live updates command](#subscribe-to-live-updates) to watch SSE frames as they arrive.
 
-The [generated OpenAPI JSON](http://localhost:8080/v3/api-docs) comes from the Spring controllers and their annotations. See the [delivery workflow](delivery-plan.md#workflow-for-each-issue) for how API changes are documented and verified.
+The [generated OpenAPI JSON](http://localhost:8080/v3/api-docs) comes from the Spring controllers and their annotations. See the [delivery workflow](README.md) for how API changes are documented and verified.
 
 ## Authentication and permissions
 
@@ -138,4 +138,4 @@ The stream delivers new events on the connected application instance and lasts u
 | `403` | The caller lacks membership on an existing board. |
 | `404` | The board is unknown. |
 
-The [board API integration tests](../backend/src/test/java/dev/whiteboard/board/StrokeSaveReloadTest.java) exercise the HTTP contract. The [Phase 5 plan](phase-5/plan.md) tracks fork lineage in the board response and the durable catch-up endpoint.
+The [board API integration tests](../backend/src/test/java/dev/whiteboard/board/StrokeSaveReloadTest.java) exercise the HTTP contract. The [browser phase](phases/04-browser-workspace.md) tracks fork lineage in the board response. The [recovery phase](phases/05-durable-recovery.md) tracks the proposed durable catch-up endpoint.

@@ -1,6 +1,6 @@
-# Milestone 04 — Design system and reusable components
+# Whiteboard design system
 
-Build a reusable Figma foundation with Light and Dark modes for the approved [Canvas first wireframes](03-wireframing.md). Apply the [copy and disclosure guidance](../phase-5/ui-design-plan.md#final-design-copy-and-disclosure) when choosing component states and examples.
+Use the approved Light/Dark foundations and Slate frost compact controls below. Earlier foundation values describe their original verification. Slate frost roles and compact dimensions are the current workspace specification. See [workspace behavior](workspace.md) and [design evidence](README.md).
 
 ## 04.1 · Choose the foundation
 
@@ -35,7 +35,6 @@ Built the **Foundations** page in the existing Design file. It has 40 raw values
 
 In **Theme foundations**, both previews use the same canvas, panel, text, action, status, and focus bindings. Switching the same frame from Light to Dark changed the canvas from `#FFFFFF` to `#101820` and the panel from `#F8FAFC` to `#17212E`. Temporarily repointing the Light panel to white changed only the panel. The alias was restored. The rendered preview and layer checks passed, including the 2 px focus outline bound on all sides. All 19 color pairs tested in each mode met their selected contrast targets. The specimen blue was adjusted to `#2B63CA` after the original sample blue missed the 3:1 target on the dark canvas.
 
-For owner review, select **Theme preview · Light**, switch its **Theme** mode to Dark in the Appearance panel, and switch it back. Check that the canvas, panel, primary action, statuses, and focus ring change together while the layout and stroke colors stay consistent. Approve this checkpoint before building components.
 
 ## 04.3 · Build the component dependencies
 
@@ -49,12 +48,21 @@ The owner approved the control gallery on 3 December 2026. To repeat the check, 
 
 ## 04.4 · Compose and review
 
-Compose the History panel and fork confirmation from instances of the approved controls. Use Auto Layout and present a compact set of desktop and narrow examples in both modes. Verify that a variable change propagates to linked instances, that the selected version and confirmation actions stay readable at the narrow size, and that the owner can identify state and primary actions with details closed. Record the owner review before advancing to high-fidelity designs.
+Compose the History panel and fork confirmation from instances of the approved controls. Use Auto Layout and present a compact set of desktop and narrow examples in both modes. Verify that a variable change propagates to linked instances, that the selected version and confirmation actions stay readable at the narrow size, and that the owner can identify state and primary actions with details closed.
 
-Built **History panel** with Editor and Viewer variants. Both use linked Version option instances. The Editor variant adds the shared **Fork this version** button. The workspace determines whether the panel docks or overlays. Built **Fork confirmation** with editable **Source board** and **Source version** properties and Ready, Creating, Failed, and Unconfirmed variants. Creating disables confirmation, Failed offers **Try again**, and Unconfirmed offers **Back to history** because the child may already exist.
+Built **History panel** with Editor and Viewer variants. Both use linked Version option instances. The Editor variant adds the shared **Fork this version** button. The current workspace overlays History at both review sizes. Built **Fork confirmation** with editable **Source board** and **Source version** properties and Ready, Creating, Failed, and Unconfirmed variants. Creating disables confirmation, Failed offers **Try again**, and Unconfirmed offers **Back to history** because the child may already exist.
 
 The desktop and 390 px narrow galleries show the same component sets in Light and Dark. Codex verified nested instances, role and state properties, text and control bounds, and rendered previews. A temporary Light primary-action alias change updated both the selected version and **Create fork** while Dark kept its own value. The alias was restored.
 
-For owner review, compare Editor and Viewer History in the narrow gallery, then compare Failed and Unconfirmed. Check which actions are available in each state and whether the source board and version stay clear with supporting details closed.
 
-Milestone 04 passed the delegated review on 3 December 2026. The [design system devlog](../devlog/2026-12-03-design-system.md) records the checks and decisions for owner review after Milestone 09.
+## Slate frost compact controls
+
+The [compact workspace control gallery](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=86-924) uses existing semantic colors, focus, and radius variables in both themes. **Button / Compact** includes Primary and Secondary variants with Default, Hover, Pressed, Focus, and Disabled states. **Icon button / Compact** adds Selected and exposes an icon swap. Both use the existing 44 px target and the new 36 px `size/control-compact-surface` role. Compact action labels use 13 px Inter and icons use a 20 px slot. Default and focus use the same footprint. Recovery and confirmation use the standard 14 px button labels. The compact components are linked throughout the Figma Workspace page.
+
+Slate frost adds `surface/workspace-canvas`, `surface/floating-control`, `surface/floating-control-dense`, `surface/floating-history`, `surface/floating-history-dense`, and `border/floating` in the existing Light and Dark Theme modes. Workspace titles use the shared 18/24 desktop and 16/22 narrow text styles. The control and panel effect styles use 12 px background blur. Dark History uses a 95% fill to preserve secondary-text contrast over bright strokes. Confirmation and recovery use the solid `surface/panel` role.
+
+The original design-system milestone passed delegated review on 3 December 2026. The [design system devlog](../devlog/2026-12-03-design-system.md) records that evidence. P04-M04 owns the remaining browser visual and interaction verification.
+
+## Maintenance
+
+Use native Figma components, variants, Auto Layout, and theme variables for design changes. Verify representative renders and bounds, then compare browser keyboard, pointer, and touch behavior. Keep verification status in the owning phase task. Retain applicable icon/font license notices.

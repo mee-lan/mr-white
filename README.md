@@ -2,15 +2,15 @@
 
 A collaborative whiteboard that lets people draw together, revisit an earlier version of a board, and fork that version into a board they can edit independently. This final-year portfolio project demonstrates backend and system design through event sourcing, real-time delivery, and recovery across instances. Its development history will show how those behaviors were designed, tested, reviewed, and deployed.
 
-The project is in kickoff. Start with the [project brief](docs/project-brief.md) for the proposed v1 demo and the [delivery plan](docs/delivery-plan.md) for milestones and setup checkpoints.
+The merged baseline supports persistent live drawing, historical replay, backend forks, snapshots, and a React/Konva workspace. Start with [PLAN.md](PLAN.md) for release scope and the active milestone, and [the engineering workflow](docs/README.md) for execution and verification.
 
 With the backend running, open [Swagger UI](http://localhost:8080/swagger-ui/index.html) or the [generated OpenAPI JSON](http://localhost:8080/v3/api-docs). The [Board API reference](docs/api.md) includes curl examples and the authentication and CSRF walkthrough.
 
 ## Repository layout
 
-- [`backend/`](backend/) contains the Spring Boot API, Java tests, Flyway migrations, and Maven Wrapper.
+- [`backend/`](backend) contains the Spring Boot API, Java tests, Flyway migrations, and Maven Wrapper.
 - [`frontend/`](frontend/README.md) contains the React workspace and its browser tests.
-- [`compose.yaml`](compose.yaml) runs local PostgreSQL from the repository root. Shared project documentation lives in [`docs/`](docs/).
+- [`compose.yaml`](compose.yaml) runs local PostgreSQL from the repository root. Shared project documentation lives in [`docs/`](docs).
 
 ## Verify locally
 
@@ -20,7 +20,7 @@ Run the commands in this README from the repository root. Install JDK 21, make s
 ./backend/mvnw -f backend/pom.xml -B verify
 ```
 
-This runs both startup tests and checks for wildcard imports in main and test code. `PostgreSqlStartupTest` uses Testcontainers to start a fresh PostgreSQL 17 database and check that Flyway applies `V1`. The development Compose service can be stopped while this test runs.
+This runs backend tests and Checkstyle, including the wildcard-import check in main and test code. `PostgreSqlStartupTest` uses Testcontainers to start a fresh PostgreSQL 17 database and check that Flyway applies `V1`. The development Compose service can be stopped while this test runs.
 
 If you use Docker Desktop on Linux, point Testcontainers at the Desktop socket:
 
@@ -103,3 +103,7 @@ In IntelliJ IDEA, use a separate `WhiteboardApplication.main()` run configuratio
 ```
 
 Expect a log message that the snapshot at sequence `2` is available. A repeat leaves one snapshot for that board and cutoff. The command rejects nonpositive cutoffs, cutoffs that aren't multiples of the interval, and cutoffs above the committed head. With the normal app running, read versions `2` and `3` after the third stroke is saved. Both return the ordinary board response. In IntelliJ, run `BoardEventStoreTest.reconstructsHistoryFromSnapshotAndOnlyTheRequiredTail` to see the selected snapshot and verify that the event tail is empty at `2` and contains only event `3` at `3`.
+
+## Project direction and workflow
+
+Use [PLAN.md](PLAN.md) for requirements and the roadmap, [documentation governance](docs/README.md) for the workflow, and [architecture](docs/architecture.md) for implemented behavior. The phase plans own task progress.
