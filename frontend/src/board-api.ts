@@ -1,0 +1,38 @@
+export type Point = { x: number; y: number };
+export type Stroke = { points: Point[]; color: string; width: number };
+
+export type Board = {
+  strokes: Stroke[];
+  role: 'EDITOR' | 'VIEWER';
+  headSequence: number;
+  displayedSequence: number;
+};
+
+export class BoardHttpError extends Error {
+  constructor(readonly status: number) {
+    super(`Board request returned HTTP ${status}`);
+  }
+}
+
+export function boardApi(boardId: string, signal: AbortSignal) {
+  const url = `/boards/${encodeURIComponent(boardId)}`;
+  const csrfHeader = 'X-CSRF-TOKEN';
+
+  async function request<T>(path = '', init: RequestInit = {}) {
+    const response = await fetch(url + path, { cache: 'no-store', credentials: 'same-origin', signal, ...init });
+    if (!response.ok) throw new BoardHttpError(response.status);
+
+    const value: T = await response.json();
+    return { value, csrf: response.headers.get(csrfHeader) };
+  }
+
+  return {
+    read: (sequence?: number) => request<Board>(sequence === undefined ? '' : `?atSequence=${sequence}`),
+    subscribe: () => new EventSource(`${url}/events`),
+    save: (stroke: Stroke, key: string, csrf: string) => request<{ sequence: number }>('/strokes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key, [csrfHeader]: csrf },
+      body: JSON.stringify(stroke),
+    }),
+  };
+}
