@@ -1,50 +1,69 @@
-# Whiteboard design roadmap
+# Design references
 
-Use [Product Discovery](00-product-discovery.md) and the [project brief](../project-brief.md) for product scope. The [Phase 5 UI design plan](../phase-5/ui-design-plan.md) describes the whiteboard fixture, interaction states, and review tasks. The [Phase 5 implementation plan](../phase-5/plan.md) governs the engineering sequence and approval gates.
+[Workspace behavior](workspace.md) owns current interaction and layout requirements. [Design system](design-system.md) owns tokens, typography, component patterns, and compact controls. [Phase 04](../phases/04-browser-workspace.md) owns implementation tasks and progress. Future feature phases extend these references as needed.
 
-## Progress
+## Recorded verification
 
-| Milestone | Status | Review evidence |
+The approved Slate frost migration covered 164 editable frames at 1440 × 900 and 390 × 844 across Light and Dark. Recorded checks include frame bounds, representative renders, 44 px control targets, 622 existing reactions, 128 History replay links, 32 fork-dialog destinations, and 310 new detail reactions. These are historical design checks. Interactive presenter playback remains unverified.
+
+PR #11 separately verifies real browser pointer/touch drawing, selected keyboard behavior, pinned History, save delays, and retry. A full visual/accessibility audit and the fork browser journey remain phase tasks. Figma's drawing click is a fixture, not proof of browser input behavior.
+
+## Current design dimensions
+
+Desktop header height is 52 px with 24 px insets. Narrow live/replay headers are 50/98 px with 12 px insets. History overlays at 272 px desktop and 248 px narrow. Controls use 44 px targets around 36 px surfaces, History rows are 48 px, and compact action text is 13 px. Recovery text uses 14 px. Slate frost floating surfaces use 12 px backdrop blur. Dark History uses a denser 95% fill, with recorded modeled minimum contrast of 4.64:1. Recheck contrast when surfaces or content change.
+
+## Design evidence links
+
+The following links preserve approved references and earlier explorations. Earlier sizes and treatments explain evolution. Current implementation requirements live in workspace.md and design-system.md.
+
+- [Workspace page](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=29-562)
+- [Desktop editor](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=30-85)
+- [Narrow viewer](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=30-2778)
+- [Light](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=30-2)
+- [Dark](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=30-2670)
+- [Light](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=30-1152)
+- [Light](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=30-232)
+- [Confirmation](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=30-443)
+- [New child](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=30-1563)
+- [Dark reconnecting](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=30-2433)
+- [Unconfirmed save](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=30-1683)
+- [Figma comparison](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=51-560)
+- [first comparison](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=59-3)
+- [Light and Dark tone comparison](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=64-263)
+- [narrow review](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=66-475)
+- [Figma samples](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=68-716)
+- [Desktop detail prototype](https://www.figma.com/proto/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=68-1134)
+- [Narrow detail prototype](https://www.figma.com/proto/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=68-1150)
+- [16 editable Figma samples](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=81-1091)
+- [six edge-case samples](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=87-2009)
+- [Start](https://www.figma.com/proto/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=30-2)
+- [Start](https://www.figma.com/proto/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=30-1069)
+- [Start](https://www.figma.com/proto/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=31-1406)
+- [Start](https://www.figma.com/proto/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=31-1811)
+- [Start](https://www.figma.com/proto/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=30-167)
+- [Start](https://www.figma.com/proto/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=30-1228)
+- [Start](https://www.figma.com/proto/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=30-710)
+- [Start](https://www.figma.com/proto/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=30-1770)
+- [Start](https://www.figma.com/proto/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=31-2234)
+- [Start](https://www.figma.com/proto/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=31-2304)
+- [compact workspace control gallery](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=86-924)
+
+## Workspace state matrix
+
+| State | Desktop | Narrow |
 | --- | --- | --- |
-| 00 · Product discovery | Reviewed | [Discovery report](00-product-discovery.md) and [devlog](../devlog/2026-12-03-product-discovery.md) in `0638473`. |
-| 01 · Figma workspace and MCP setup | Complete | Codex created a native test frame, and the owner edited its label and confirmed the frame resized. [Setup devlog](../devlog/2026-12-03-figma-setup.md) |
-| 02 · UI exploration and visual direction | Complete | The owner approved [Canvas first](02-visual-direction.md#023--review-the-direction) for wireframing. |
-| 03 · Low-fidelity wireframing | Complete | Owner-approved desktop and narrow [wireframes](03-wireframing.md), with final-design copy feedback recorded. |
-| 04 · Design system and reusable components | Complete | [Verified foundations, controls, and patterns](04-design-system.md) in Light and Dark. |
-| 05 · High-fidelity Figma designs | Complete | [Editable workspace and state frames](05-high-fidelity.md) checked at desktop and narrow sizes in Light and Dark. |
-| 06 · Prototyping and design review | Complete | [Native prototype flows](06-prototype.md) and verified route graph. Presenter playback remains unverified. |
-| 07 · Design-to-code handoff | Complete | [Layout, controls, browser and API handoff](07-design-to-code.md) reviewed against four MCP renders. |
-| 08 · Frontend implementation | History and drawing-save refinements verified | The [browser checks](../phase-5/plan.md#current-checkpoint) cover pinned replay, continuous drawing, quiet saves, and retry. Review the pannable canvas next. |
-| 09 · Visual QA and testing | Queued | Compare the browser with approved Figma frames and verify interaction, responsive layout, and keyboard access. |
+| Live editor | [Light](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=30-2) | [Dark](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=30-2670) |
+| Historical editor | [Light](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=30-85) | [Light](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=30-1152) |
+| Read-only viewer | [Light](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=30-232) | [Dark](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=30-2778) |
+| Fork confirmation and child | [Confirmation](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=30-443) | [New child](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=30-1563) |
+| Save and connection | [Dark reconnecting](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=30-2433) | [Unconfirmed save](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=30-1683) |
 
-## Current checkpoint
+## Prototype starts
 
-**01.1 · Verify the Figma connection** (3 December 2026). Passed. After the owner switched to Education, the Codex plugin's `whoami` reported tier `student`, seat `View`, and team role `admin`. [Figma plugin setup](https://developers.figma.com/docs/figma-mcp-server/remote-server-installation/#codex) · [Figma access and seat details](https://developers.figma.com/docs/figma-mcp-server/rate-limits-access/)
-
-**01.2 · Set up the design file.** Passed. The owner created the Time-Travel Whiteboard Design file in Figma after MCP creation returned `Invalid planKey` for the Education team. Codex read Page 1, and the owner confirmed browser edit access. Record the file link here once the owner approves storing it in the repository.
-
-**01.3 · Verify file access.** Passed. Codex created **MCP setup check** on Page 1 and read back the horizontal Auto Layout frame and its native **Live** text child. The owner edited the label and confirmed the frame widened to fit it.
-
-**02.1–02.2 · Choose a direction and build the study.** The owner selected Canvas first. Codex built and checked the editable [historical replay study](02-visual-direction.md#022--build-the-figma-study).
-
-**02.3 · Review the direction.** Passed. The owner approved [Canvas first](02-visual-direction.md#023--review-the-direction). Use its review questions in the wireframe walkthrough.
-
-**03.1 · Choose a history layout to wireframe.** Passed. The owner approved the [history panel wireframes](03-wireframing.md#031--choose-a-history-layout-to-wireframe) at desktop and narrow sizes.
-
-**03.2 · Wireframe the editor, viewer, and fork flow.** The [desktop and narrow wireframes](03-wireframing.md#032--wireframe-the-editor-viewer-and-fork-flow) passed the layer and preview checks. The owner approved proceeding to feedback.
-
-**03.3 · Wireframe feedback and review.** Passed. The owner approved the [save and connection wireframes](03-wireframing.md#033--wireframe-feedback-and-review) and asked for fewer persistent explanations in the final design. [Wireframing devlog](../devlog/2026-12-03-wireframing.md)
-
-**04.1 · Choose the design system foundation.** The owner requested a system reusable across future projects with Light and Dark modes. The [foundation decision](04-design-system.md#041--choose-the-foundation) uses shared primitives, semantic modes, and Lucide for standard icons. The next checkpoint builds and verifies those variables in Figma.
-
-**04.2 · Build and verify the variables.** The [Light and Dark foundations](04-design-system.md#042--build-and-verify-the-variables) passed the Figma mode switch, alias isolation, binding, preview, and contrast checks. The owner approved proceeding to components.
-
-**04.3 · Build the component dependencies.** Passed. The owner approved the [control sets and themed instances](04-design-system.md#043--build-the-component-dependencies) after the layer, property, sizing, and preview checks.
-
-**04.4 · Compose and review.** Passed under the owner's delegated review. The [History and fork patterns](04-design-system.md#044--compose-and-review) passed the nested instance, theme propagation, layout, and preview checks at desktop and narrow sizes.
-
-**05.1 · High-fidelity workspace.** Passed. [Workspace, replay, fork, save, and connection frames](05-high-fidelity.md) passed layer, control, layout, and render checks.
-
-**06.1 · Connect prototype flows.** Passed. [Ten prototype starting points and 36 route checks](06-prototype.md) preserve role, mode, and board identity. Presenter browser access was declined.
-
-**07.1 · Design-to-code handoff.** Passed under delegated review. The [handoff](07-design-to-code.md) records reference frames, state and API contracts, and browser verification. This is the stop point for design work. The owner will review the implementation plan before engineering resumes. Phase 5 snapshot replay verification is the prerequisite for the browser build.
+| Walkthrough | Desktop | Narrow |
+| --- | --- | --- |
+| Editor replay and fork | [Start](https://www.figma.com/proto/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=30-2) | [Start](https://www.figma.com/proto/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=30-1069) |
+| Editor draw and retry | [Start](https://www.figma.com/proto/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=31-1406) | [Start](https://www.figma.com/proto/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=31-1811) |
+| Viewer replay | [Start](https://www.figma.com/proto/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=30-167) | [Start](https://www.figma.com/proto/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=30-1228) |
+| Viewer reconnect | [Start](https://www.figma.com/proto/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=30-710) | [Start](https://www.figma.com/proto/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=30-1770) |
+| Editor confirmed save failure | [Start](https://www.figma.com/proto/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=31-2234) | [Start](https://www.figma.com/proto/x1TH4xTpyyfPWdSkUHz1AC/Time-Travel-Whiteboard?node-id=31-2304) |

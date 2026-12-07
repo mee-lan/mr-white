@@ -1,6 +1,6 @@
 # Milestone 02 — Canvas first visual direction
 
-- **Checkpoint and revision** — 3 December 2026. Owner-approved Figma study. The documentation handoff is local on `docs/build-in-public`. [Visual direction](../design/02-visual-direction.md)
+- **Checkpoint and revision** — 3 December 2026. Owner-approved Figma study. The documentation handoff is local on `docs/build-in-public`. [Visual direction](../design/README.md)
 - **What changed** — The editable desktop study shows the parent board at version `2` with the blue L and red line. It identifies version `3` as latest and makes **Return to live** and **Fork this version** visible in the history bar.
 - **Decision and trade-off** — Give the drawing the most space and visual weight. Strong labels keep the history controls discoverable without giving the entire bar the same emphasis. Check that balance again when there is less room in the narrow layout.
 - **What we learned** — The study gives the version on screen and the latest version separate text labels so the distinction is available in grayscale.

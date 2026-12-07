@@ -1,0 +1,47 @@
+# Implemented architecture
+
+This describes the merged baseline through [PR #11](https://github.com/mee-lan/mr-white/pull/11). Planned changes and their acceptance criteria live in the [phase plans](../PLAN.md#roadmap-and-dependencies).
+
+## Components and data flow
+
+The React/TypeScript workspace uses Konva for strokes and DOM controls for navigation, feedback, and focus. Vite builds the browser assets. Spring Boot 4.1.3 on Java 21 serves those assets and HTTP APIs. Maven copies an existing frontend build into the application. PostgreSQL 17 stores boards, memberships, ordered events, and snapshots through JdbcTemplate and Flyway migrations V1–V6.
+
+```mermaid
+flowchart LR
+  Browser[React and Konva] -->|HTTP reads and writes| Spring[Spring Boot]
+  Spring -->|Transactions and replay| DB[(PostgreSQL)]
+  Spring -->|SSE after commit| Browser
+```
+
+A completed stroke enters a browser FIFO with its UUID idempotency key. One write runs at a time. The browser keeps the original stroke visible until a successful authoritative read includes its acknowledged sequence. Failed or uncertain writes pause queue dispatch and offer retry while drawing remains available. The queue lives in tab memory. Reads and writes coordinate CSRF updates. Routine saves are quiet, with aggregate feedback after two seconds of sustained saving.
+
+## Durable ordering and identity
+
+Each board has a counter. A transaction checks editor membership, allocates the next sequence, and inserts StrokeAdded with points, color, and width. Rollback restores the counter. Keyed saves lock the board and inspect the prior board/user/key before allocating another sequence. Equivalent JSON returns the original receipt, while a different payload returns 409. Existing writes without a key remain supported.
+
+Board memberships use usernames and EDITOR/VIEWER roles. Configured Maya and Lee accounts authenticate with HTTP Basic. Writes also use a session cookie and CSRF header, refreshed by board reads and successful writes. Persistent accounts, OWNER roles, and token lifecycle are Phase 06 work.
+
+## Replay, snapshots, and forks
+
+A board read returns strokes, role, headSequence, and displayedSequence from a consistent database statement. Historical cutoffs are inclusive and zero is empty. Choose the newest snapshot at or below the cutoff and apply its later events through that cutoff. Snapshots store ordered stroke values and are generated explicitly at eligible event-count boundaries.
+
+Fork creation copies parent events through the selected sequence into a new board and grants its creator EDITOR access in one transaction. The database stores parent UUID and cutoff. The child can replay independently and later edits diverge. The current board response does not expose that lineage. Fork requests have no idempotency guarantee, so an uncertain retry can create another child.
+
+## Live delivery and browser history
+
+An AFTER_COMMIT listener forwards a StrokeAdded notice to local SSE subscribers. The stream sends ready on subscription and has a five-minute lifetime. The browser refreshes board state on ready or notices, coalescing reads. Historical rendering stays separate from the live cache and ignores obsolete selections.
+
+The baseline has no durable cursor endpoint, periodic missed-final-notice detection, Redis, or cross-instance delivery. Phase 05 owns those additions. PostgreSQL remains the authoritative event source in the planned architecture.
+
+## Build and operation boundaries
+
+Compose currently starts PostgreSQL only. PR CI runs Maven tests and Checkstyle. Frontend build and four Playwright journeys were verified locally through Spring and Vite for PR #11. Browser CI is P04-M04 work, and full application images, staging, backups, and rollback are Phase 10 work.
+
+## Decision index
+
+- [ADR 0001](adr/0001-store-history-from-the-first-stroke.md) records durable history from the first stroke.
+- [ADR 0002](adr/0002-use-http-for-the-first-vertical-slice.md) records HTTP persistence and its implemented outcome.
+- [ADR 0003](adr/0003-http-and-sse-delivery.md) records the live delivery choice.
+- [ADR 0004](adr/0004-react-konva-workspace.md) records the browser stack and responsive save behavior.
+
+See the [API reference](api.md) for wire details and the [learning notes](learning-notes.md) for transaction, retry, and replay examples.

@@ -13,7 +13,7 @@ This is the React workspace at `/workspace/{boardId}`. It uses TypeScript and Vi
 | History and Return to live | Both roles can open History and select a version, including the empty version `0`. The drawing stays pinned while others make edits. **Return to live** fetches the current board and restores the pen for an editor. A failed history read keeps the last drawing visible and offers a retry. |
 | Workspace design | The Slate frost layout has light and dark themes, a floating header and pen tray, and a History panel that overlays the canvas. History supports arrow keys, Home, End, Enter, and Escape. |
 
-The next browser checkpoint is **forking from a selected version**. Durable catch-up for missed live notifications follows later in Phase 5. [Checkpoint tracker](../docs/phase-5/plan.md#current-checkpoint)
+See the [browser phase](../docs/phases/04-browser-workspace.md) for the active milestone and upcoming work.
 
 ## How it works
 
@@ -34,7 +34,7 @@ See the [board API reference](../docs/api.md) for request examples, authenticati
 | [`src/board-session.ts`](src/board-session.ts) | Live reads, SSE refreshes, ordered saves and retries, and the transition between live and replay. |
 | [`src/board-api.ts`](src/board-api.ts) | Typed board and stroke data, HTTP requests, CSRF headers, and the event stream URL. |
 | [`src/HistoryPanel.tsx`](src/HistoryPanel.tsx) | The newest-first History rail, focused and selected rows, and keyboard navigation. |
-| [`src/workspace.css`](src/workspace.css) and [`src/assets/`](src/assets/) | Slate frost layouts, theme colors, the canvas grid, and icons. |
+| [`src/workspace.css`](src/workspace.css) and [`src/assets/`](src/assets) | Slate frost layouts, theme colors, the canvas grid, and icons. |
 | [`vite.config.ts`](vite.config.ts) and [`WorkspaceController.java`](../backend/src/main/java/dev/whiteboard/board/WorkspaceController.java) | Vite proxies board API calls during development. Spring serves the built workspace when you open a board URL. |
 | [`e2e/live-board.spec.ts`](e2e/live-board.spec.ts) | Browser checks for live drawing and permissions, slow saves, touch save recovery, and History. |
 
