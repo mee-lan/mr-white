@@ -12,7 +12,7 @@ const penWidth = 8;
 
 type Props = {
   strokes: Stroke[];
-  pending?: Stroke;
+  pending: { key: string; stroke: Stroke }[];
   canDraw: boolean;
   emptyHint?: string;
   onStroke: (stroke: Stroke) => void;
@@ -20,15 +20,13 @@ type Props = {
 
 type Draft = { pointerId: number; points: Point[] };
 
-function DrawnStroke({ stroke, provisional = false }: { stroke: Stroke; provisional?: boolean }) {
+function DrawnStroke({ stroke }: { stroke: Stroke }) {
   if (stroke.points.length === 1) {
     const [point] = stroke.points;
-    return <Circle x={point.x} y={point.y} radius={stroke.width / 2} fill={stroke.color}
-      opacity={provisional ? 0.65 : 1} />;
+    return <Circle x={point.x} y={point.y} radius={stroke.width / 2} fill={stroke.color} />;
   }
   return <Line points={stroke.points.flatMap(({ x, y }) => [x, y])} stroke={stroke.color}
-    strokeWidth={stroke.width} lineCap="round" lineJoin="round"
-    dash={provisional ? [12, 8] : undefined} opacity={provisional ? 0.65 : 1} />;
+    strokeWidth={stroke.width} lineCap="round" lineJoin="round" />;
 }
 
 export function BoardCanvas({ strokes, pending, canDraw, emptyHint, onStroke }: Props) {
@@ -106,7 +104,7 @@ export function BoardCanvas({ strokes, pending, canDraw, emptyHint, onStroke }: 
             <Group x={left} y={top} scaleX={scale} scaleY={scale}
               clipX={0} clipY={0} clipWidth={boardWidth} clipHeight={boardHeight}>
               {strokes.map((stroke, index) => <DrawnStroke key={index} stroke={stroke} />)}
-              {pending && <DrawnStroke stroke={pending} provisional />}
+              {pending.map(({ key, stroke }) => <DrawnStroke key={key} stroke={stroke} />)}
               <Line ref={preview} points={[]} stroke={penColor} strokeWidth={penWidth}
                 lineCap="round" lineJoin="round" />
             </Group>

@@ -20,6 +20,7 @@ import replayNewerLight from './assets/replay-newer-light.svg';
 import sun from './assets/sun.svg';
 
 const workshopId = '11111111-1111-4111-8111-111111111111';
+const slowSaveMs = 2000;
 
 function Detail({ label, text, children }: { label: string; text: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -39,10 +40,23 @@ export function Workspace({ boardId }: { boardId: string }) {
   const [state, setState] = useState(initialBoardState);
   const [penSelected, setPenSelected] = useState(true);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [slowSave, setSlowSave] = useState(false);
   const session = useRef<ReturnType<typeof startBoardSession> | null>(null);
   const historyToggle = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
   const dark = theme === 'dark';
+  const { board, history, pending, connection, readError } = state;
+  const saveProblem = pending.find(entry => entry.phase === 'failed' || entry.phase === 'unconfirmed');
+  const saving = !saveProblem && pending.some(entry => entry.phase === 'queued' || entry.phase === 'saving');
+
+  useEffect(() => {
+    if (!saving) {
+      setSlowSave(false);
+      return;
+    }
+    const timeout = window.setTimeout(() => setSlowSave(true), slowSaveMs);
+    return () => window.clearTimeout(timeout);
+  }, [saving]);
 
   useEffect(() => {
     const active = startBoardSession(boardId, setState);
@@ -81,7 +95,6 @@ export function Workspace({ boardId }: { boardId: string }) {
     session.current?.retry();
   }
 
-  const { board, history, pending, connection, readError } = state;
   const displayed = history?.displayed ?? board;
   const latest = latestKnownVersion(state);
   const newerVersion = !!history && latest > history.displayed.displayedSequence;
@@ -94,13 +107,11 @@ export function Workspace({ boardId }: { boardId: string }) {
   const connectionLabel = history ? `Viewing version ${history.displayed.displayedSequence}, latest version ${latest}`
     : connection === 'live' ? `Live, version ${board?.displayedSequence}`
     : connection === 'reconnecting' ? 'Reconnecting' : 'Connecting';
-  const retrySave = pending?.phase === 'failed' || pending?.phase === 'unconfirmed';
-  const saveLabel = pending?.phase === 'failed' ? 'Save failed'
-    : pending?.phase === 'unconfirmed' ? 'Save unconfirmed'
-    : pending?.phase === 'accepted' ? 'Refreshing board…'
-    : pending ? 'Saving…' : null;
+  const saveLabel = saveProblem?.phase === 'failed' ? 'Save failed'
+    : saveProblem?.phase === 'unconfirmed' ? 'Save unconfirmed'
+    : saving && slowSave ? 'Changes still saving' : null;
   const title = boardId === workshopId ? 'Workshop board' : `Board ${boardId.slice(0, 8)}`;
-  const emptyHint = displayed?.strokes.length === 0 && !pending
+  const emptyHint = displayed?.strokes.length === 0 && !pending.length
     ? (history ? 'No strokes at this version' : editor
       ? (penSelected ? 'Draw your first stroke' : 'Select Pen to draw') : 'No strokes yet')
     : undefined;
@@ -109,8 +120,8 @@ export function Workspace({ boardId }: { boardId: string }) {
     <main className="workspace" data-theme={theme} data-replay={!!history} onKeyDown={event => {
       if (event.key === 'Escape' && historyOpen) closeHistory();
     }}>
-      {displayed && <BoardCanvas strokes={displayed.strokes} pending={pending?.stroke}
-        canDraw={editor && penSelected && !pending && !history} emptyHint={emptyHint}
+      {displayed && <BoardCanvas strokes={displayed.strokes} pending={pending}
+        canDraw={editor && penSelected && !history} emptyHint={emptyHint}
         onStroke={stroke => session.current?.save(stroke)} />}
 
       <header className="workspace-header frost">
@@ -175,10 +186,10 @@ export function Workspace({ boardId }: { boardId: string }) {
           )}
           {saveLabel && (
             <div className="feedback">
-              <span role="status" className={retrySave ? 'save-warning' : undefined}>
-                {retrySave && <span className="warning-glyph" aria-hidden="true" />}{saveLabel}
+              <span role="status" className={saveProblem ? 'save-warning' : undefined}>
+                {saveProblem && <span className="warning-glyph" aria-hidden="true" />}{saveLabel}
               </span>
-              {retrySave && <button type="button" className="text-button"
+              {saveProblem && <button type="button" className="text-button"
                 onClick={() => session.current?.retry()} onTouchEnd={retryTouch}>Retry save</button>}
             </div>
           )}
@@ -195,14 +206,14 @@ export function Workspace({ boardId }: { boardId: string }) {
         </div>
       )}
       {board && historyOpen && <HistoryPanel latest={latest} viewing={history?.displayed.displayedSequence}
-        loading={history?.phase === 'loading' ? history.requested : undefined} disabled={!!pending}
+        loading={history?.phase === 'loading' ? history.requested : undefined} disabled={pending.length > 0}
         onSelect={sequence => session.current?.selectHistory(sequence)} />}
       </div>
 
       {editor && !history && (
         <div className="pen-tray frost">
           <button type="button" className="icon-target pen-button" aria-label="Pen" aria-pressed={penSelected}
-            disabled={!!pending} onClick={() => setPenSelected(value => !value)}>
+            onClick={() => setPenSelected(value => !value)}>
             <span className="icon-surface"><img src={dark ? penDark : penLight} alt="" /></span>
           </button>
         </div>

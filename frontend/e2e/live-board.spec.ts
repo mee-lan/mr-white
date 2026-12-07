@@ -4,6 +4,7 @@ import { expect, test, type Locator } from '@playwright/test';
 const boardId = '11111111-1111-4111-8111-111111111111';
 const touchBoardId = '22222222-2222-4222-8222-222222222222';
 const historyBoardId = '33333333-3333-4333-8333-333333333333';
+const queueBoardId = '44444444-4444-4444-8444-444444444444';
 
 test.beforeAll(() => {
   const database = process.env.WHITEBOARD_E2E_DB;
@@ -11,12 +12,12 @@ test.beforeAll(() => {
   execFileSync('docker', ['exec', '-i', database, 'psql', '-v', 'ON_ERROR_STOP=1',
     '-U', 'whiteboard', '-d', 'whiteboard'], {
     input: `
-      INSERT INTO whiteboard.boards (id) VALUES ('${boardId}'), ('${touchBoardId}'), ('${historyBoardId}')
+      INSERT INTO whiteboard.boards (id) VALUES ('${boardId}'), ('${touchBoardId}'), ('${historyBoardId}'), ('${queueBoardId}')
       ON CONFLICT DO NOTHING;
       INSERT INTO whiteboard.board_memberships (board_id, username, role)
       VALUES ('${boardId}', 'maya', 'EDITOR'), ('${boardId}', 'lee', 'VIEWER'),
              ('${touchBoardId}', 'maya', 'EDITOR'), ('${historyBoardId}', 'maya', 'EDITOR'),
-             ('${historyBoardId}', 'lee', 'VIEWER') ON CONFLICT DO NOTHING;
+             ('${historyBoardId}', 'lee', 'VIEWER'), ('${queueBoardId}', 'maya', 'EDITOR') ON CONFLICT DO NOTHING;
     `,
   });
 });
@@ -213,7 +214,60 @@ test('one saved stroke reaches a read-only viewer and survives reload', async ({
   }
 });
 
-test('a touch stroke can be retried after the commit response is lost', async ({ browser, baseURL }, testInfo) => {
+test('slow saves keep ink solid, allow drawing, and persist in order', async ({ browser, baseURL }) => {
+  const editor = await browser.newContext({
+    baseURL, viewport: { width: 1440, height: 900 },
+    httpCredentials: { username: 'maya', password: process.env.WHITEBOARD_MAYA_PASSWORD! },
+  });
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  try {
+    const maya = await editor.newPage();
+    const boardURL = `/boards/${queueBoardId}`;
+    const saves: { key: string; stroke: unknown }[] = [];
+    const isSave = (url: URL) => url.pathname === `${boardURL}/strokes`;
+    maya.on('request', request => {
+      if (request.method() === 'POST' && isSave(new URL(request.url()))) {
+        saves.push({ key: request.headers()['idempotency-key'], stroke: request.postDataJSON() });
+      }
+    });
+    await maya.goto(`/workspace/${queueBoardId}`);
+    await expect(maya.getByRole('button', { name: 'Live, version 0' })).toBeVisible();
+    await maya.route(isSave, async route => { await hold; await route.continue(); }, { times: 1 });
+    const drawing = maya.getByRole('img', { name: /Whiteboard drawing/ });
+    const draw = async (y: number) => {
+      await maya.mouse.move(500, y);
+      await maya.mouse.down();
+      await maya.mouse.move(640, y, { steps: 8 });
+      await maya.mouse.up();
+    };
+
+    await draw(400);
+    await expect.poll(() => inkAt(drawing, 516, 400)).toBe(255);
+    await expect(maya.getByRole('button', { name: 'Pen', exact: true })).toBeEnabled();
+    await expect(maya.getByText(/^(Saving…|Saved|Refreshing board…)$/)).toHaveCount(0);
+    await draw(480);
+    await expect.poll(() => inkAt(drawing, 516, 480)).toBe(255);
+    await expect(maya.getByText('Changes still saving', { exact: true })).toBeVisible();
+    expect(saves).toHaveLength(1);
+
+    release();
+    await expect(drawing).toHaveAccessibleName('Whiteboard drawing, 2 strokes');
+    await expect(maya.getByText('Changes still saving', { exact: true })).toHaveCount(0);
+    expect(saves).toHaveLength(2);
+    expect(saves[0].key).toBeTruthy();
+    expect(saves[1].key).toBeTruthy();
+    expect(saves[1].key).not.toBe(saves[0].key);
+    const saved = await (await editor.request.get(boardURL)).json();
+    expect(saved.headSequence).toBe(2);
+    expect(saved.strokes).toEqual(saves.map(({ stroke }) => stroke));
+  } finally {
+    release();
+    await editor.close();
+  }
+});
+
+test('retry after a lost touch save response preserves queued stroke order', async ({ browser, baseURL }, testInfo) => {
   const editor = await browser.newContext({
     baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true,
     httpCredentials: { username: 'maya', password: process.env.WHITEBOARD_MAYA_PASSWORD! },
@@ -249,22 +303,28 @@ test('a touch stroke can be retried after the commit response is lost', async ({
 
     await expect(maya.getByRole('status').getByText('Save unconfirmed')).toBeVisible();
     await maya.screenshot({ path: testInfo.outputPath('narrow-save-unconfirmed.png') });
+    await input.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 200, y: 400, id: 2 }] });
+    await input.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 240, y: 400, id: 2 }] });
+    await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect.poll(() => inkAt(maya.getByRole('img', { name: /Whiteboard drawing/ }), 220, 400)).toBeGreaterThan(0);
+    expect(saves).toHaveLength(1);
     const retry = await maya.getByRole('button', { name: 'Retry save' }).boundingBox();
     expect(retry).toBeTruthy();
-    const tap = { x: retry!.x + retry!.width / 2, y: retry!.y + retry!.height / 2, id: 2 };
+    const tap = { x: retry!.x + retry!.width / 2, y: retry!.y + retry!.height / 2, id: 3 };
     await input.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [tap] });
     await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await expect.poll(() => saves.length).toBe(2);
+    await expect.poll(() => saves.length).toBe(3);
     await expect(maya.getByRole('button', { name: 'Pen', exact: true })).toBeEnabled();
-    await expect(maya.getByRole('img', { name: 'Whiteboard drawing, 1 stroke' })).toBeVisible();
-    expect(saves).toHaveLength(2);
+    await expect(maya.getByRole('img', { name: 'Whiteboard drawing, 2 strokes' })).toBeVisible();
+    expect(saves).toHaveLength(3);
     expect(saves[0].key).toBeTruthy();
     expect(saves[1]).toEqual(saves[0]);
+    expect(saves[2].key).toBeTruthy();
+    expect(saves[2].key).not.toBe(saves[0].key);
 
     const saved = await (await editor.request.get(boardURL)).json();
-    expect(saved).toMatchObject({ headSequence: 1, displayedSequence: 1 });
-    expect(saved.strokes).toHaveLength(1);
-    expect(saved.strokes[0].points.length).toBeGreaterThan(1);
+    expect(saved).toMatchObject({ headSequence: 2, displayedSequence: 2 });
+    expect(saved.strokes).toEqual([JSON.parse(saves[0].body!), JSON.parse(saves[2].body!)]);
   } finally {
     await editor.close();
   }

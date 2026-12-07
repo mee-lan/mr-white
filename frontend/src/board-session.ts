@@ -1,7 +1,7 @@
 import { boardApi, BoardHttpError, type Board, type Stroke } from './board-api';
 
 type PendingStroke = { stroke: Stroke; key: string } & (
-  | { phase: 'saving' | 'failed' | 'unconfirmed' }
+  | { phase: 'queued' | 'saving' | 'failed' | 'unconfirmed' }
   | { phase: 'accepted'; sequence: number }
 );
 
@@ -16,11 +16,11 @@ export type BoardSessionState = {
   history: HistoryView | null;
   connection: 'connecting' | 'live' | 'reconnecting';
   readError: number | null;
-  pending: PendingStroke | null;
+  pending: PendingStroke[];
 };
 
 export const initialBoardState: BoardSessionState = {
-  board: null, history: null, connection: 'connecting', readError: null, pending: null,
+  board: null, history: null, connection: 'connecting', readError: null, pending: [],
 };
 
 export function latestKnownVersion(state: BoardSessionState) {
@@ -65,10 +65,10 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
     const response = await api.read();
     if (controller.signal.aborted) return;
     csrf = response.csrf;
-    const { pending } = state;
-    const caughtUp = pending?.phase === 'accepted' && response.value.headSequence >= pending.sequence;
+    const pending = state.pending.filter(entry =>
+      entry.phase !== 'accepted' || entry.sequence > response.value.headSequence);
     update({
-      board: response.value, readError: null, pending: caughtUp ? null : pending,
+      board: response.value, readError: null, pending,
       history: returning && returning === state.history ? null : state.history,
     });
     connect();
@@ -80,7 +80,7 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
     streamReady = false;
     csrf = null;
     historyToRead = null;
-    update({ board: null, history: null, pending: null, readError: status, connection: 'reconnecting' });
+    update({ board: null, history: null, pending: [], readError: status, connection: 'reconnecting' });
   }
 
   async function readHistory(selection: HistoryView) {
@@ -141,12 +141,16 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
     });
   }
 
-  async function submit(stroke: Stroke, key: string, isRetry: boolean) {
-    if (writing || controller.signal.aborted) return;
-    writing = true;
-    update({ pending: { stroke, key, phase: 'saving' } });
-    // Give reads and writes one order so a refresh cannot replace the session's CSRF token mid-save.
-    await reading;
+  function nextWrite() {
+    return state.pending.find(entry => entry.phase !== 'accepted');
+  }
+
+  function updatePending(entry: PendingStroke) {
+    update({ pending: state.pending.map(item => item.key === entry.key ? entry : item) });
+  }
+
+  async function submit({ stroke, key }: PendingStroke, isRetry: boolean) {
+    updatePending({ stroke, key, phase: 'saving' });
     let sent = false;
     try {
       if (isRetry || !csrf) await read();
@@ -154,11 +158,30 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
       sent = true;
       const receipt = await api.save(stroke, key, csrf);
       csrf = receipt.csrf;
-      update({ pending: { stroke, key, phase: 'accepted', sequence: receipt.value.sequence } });
+      updatePending({ stroke, key, phase: 'accepted', sequence: receipt.value.sequence });
       wantsRead = true;
+      return true;
     } catch (error) {
       const rejected = error instanceof BoardHttpError && error.status >= 400 && error.status < 500;
-      update({ pending: { stroke, key, phase: !sent || rejected ? 'failed' : 'unconfirmed' } });
+      updatePending({ stroke, key, phase: !sent || rejected ? 'failed' : 'unconfirmed' });
+      return false;
+    }
+  }
+
+  async function drainWrites(retry = false) {
+    const first = nextWrite();
+    if (writing || controller.signal.aborted || !first || (first.phase !== 'queued' && !retry)) return;
+    writing = true;
+    try {
+      // Reads and writes share one order so a refresh cannot replace the CSRF token mid-save.
+      await reading;
+      let entry = nextWrite();
+      while (entry && !controller.signal.aborted) {
+        // A failed head stays ahead of later strokes, even if its result is unknown.
+        if (!await submit(entry, retry)) return;
+        retry = false;
+        entry = nextWrite();
+      }
     } finally {
       writing = false;
       if (wantsRead || historyToRead) scheduleReads();
@@ -170,7 +193,7 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
     refresh,
     selectHistory(sequence: number) {
       const displayed = state.history?.displayed ?? state.board;
-      if (!displayed || state.pending || !Number.isSafeInteger(sequence)
+      if (!displayed || state.pending.length || !Number.isSafeInteger(sequence)
         || sequence < 0 || sequence > latestKnownVersion(state)) return;
       const selection: HistoryView = { displayed, requested: sequence, phase: 'loading' };
       historyToRead = selection;
@@ -184,14 +207,15 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
       refresh();
     },
     save(stroke: Stroke) {
-      if (state.board?.role === 'EDITOR' && !state.pending && !state.history) {
-        void submit(stroke, crypto.randomUUID(), false);
+      if (state.board?.role === 'EDITOR' && !state.history) {
+        update({ pending: [...state.pending, { stroke, key: crypto.randomUUID(), phase: 'queued' }] });
+        void drainWrites();
       }
     },
     retry() {
-      const { pending } = state;
+      const pending = nextWrite();
       if (pending?.phase === 'failed' || pending?.phase === 'unconfirmed') {
-        void submit(pending.stroke, pending.key, true);
+        void drainWrites(true);
       }
     },
     close() {
