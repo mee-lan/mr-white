@@ -8,6 +8,8 @@ An event records something that happened to a board. Replaying events in board s
 
 Historical reads use an inclusive sequence cutoff. With a blue L at `1` and a red line at `2`, `?atSequence=1` shows just the L. Sequence `0` shows the empty board, and `3` returns `404`. A read leaves the log intact, so the latest board still shows both strokes.
 
+A board snapshot stores the ordered stroke values through its cutoff. With a snapshot at `2`, version `2` uses the snapshot alone and version `3` reads only event `3` after it. The test compares the returned strokes with full replay and checks which event rows were returned. Identical drawings alone can hide a full replay.
+
 ## Fork a board at an earlier event
 
 A fork copies events through the selected sequence under a new board ID. Forking at `1` copies the blue L and starts the fork's counter at `1`. The next edit gets `2` on the fork, while event `2` on the parent still holds the red line. The board, copied events, and creator's editor membership commit together. The parent ID and cutoff record where the fork came from.
@@ -42,6 +44,12 @@ The web startup test checks that Spring can start an HTTP server. The PostgreSQL
 
 The save-and-reload test uses real HTTP against a running app. A fresh request must return the blue L exactly once. `MockMvc` is useful for focused routing and validation checks because it exercises Spring MVC without starting a server.
 
+## Keep the board API contract close to the code
+
+A historical read includes the displayed version and the committed head. The same database statement reads those values, the caller’s role, and the strokes. Lee can view version `2` while the board is live at `3`.
+
+Springdoc generates OpenAPI from the controllers. The Swagger test verifies that the UI points to the generated spec and that the spec describes the board routes and key headers. This catches documentation regressions alongside the tests for actual HTTP behavior.
+
 ## Run the same build locally and in CI
 
-`./mvnw -B verify` runs the tests and lint checks in both environments. The wrapper selects the project’s Maven version. Java is selected separately, so `./mvnw --version` is a quick way to confirm Maven is actually running on JDK 21.
+`./mvnw -B verify` from `backend/` runs the tests and lint checks in both environments. The wrapper selects the project’s Maven version. Java is selected separately, so `./backend/mvnw --version` from the repository root is a quick way to confirm Maven is running on JDK 21.

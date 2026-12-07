@@ -1,3 +1,82 @@
 # Whiteboard frontend
 
-The React, TypeScript, Vite, and Konva workspace will live here. See the [first browser slice proposal](../docs/phase-5/plan.md#first-browser-slice-proposal) for the approved stack and the planned connection to the [Spring Boot backend](../backend/).
+This is the React workspace at `/workspace/{boardId}`. It uses TypeScript and Vite for the app, Konva for freehand drawing, and Spring Boot and PostgreSQL for saved strokes and board history.
+
+[What we built](#what-we-built) · [How it works](#how-it-works) · [Where to read the code](#where-to-read-the-code) · [Run the workspace](#run-the-workspace) · [Verify the browser flow](#verify-the-browser-flow)
+
+## What we built
+
+| Checkpoint | What you can do |
+| --- | --- |
+| Live drawing and viewer access | Maya opens a board as an editor, draws with a mouse, pen, or touch, and saves on release. Lee opens the same board as a viewer and sees the saved stroke without reloading. It is still there after a refresh. The viewer has no drawing controls, and Spring returns `403` if Lee submits a save directly. |
+| Save recovery | While a save is pending, the stroke has a distinct preview. If the response is lost, **Retry save** sends the same stroke with the same idempotency key. If the first attempt already committed, Spring returns the original sequence. |
+| History and Return to live | Both roles can open History and select a version, including the empty version `0`. The drawing stays pinned while others make edits. **Return to live** fetches the current board and restores the pen for an editor. A failed history read keeps the last drawing visible and offers a retry. |
+| Workspace design | The Slate frost layout has light and dark themes, a floating header and pen tray, and a History panel that overlays the canvas. History supports arrow keys, Home, End, Enter, and Escape. |
+
+The next browser checkpoint is **forking from a selected version**. Durable catch-up for missed live notifications follows later in Phase 5. [Checkpoint tracker](../docs/phase-5/plan.md#current-checkpoint)
+
+## How it works
+
+1. **Open.** The browser reads `GET /boards/{boardId}`. The response includes the strokes, the caller’s `role`, the latest committed `headSequence`, and the `displayedSequence` represented by those strokes. The response header supplies the CSRF token for writes.
+2. **Draw and save.** Konva previews the line while Maya moves the pointer. Pointer positions are converted to a fixed board coordinate space so different screen sizes preserve the drawing’s proportions. On release, the browser posts one stroke to `/boards/{boardId}/strokes` with the CSRF token and a generated idempotency key.
+3. **Follow live updates.** A server-sent event on `/boards/{boardId}/events` prompts another board read. That read supplies the committed drawing. A notice that arrives during a read queues a follow-up. The stream’s initial `ready` event also triggers a read to cover a save that happened during connection setup.
+4. **Replay.** Selecting a History row reads `GET /boards/{boardId}?atSequence=N`. The session keeps the historical result separate from the live board. If Lee views version `1` while Maya saves through version `3`, Lee’s displayed version stays at `1` and Latest advances to `3`. If Lee makes another selection while a read is pending, only the current selection can replace the drawing.
+
+See the [board API reference](../docs/api.md) for request examples, authentication, and status codes.
+
+## Where to read the code
+
+| File | What to look for |
+| --- | --- |
+| [`src/main.tsx`](src/main.tsx) | The browser entry point. Reads the board ID from the workspace URL and mounts React. |
+| [`src/Workspace.tsx`](src/Workspace.tsx) | The workspace UI. Connects the session to the canvas, theme, role controls, and save and connection feedback. |
+| [`src/BoardCanvas.tsx`](src/BoardCanvas.tsx) | Pointer capture, coordinate conversion, and Konva rendering for the draft, pending, and saved strokes. |
+| [`src/board-session.ts`](src/board-session.ts) | Live reads, SSE refreshes, save and retry, and the state transition between live and replay. Read this file to follow what happens when an API request finishes. |
+| [`src/board-api.ts`](src/board-api.ts) | Typed board and stroke data, HTTP requests, CSRF headers, and the event stream URL. |
+| [`src/HistoryPanel.tsx`](src/HistoryPanel.tsx) | The newest-first History rail, focused and selected rows, and keyboard navigation. |
+| [`src/workspace.css`](src/workspace.css) and [`src/assets/`](src/assets/) | Slate frost layouts, theme colors, the canvas grid, and icons. |
+| [`vite.config.ts`](vite.config.ts) and [`WorkspaceController.java`](../backend/src/main/java/dev/whiteboard/board/WorkspaceController.java) | Vite proxies board API calls during development. Spring serves the built workspace when you open a board URL. |
+| [`e2e/live-board.spec.ts`](e2e/live-board.spec.ts) | The three browser tests for live drawing and permissions, touch save recovery, and History. |
+
+## Run the workspace
+
+With Node 22.12 or later, build the workspace from the repository root.
+
+```sh
+npm --prefix frontend ci
+npm --prefix frontend run build
+```
+
+Start PostgreSQL and Spring Boot using the [local backend instructions](../README.md#run-with-local-postgresql). Build the frontend before starting Spring so Maven copies its files into the app. Configure both local account passwords on the Spring process.
+
+Once Spring has run the migrations, add the demo board and its members from the repository root.
+
+```sh
+docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U whiteboard -d whiteboard <<'SQL'
+INSERT INTO whiteboard.boards (id) VALUES ('11111111-1111-4111-8111-111111111111')
+ON CONFLICT DO NOTHING;
+INSERT INTO whiteboard.board_memberships (board_id, username, role)
+VALUES ('11111111-1111-4111-8111-111111111111', 'maya', 'EDITOR'),
+       ('11111111-1111-4111-8111-111111111111', 'lee', 'VIEWER')
+ON CONFLICT DO NOTHING;
+SQL
+```
+
+Open [Workshop board](http://localhost:8080/workspace/11111111-1111-4111-8111-111111111111) in separate browser profiles so each can sign in with its own Basic credentials. Draw in Maya’s editor, confirm the stroke appears in Lee’s viewer without a reload, then reload Lee’s view. The viewer can follow updates and inspect the board version, and the pen is available to the editor.
+
+Draw a second stroke as Maya. Open **History** as Lee and select the first stroke’s version. Maya can save a third stroke while Lee stays at the selected version. Check that the clock details and History show the latest version, then use **Return to live** to see all three strokes. In History, arrow keys move focus, Home and End jump to the latest and earliest rows, Enter selects a version, and Escape returns focus to the History button.
+
+For Vite development, keep Spring running and use `npm --prefix frontend run dev`. Open the same workspace path on Vite’s printed URL. The development server proxies `/boards/**` to Spring on port 8080. Set `WHITEBOARD_API_URL` before starting Vite if Spring uses another port.
+
+## Verify the browser flow
+
+From the repository root, install the Playwright Chromium browser and run the tests with JDK 21 and Docker available.
+
+```sh
+npm --prefix frontend exec -- playwright install chromium
+npm --prefix frontend run test:e2e
+```
+
+Set `WHITEBOARD_E2E_BROWSER=chrome` on the test command to use installed Google Chrome. The tests start disposable PostgreSQL and Spring Boot on port 8085 and run isolated editor and viewer sessions. They verify live updates and reload, viewer permissions, narrow rendering, touch retries, pinned history, superseded and failed history reads, and Return to live.
+
+Set `WHITEBOARD_E2E_USE_VITE=1` to run the same checks through the Vite development proxy on port 5173.

@@ -9,7 +9,7 @@ With the backend running, open [Swagger UI](http://localhost:8080/swagger-ui/ind
 ## Repository layout
 
 - [`backend/`](backend/) contains the Spring Boot API, Java tests, Flyway migrations, and Maven Wrapper.
-- [`frontend/`](frontend/) is reserved for the React workspace.
+- [`frontend/`](frontend/README.md) contains the React workspace and its browser tests.
 - [`compose.yaml`](compose.yaml) runs local PostgreSQL from the repository root. Shared project documentation lives in [`docs/`](docs/).
 
 ## Verify locally
