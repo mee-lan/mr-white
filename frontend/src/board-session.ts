@@ -13,6 +13,8 @@ type HistoryView = {
   phase: 'loading' | 'ready' | 'error' | 'returning';
 };
 
+type ForkResult = { kind: 'created'; boardId: string } | { kind: 'rejected' | 'unconfirmed' };
+
 export type BoardSessionState = {
   board: Board | null;
   history: HistoryView | null;
@@ -27,6 +29,12 @@ export const initialBoardState: BoardSessionState = {
 
 export function latestKnownVersion(state: BoardSessionState) {
   return Math.max(state.board?.headSequence ?? 0, state.history?.displayed.headSequence ?? 0);
+}
+
+export function forkableSequence(state: BoardSessionState) {
+  if (state.board?.role === 'EDITOR' && !state.pending.length && state.history?.phase === 'ready') {
+    return state.history.displayed.displayedSequence;
+  }
 }
 
 export function startBoardSession(boardId: string, publish: (state: BoardSessionState) => void) {
@@ -196,9 +204,33 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
     }
   }
 
+  async function fork(sequence: number): Promise<ForkResult> {
+    if (writing || controller.signal.aborted || forkableSequence(state) !== sequence) return { kind: 'rejected' };
+    writing = true;
+    let sent = false;
+    try {
+      await reading;
+      if (!csrf) await read();
+      if (!csrf || forkableSequence(state) !== sequence) return { kind: 'rejected' };
+      sent = true;
+      const created = await api.fork(sequence, csrf);
+      csrf = created.csrf;
+      return { kind: 'created', boardId: created.value.boardId };
+    } catch (error) {
+      // A later, intentional fork should obtain a fresh token after an unsuccessful write.
+      csrf = null;
+      const rejected = error instanceof BoardHttpError && error.status >= 400 && error.status < 500;
+      return { kind: !sent || rejected ? 'rejected' : 'unconfirmed' };
+    } finally {
+      writing = false;
+      if (wantsRead || historyToRead) scheduleReads();
+    }
+  }
+
   refresh();
   return {
     refresh,
+    fork,
     selectHistory(sequence: number) {
       const displayed = state.history?.displayed ?? state.board;
       if (!displayed || state.pending.length || !Number.isSafeInteger(sequence)

@@ -96,7 +96,8 @@ class StrokeSaveReloadTest {
             String boardSchema = board.at("/responses/200/content/application~1json/schema/$ref").asString();
             assertThat(boardSchema).startsWith("#/components/schemas/");
             JsonNode boardFields = document.at(boardSchema.substring(1) + "/properties");
-            assertThat(Stream.of("strokes", "role", "headSequence", "displayedSequence", "clearSequences"))
+            assertThat(Stream.of("strokes", "role", "headSequence", "displayedSequence", "clearSequences",
+                    "parentBoardId", "forkedAtSequence"))
                     .allMatch(boardFields::has);
             assertThat(save.path("parameters").toString()).contains(CSRF_HEADER, "Idempotency-Key")
                     .doesNotContain("csrfToken");
@@ -384,7 +385,8 @@ class StrokeSaveReloadTest {
             HttpResponse<String> board = reader.send(loadBoardRequest(boardId), HttpResponse.BodyHandlers.ofString());
             assertThat(board.statusCode()).as("load persisted board HTTP status").isEqualTo(200);
             JSONAssert.assertEquals("""
-                    {"strokes":[%s,%s],"role":"EDITOR","headSequence":2,"displayedSequence":2,"clearSequences":[]}
+                    {"strokes":[%s,%s],"role":"EDITOR","headSequence":2,"displayedSequence":2,"clearSequences":[],
+                    "parentBoardId":null,"forkedAtSequence":null}
                     """.formatted(STROKE, RED_LINE), board.body(), JSONCompareMode.STRICT);
         }
     }
@@ -428,7 +430,8 @@ class StrokeSaveReloadTest {
             assertThat(history.statusCode()).isEqualTo(200);
             assertThat(history.headers().firstValue(CSRF_HEADER)).isPresent();
             JSONAssert.assertEquals("""
-                    {"strokes":[%s,%s],"role":"VIEWER","headSequence":3,"displayedSequence":2,"clearSequences":[]}
+                    {"strokes":[%s,%s],"role":"VIEWER","headSequence":3,"displayedSequence":2,"clearSequences":[],
+                    "parentBoardId":null,"forkedAtSequence":null}
                     """.formatted(STROKE, RED_LINE), history.body(), JSONCompareMode.STRICT);
         }
     }
@@ -481,6 +484,39 @@ class StrokeSaveReloadTest {
     }
 
     @Test
+    void disclosesForkLineageOnlyToReadersWithParentAccess() throws Exception {
+        UUID parent = createBoard();
+        try (HttpClient editor = clientWithCookies(); HttpClient reader = HttpClient.newHttpClient()) {
+            String token = loadCsrfToken(editor, parent, "maya", MAYA_PASSWORD);
+            UUID child = createdForkId(editor.send(forkRequest(parent, "{\"atSequence\":0}",
+                    "maya", MAYA_PASSWORD, token), HttpResponse.BodyHandlers.ofString()));
+            addMember(child, "lee", "VIEWER");
+
+            for (HttpRequest request : List.of(loadBoardRequest(parent), loadBoardRequest(child),
+                    loadBoardAtSequence(child, "0", "lee", LEE_PASSWORD))) {
+                HttpResponse<String> response = reader.send(request, HttpResponse.BodyHandlers.ofString());
+                assertThat(response.statusCode()).isEqualTo(200);
+                JsonNode board = JsonMapper.builder().build().readTree(response.body());
+                if (request.uri().equals(URI.create(boardUrl(child)))) {
+                    assertThat(board.path("parentBoardId").asString()).isEqualTo(parent.toString());
+                    assertThat(board.path("forkedAtSequence").asInt(-1)).isZero();
+                } else {
+                    assertThat(board.path("parentBoardId").isNull()).isTrue();
+                    assertThat(board.path("forkedAtSequence").isNull()).isTrue();
+                }
+            }
+            assertThat(reader.send(loadBoardRequest(parent, "lee", LEE_PASSWORD),
+                    HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(403);
+            addMember(parent, "lee", "VIEWER");
+            HttpResponse<String> replay = reader.send(loadBoardAtSequence(child, "0", "lee", LEE_PASSWORD),
+                    HttpResponse.BodyHandlers.ofString());
+            assertThat(replay.statusCode()).isEqualTo(200);
+            JSONAssert.assertEquals("{\"parentBoardId\":\"%s\",\"forkedAtSequence\":0}".formatted(parent),
+                    replay.body(), JSONCompareMode.LENIENT);
+        }
+    }
+
+    @Test
     void rejectsViewerForksWithoutCreatingABoard() throws Exception {
         UUID parent = createBoard();
         addMember(parent, "lee", "VIEWER");
@@ -528,7 +564,8 @@ class StrokeSaveReloadTest {
             HttpResponse<String> empty = reader.send(loadBoardRequest(boardId), HttpResponse.BodyHandlers.ofString());
             assertThat(empty.statusCode()).as("load empty board HTTP status").isEqualTo(200);
             JSONAssert.assertEquals("""
-                    {"strokes":[],"role":"EDITOR","headSequence":0,"displayedSequence":0,"clearSequences":[]}
+                    {"strokes":[],"role":"EDITOR","headSequence":0,"displayedSequence":0,"clearSequences":[],
+                    "parentBoardId":null,"forkedAtSequence":null}
                     """, empty.body(), JSONCompareMode.STRICT);
 
             HttpResponse<Void> unknown = reader.send(loadBoardRequest(UUID.randomUUID()),

@@ -214,7 +214,7 @@ button:disabled { cursor: default; opacity: 0.55; }
   opacity: 0.55;
 }
 
-.clear-dialog {
+.board-dialog {
   width: min(420px, calc(100% - 24px));
   padding: 20px;
   border: 1px solid var(--border);
@@ -224,14 +224,20 @@ button:disabled { cursor: default; opacity: 0.55; }
   box-shadow: var(--shadow);
 }
 
-.clear-dialog::backdrop { background: rgb(15 23 42 / 0.55); }
-.clear-dialog h2 { margin: 0; font-size: 1.125rem; line-height: 24px; }
-.clear-dialog p { margin: 8px 0 16px; font-size: 0.875rem; line-height: 20px; }
-.clear-dialog-actions { display: flex; justify-content: end; gap: 8px; }
-.clear-dialog .danger-button {
+.board-dialog::backdrop { background: rgb(15 23 42 / 0.55); }
+.board-dialog h2 { margin: 0; font-size: 1.125rem; line-height: 24px; }
+.board-dialog p { margin: 8px 0 16px; font-size: 0.875rem; line-height: 20px; }
+.board-dialog-actions { display: flex; justify-content: end; flex-wrap: wrap; gap: 8px; }
+.board-dialog .danger-button {
   border-color: var(--warning-text);
   background: var(--warning-bg);
   color: var(--warning-text);
+}
+
+.board-dialog .primary-button {
+  border-color: var(--focus);
+  background: var(--focus);
+  color: var(--on-action);
 }
 
 .board-hint {

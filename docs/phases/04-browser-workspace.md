@@ -36,10 +36,12 @@ Dependencies — P04-M01.
 
 | Task | State | Work and deliverable |
 | --- | --- | --- |
-| P04-M02-T01 | review | Agree world/view coordinates, pan controls for mouse/keyboard/touch, zoom scope, reset-view behavior, and view persistence. Record the interaction specification and acceptance examples. |
-| P04-M02-T02 | review | Add failing browser checks for drawing at viewport edges, transformed coordinates, and pan gestures. Implement the agreed viewport transform. |
-| P04-M02-T03 | review | Verify resize, themes, touch cancellation, replay, save queue, and existing-stroke compatibility. |
-| P04-M02-T04 | review | Use icons for Hand and Reset view, and add confirmed, editor-only shared clearing with historical reads preserved. |
+| P04-M02-T01 | completed | Agree world/view coordinates, pan controls for mouse/keyboard/touch, zoom scope, reset-view behavior, and view persistence. Record the interaction specification and acceptance examples. |
+| P04-M02-T02 | completed | Add failing browser checks for drawing at viewport edges, transformed coordinates, and pan gestures. Implement the agreed viewport transform. |
+| P04-M02-T03 | completed | Verify resize, themes, touch cancellation, replay, save queue, and existing-stroke compatibility. |
+| P04-M02-T04 | completed | Use icons for Hand and Reset view, and add confirmed, editor-only shared clearing with historical reads preserved. |
+
+[PR #13](https://github.com/mee-lan/mr-white/pull/13) merged at `34e580e` after the Java 21 Maven check passed.
 
 **Technical approach and trade-offs.** Use a viewport over world coordinates. The camera transform positions ink on screen and its inverse maps pointer input to world points. Fit the original 1440 × 900 frame at startup, Reset view, and reload. On resize, recompute the fit around the current world center. The starting frame preserves existing stroke placement and proportions while the canvas extends in all directions.
 
@@ -67,15 +69,21 @@ Dependencies — P04-M02 and P03-M02.
 
 | Task | State | Work and deliverable |
 | --- | --- | --- |
-| P04-M03-T01 | backlog | Refine the additive parentBoardId/forkedAtSequence read contract and fork confirmation behavior, including uncertain outcomes. |
-| P04-M03-T02 | backlog | Add server contract coverage, lineage fields, editor fork confirmation, child navigation, and lineage disclosure. |
-| P04-M03-T03 | backlog | Verify fork at 0, prior version, and head, parent independence, viewer denial, focus, and lost-response behavior. |
+| P04-M03-T01 | review | Refine the additive parentBoardId/forkedAtSequence read contract and fork confirmation behavior, including uncertain outcomes. |
+| P04-M03-T02 | review | Add server contract coverage, lineage fields, editor fork confirmation, child navigation, and lineage disclosure. |
+| P04-M03-T03 | review | Verify fork at 0, prior version, and head, parent independence, viewer denial, focus, and lost-response behavior. |
 
 **Technical approach and trade-offs.** Use the existing fork endpoint. A successful response opens the child. An uncertain result preserves history and explains that a child may exist. Automatic fork retry requires a separate idempotency decision. Keep one History rail until an authorized child-list contract is agreed.
 
 **Acceptance and validation.** Child contains source strokes and displays its origin. Editing it leaves parent state intact. Viewers cannot fork through UI or direct requests. Dialog focus is contained and restored. API docs and Swagger reflect additive read fields.
 
-**Evidence or first check.** Start with a browser test for the missing fork control and a contract test for absent lineage. Reuse backend fork coverage.
+**Evidence.** The initial browser check stopped at the missing **Fork this version** control. The initial server check failed because the board response had no lineage fields. The new HTTP contract check covers a root board, a fork at version zero, a child-only viewer, and the same viewer after gaining parent membership. [Lineage decision](../adr/0006-protect-fork-lineage.md)
+
+Maven Wrapper verification passed 34 tests and Checkstyle. Nine Chrome checks passed through Spring and nine through Vite with disposable PostgreSQL. The expanded fork check passed through both paths, including a rejected request followed by a lost response, version zero and prior-version navigation, lineage after reload, and independent edits. The narrow confirmation screenshot was inspected. [Browser forks devlog](../devlog/2026-12-08-browser-forks.md)
+
+**T01 preparation.** The current API already forks version 0, rejects invalid cutoffs and viewer writes, and gives the created child an independent event history. For the first browser check, have an editor view version 1 of a board at version 3, confirm a fork, and verify that the child opens with only version 1's ink. Add a stroke to the child and verify that the parent stays at version 3. The lineage disclosure on the child should survive reload. See [the fork endpoint](../api.md#fork-a-board).
+
+The owner approved returning `parentBoardId` and `forkedAtSequence` together when the child reader can also read the parent. Readers with access to the child alone receive null lineage fields. Keep the existing lost-response behavior. The editor stays on the selected parent version and sees that a child may have been created, since a second submit can create another child.
 
 <a id="p04-m04"></a>
 
@@ -102,7 +110,7 @@ Excluded — Additional drawing tools, offline durable queues, account onboardin
 
 ## Decisions and next action
 
-P04-M02 is ready for owner review. After integration, P04-M03-T01 refines the browser fork lineage contract and confirmation behavior.
+P04-M03 is ready for review. After integration, P04-M04-T01 expands browser quality coverage before P04-M04-T02 adds browser CI.
 
 ## Change record
 
@@ -110,3 +118,4 @@ P04-M02 is ready for owner review. After integration, P04-M03-T01 refines the br
 | --- | --- | --- |
 | 2026-12-07 | Establish P04 milestone IDs and this phase ledger. | Owner-approved consolidation. See [migration record](../devlog/documentation-consolidation.md). |
 | 2026-12-08 | Approve viewport controls and verify P04-M02 on the feature branch. | [Workspace specification](../design/workspace.md#canvas-navigation) and [viewport devlog](../devlog/2026-12-08-viewport-panning.md). |
+| 2026-12-08 | Integrate P04-M02 and verify browser forks on the feature branch. | [PR #13](https://github.com/mee-lan/mr-white/pull/13) and [browser forks devlog](../devlog/2026-12-08-browser-forks.md). |

@@ -9,6 +9,7 @@ const edgeBoardId = '55555555-5555-4555-8555-555555555555';
 const panBoardId = '66666666-6666-4666-8666-666666666666';
 const touchPanBoardId = '77777777-7777-4777-8777-777777777777';
 const clearBoardId = '88888888-8888-4888-8888-888888888888';
+const forkBoardId = '99999999-9999-4999-8999-999999999999';
 
 test.beforeAll(() => {
   const database = process.env.WHITEBOARD_E2E_DB;
@@ -17,7 +18,7 @@ test.beforeAll(() => {
     '-U', 'whiteboard', '-d', 'whiteboard'], {
     input: `
       INSERT INTO whiteboard.boards (id) VALUES ('${boardId}'), ('${touchBoardId}'), ('${historyBoardId}'),
-        ('${queueBoardId}'), ('${edgeBoardId}'), ('${panBoardId}'), ('${touchPanBoardId}'), ('${clearBoardId}')
+        ('${queueBoardId}'), ('${edgeBoardId}'), ('${panBoardId}'), ('${touchPanBoardId}'), ('${clearBoardId}'), ('${forkBoardId}')
       ON CONFLICT DO NOTHING;
       INSERT INTO whiteboard.board_memberships (board_id, username, role)
       VALUES ('${boardId}', 'maya', 'EDITOR'), ('${boardId}', 'lee', 'VIEWER'),
@@ -25,7 +26,8 @@ test.beforeAll(() => {
              ('${historyBoardId}', 'lee', 'VIEWER'), ('${queueBoardId}', 'maya', 'EDITOR'),
              ('${edgeBoardId}', 'maya', 'EDITOR'), ('${panBoardId}', 'maya', 'EDITOR'),
              ('${panBoardId}', 'lee', 'VIEWER'), ('${touchPanBoardId}', 'maya', 'EDITOR'),
-             ('${clearBoardId}', 'maya', 'EDITOR'), ('${clearBoardId}', 'lee', 'VIEWER') ON CONFLICT DO NOTHING;
+             ('${clearBoardId}', 'maya', 'EDITOR'), ('${clearBoardId}', 'lee', 'VIEWER'),
+             ('${forkBoardId}', 'maya', 'EDITOR'), ('${forkBoardId}', 'lee', 'VIEWER') ON CONFLICT DO NOTHING;
     `,
   });
 });
@@ -153,6 +155,94 @@ async function drag(page: Page, from: [number, number], to: [number, number]) {
   await page.mouse.move(...to, { steps: 5 });
   await page.mouse.up();
 }
+
+test('forks a selected version with independent ink and handles an uncertain response', async ({ browser, baseURL }, testInfo) => {
+  const editor = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 },
+    httpCredentials: { username: 'maya', password: process.env.WHITEBOARD_MAYA_PASSWORD! },
+  });
+  const viewer = await browser.newContext({ baseURL,
+    httpCredentials: { username: 'lee', password: process.env.WHITEBOARD_LEE_PASSWORD! },
+  });
+  try {
+    const maya = await editor.newPage();
+    const lee = await viewer.newPage();
+    const path = `/workspace/${forkBoardId}`;
+    await Promise.all([maya.goto(path), lee.goto(path)]);
+    await expect(maya.getByRole('button', { name: 'Live, version 0' })).toBeVisible();
+    for (const [index, y] of [300, 360, 420].entries()) {
+      await drag(maya, [200, y], [260, y]);
+      await expect(maya.getByRole('button', { name: `Live, version ${index + 1}` })).toBeVisible();
+    }
+    await lee.getByRole('button', { name: 'Open History' }).click();
+    await lee.getByRole('button', { name: /^Version 1,/ }).click();
+    await expect(lee.getByRole('button', { name: 'Viewing version 1, latest version 3' })).toBeVisible();
+    await expect(lee.getByRole('button', { name: 'Fork this version' })).toHaveCount(0);
+
+    await maya.getByRole('button', { name: 'Open History' }).click();
+    const fork = maya.getByRole('button', { name: 'Fork this version' });
+    const dialog = maya.getByRole('dialog', { name: 'Fork this version?' });
+    await maya.getByRole('button', { name: /^Version 3,/ }).click();
+    await expect(fork).toBeEnabled();
+    await fork.press('Enter');
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await maya.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(fork).toBeFocused();
+
+    const forkURL = `/boards/${forkBoardId}/forks`;
+    const requests: number[] = [];
+    maya.on('request', request => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === forkURL) {
+        requests.push(request.postDataJSON().atSequence);
+      }
+    });
+    await maya.route(url => url.pathname === forkURL, route => route.fulfill({ status: 403 }), { times: 1 });
+    await fork.click();
+    await dialog.getByRole('button', { name: 'Create fork' }).click();
+    await expect(dialog.getByRole('status')).toContainText('could not be created');
+    await maya.route(url => url.pathname === forkURL, async route => {
+      const response = await route.fetch({ maxRetries: 0 });
+      expect(response.status()).toBe(201);
+      await route.abort();
+    }, { times: 1 });
+    await dialog.getByRole('button', { name: 'Try again' }).click();
+    await expect(dialog.getByRole('status')).toContainText('may have been created');
+    await expect(dialog.getByRole('button', { name: 'Create fork' })).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Back to history' }).click();
+    await expect(fork).toBeFocused();
+    await expect(maya.getByRole('button', { name: 'Viewing version 3, latest version 3' })).toBeVisible();
+    expect(requests).toEqual([3, 3]);
+
+    await maya.getByRole('button', { name: /^Version 0,/ }).click();
+    await expect(maya.getByRole('img', { name: 'Whiteboard drawing, 0 strokes' })).toBeVisible();
+    await fork.click();
+    await dialog.getByRole('button', { name: 'Create fork' }).click();
+    await expect(maya.getByRole('button', { name: 'Forked from Board 99999999, version 0' })).toBeVisible();
+    await expect(maya.getByRole('img', { name: 'Whiteboard drawing, 0 strokes' })).toBeVisible();
+
+    await maya.goto(path);
+    await maya.getByRole('button', { name: 'Open History' }).click();
+    await maya.getByRole('button', { name: /^Version 1,/ }).click();
+    await expect(maya.getByRole('img', { name: 'Whiteboard drawing, 1 stroke' })).toBeVisible();
+    await fork.click();
+    await maya.setViewportSize({ width: 390, height: 844 });
+    await maya.screenshot({ path: testInfo.outputPath('narrow-fork-confirmation.png') });
+    await dialog.getByRole('button', { name: 'Create fork' }).click();
+    const lineage = maya.getByRole('button', { name: 'Forked from Board 99999999, version 1' });
+    await expect(lineage).toBeVisible();
+    await expect(maya.getByRole('img', { name: 'Whiteboard drawing, 1 stroke' })).toBeVisible();
+    await maya.reload();
+    await expect(lineage).toBeVisible();
+    await drag(maya, [200, 480], [260, 480]);
+    await expect(maya.getByRole('button', { name: 'Live, version 2' })).toBeVisible();
+    await lee.getByRole('button', { name: 'Return to live' }).click();
+    await expect(lee.getByRole('button', { name: 'Live, version 3' })).toBeVisible();
+    await expect(lee.getByRole('img', { name: 'Whiteboard drawing, 3 strokes' })).toBeVisible();
+    expect(requests).toEqual([3, 3, 0, 1]);
+  } finally {
+    await Promise.all([editor.close(), viewer.close()]);
+  }
+});
 
 test('clear requires confirmation and empties the shared board while preserving History', async ({ browser, baseURL }, testInfo) => {
   const editor = await browser.newContext({ baseURL,

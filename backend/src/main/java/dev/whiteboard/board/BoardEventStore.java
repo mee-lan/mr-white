@@ -123,6 +123,8 @@ class BoardEventStore {
         return jdbc.query("""
                 SELECT membership.role, board.last_sequence AS head_sequence, cutoff.sequence AS displayed_sequence,
                     COALESCE(snapshot.sequence, 0) AS snapshot_sequence, clears.sequences AS clear_sequences,
+                    parent_membership.board_id AS readable_parent_id,
+                    CASE WHEN parent_membership.board_id IS NOT NULL THEN board.forked_at_sequence END AS forked_at,
                     replay.event_sequence, replay.payload::text AS payload
                 FROM whiteboard.boards board
                 CROSS JOIN LATERAL (
@@ -130,6 +132,8 @@ class BoardEventStore {
                 ) cutoff
                 LEFT JOIN whiteboard.board_memberships membership
                     ON membership.board_id = board.id AND membership.username = ?
+                LEFT JOIN whiteboard.board_memberships parent_membership
+                    ON parent_membership.board_id = board.parent_board_id AND parent_membership.username = membership.username
                 LEFT JOIN LATERAL (
                     SELECT COALESCE(MAX(sequence) FILTER (WHERE sequence <= cutoff.sequence), 0) AS last_clear,
                         COALESCE(array_agg(sequence ORDER BY sequence), ARRAY[]::bigint[]) AS sequences
@@ -162,11 +166,14 @@ class BoardEventStore {
             long headSequence = rows.getLong("head_sequence");
             long displayedSequence = rows.getLong("displayed_sequence");
             if (role == null) {
-                return Optional.of(new BoardRead(null, headSequence, displayedSequence, List.of(), 0, List.of(), List.of()));
+                return Optional.of(new BoardRead(null, headSequence, displayedSequence, List.of(), 0, List.of(), List.of(),
+                        null, null));
             }
 
             long snapshotSequence = rows.getLong("snapshot_sequence");
             List<Long> clearSequences = List.of((Long[]) rows.getArray("clear_sequences").getArray());
+            UUID parentId = rows.getObject("readable_parent_id", UUID.class);
+            Long forkedAt = rows.getObject("forked_at", Long.class);
             List<String> payloads = new ArrayList<>();
             List<Long> eventSequences = new ArrayList<>();
             do {
@@ -181,12 +188,13 @@ class BoardEventStore {
                 }
             } while (rows.next());
             return Optional.of(new BoardRead(role, headSequence, displayedSequence,
-                    payloads, snapshotSequence, eventSequences, clearSequences));
+                    payloads, snapshotSequence, eventSequences, clearSequences, parentId, forkedAt));
         }, atSequence, username, boardId);
     }
 
     record BoardRead(String role, long headSequence, long displayedSequence, List<String> strokePayloads,
-            long snapshotSequence, List<Long> eventSequences, List<Long> clearSequences) {
+            long snapshotSequence, List<Long> eventSequences, List<Long> clearSequences, UUID parentBoardId,
+            Long forkedAtSequence) {
     }
 
     static class EventKeyConflictException extends RuntimeException {
