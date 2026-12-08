@@ -25,5 +25,6 @@ Open with the project announcement and the durable-stroke demo. Follow with the 
 | — | Milestone 07 design-to-code handoff | System design | [Handoff devlog](../devlog/2026-12-03-design-handoff.md) | Devlog only | — | — |
 | — | P04-M02 full-viewport drawing and panning | Product milestones | [Viewport devlog](../devlog/2026-12-08-viewport-panning.md) | Devlog only | — | — |
 | — | P04-M03 browser forks and lineage | Product milestones | [Browser forks devlog](../devlog/2026-12-08-browser-forks.md) | Devlog only | — | — |
+| — | P04-M04 two-editor verification and browser CI | Testing and infrastructure | [Browser CI devlog](../devlog/2026-12-08-browser-quality-ci.md) | Devlog only | — | — |
 
 Documentation consolidation is recorded in the [devlog](../devlog/documentation-consolidation.md). Sharing decision is Devlog only.

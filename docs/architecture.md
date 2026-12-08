@@ -1,6 +1,6 @@
 # Implemented architecture
 
-The viewport and shared clear merged in [PR #13](https://github.com/mee-lan/mr-white/pull/13). The browser fork follow-up is part of [P04-M03](phases/04-browser-workspace.md#p04-m03). Planned changes and their acceptance criteria live in the [phase plans](../PLAN.md#roadmap-and-dependencies).
+The viewport and shared clear merged in [PR #13](https://github.com/mee-lan/mr-white/pull/13) and browser forks merged in [PR #14](https://github.com/mee-lan/mr-white/pull/14). Planned changes and their acceptance criteria live in the [phase plans](../PLAN.md#roadmap-and-dependencies).
 
 ## Components and data flow
 
@@ -39,7 +39,7 @@ The baseline has no durable cursor endpoint, periodic missed-final-notice detect
 
 ## Build and operation boundaries
 
-Compose currently starts PostgreSQL only. PR CI runs Maven tests and Checkstyle. Frontend build and four Playwright journeys were verified locally through Spring and Vite for PR #11. Browser CI is P04-M04 work, and full application images, staging, backups, and rollback are Phase 10 work.
+Compose currently starts PostgreSQL only. The PR workflow defines the Maven tests and Checkstyle job and a separate browser job that builds the frontend and exercises Spring with Playwright Chromium and disposable PostgreSQL. Browser checks can also run locally through the Vite proxy. Full application images, staging, backups, and rollback are Phase 10 work. [CI workflow](../.github/workflows/ci.yml) · [P04-M04 evidence](phases/04-browser-workspace.md#p04-m04)
 
 ## Decision index
 

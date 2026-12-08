@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import type { Stroke } from '../src/board-api';
 
 const boardId = '11111111-1111-4111-8111-111111111111';
 const touchBoardId = '22222222-2222-4222-8222-222222222222';
@@ -10,6 +11,7 @@ const panBoardId = '66666666-6666-4666-8666-666666666666';
 const touchPanBoardId = '77777777-7777-4777-8777-777777777777';
 const clearBoardId = '88888888-8888-4888-8888-888888888888';
 const forkBoardId = '99999999-9999-4999-8999-999999999999';
+const sharedBoardId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
 test.beforeAll(() => {
   const database = process.env.WHITEBOARD_E2E_DB;
@@ -18,7 +20,8 @@ test.beforeAll(() => {
     '-U', 'whiteboard', '-d', 'whiteboard'], {
     input: `
       INSERT INTO whiteboard.boards (id) VALUES ('${boardId}'), ('${touchBoardId}'), ('${historyBoardId}'),
-        ('${queueBoardId}'), ('${edgeBoardId}'), ('${panBoardId}'), ('${touchPanBoardId}'), ('${clearBoardId}'), ('${forkBoardId}')
+        ('${queueBoardId}'), ('${edgeBoardId}'), ('${panBoardId}'), ('${touchPanBoardId}'), ('${clearBoardId}'),
+        ('${forkBoardId}'), ('${sharedBoardId}')
       ON CONFLICT DO NOTHING;
       INSERT INTO whiteboard.board_memberships (board_id, username, role)
       VALUES ('${boardId}', 'maya', 'EDITOR'), ('${boardId}', 'lee', 'VIEWER'),
@@ -27,7 +30,8 @@ test.beforeAll(() => {
              ('${edgeBoardId}', 'maya', 'EDITOR'), ('${panBoardId}', 'maya', 'EDITOR'),
              ('${panBoardId}', 'lee', 'VIEWER'), ('${touchPanBoardId}', 'maya', 'EDITOR'),
              ('${clearBoardId}', 'maya', 'EDITOR'), ('${clearBoardId}', 'lee', 'VIEWER'),
-             ('${forkBoardId}', 'maya', 'EDITOR'), ('${forkBoardId}', 'lee', 'VIEWER') ON CONFLICT DO NOTHING;
+             ('${forkBoardId}', 'maya', 'EDITOR'), ('${forkBoardId}', 'lee', 'VIEWER'),
+             ('${sharedBoardId}', 'maya', 'EDITOR'), ('${sharedBoardId}', 'lee', 'EDITOR') ON CONFLICT DO NOTHING;
     `,
   });
 });
@@ -155,6 +159,78 @@ async function drag(page: Page, from: [number, number], to: [number, number]) {
   await page.mouse.move(...to, { steps: 5 });
   await page.mouse.up();
 }
+
+test('two editors converge on both strokes after overlapping saves', async ({ browser, baseURL }) => {
+  const editors = await Promise.all(['maya', 'lee'].map(username => browser.newContext({
+    baseURL, viewport: { width: 1440, height: 900 },
+    httpCredentials: { username, password: process.env[`WHITEBOARD_${username.toUpperCase()}_PASSWORD`]! },
+  })));
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+
+  try {
+    const pages = await Promise.all(editors.map(context => context.newPage()));
+    const boardURL = `/boards/${sharedBoardId}`;
+    const isSave = (url: URL) => url.pathname === `${boardURL}/strokes`;
+    const submitted = new Map<Page, Stroke>();
+    const lines = [{ from: 200, to: 260, y: 300 }, { from: 340, to: 400, y: 420 }];
+    const drawings = pages.map(page => page.getByRole('img', { name: /Whiteboard drawing/ }));
+
+    await Promise.all(pages.map(async page => {
+      await page.goto(`/workspace/${sharedBoardId}`);
+      await expect(page.getByRole('button', { name: 'Live, version 0' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Pen', exact: true })).toBeEnabled();
+      await page.route(isSave, async route => {
+        submitted.set(page, route.request().postDataJSON());
+        await hold;
+        await route.continue();
+      }, { times: 1 });
+    }));
+
+    // Hold both client requests at the same point so a fast first save cannot finish before the second starts.
+    await Promise.all(pages.map((page, index) => {
+      const { from, to, y } = lines[index];
+      return drag(page, [from, y], [to, y]);
+    }));
+    await expect.poll(() => submitted.size).toBe(2);
+    for (const [index, drawing] of drawings.entries()) {
+      const { from, to, y } = lines[index];
+      const other = lines[1 - index];
+      await expect.poll(() => inkAt(drawing, (from + to) / 2, y)).toBeGreaterThan(0);
+      expect(await inkAt(drawing, (other.from + other.to) / 2, other.y)).toBe(0);
+    }
+
+    const replies = Promise.all(pages.map(page => page.waitForResponse(response =>
+      isSave(new URL(response.url())) && response.request().method() === 'POST')));
+    release();
+    const savedSequences = await Promise.all((await replies).map(async reply => {
+      expect(reply.status()).toBe(201);
+      const { sequence } = await reply.json();
+      return sequence;
+    }));
+    expect([...savedSequences].sort()).toEqual([1, 2]);
+
+    for (const [index, page] of pages.entries()) {
+      await expect(page.getByRole('button', { name: 'Live, version 2' })).toBeVisible();
+      await expect(drawings[index]).toHaveAccessibleName('Whiteboard drawing, 2 strokes');
+      for (const { from, to, y } of lines) {
+        await expect.poll(() => inkAt(drawings[index], (from + to) / 2, y)).toBeGreaterThan(0);
+      }
+    }
+
+    const response = await editors[0].request.get(boardURL);
+    expect(response.ok()).toBe(true);
+    const saved = await response.json();
+    expect(saved).toMatchObject({ role: 'EDITOR', headSequence: 2, displayedSequence: 2 });
+    expect(saved.strokes).toHaveLength(2);
+    for (const [index, sequence] of savedSequences.entries()) {
+      expect(saved.strokes[sequence - 1]).toEqual(submitted.get(pages[index]));
+    }
+  } finally {
+    release();
+    await Promise.all(editors.map(context => context.close()));
+  }
+});
 
 test('forks a selected version with independent ink and handles an uncertain response', async ({ browser, baseURL }, testInfo) => {
   const editor = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 },

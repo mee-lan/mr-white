@@ -39,7 +39,7 @@ See the [board API reference](../docs/api.md) for request examples, authenticati
 | [`src/HistoryPanel.tsx`](src/HistoryPanel.tsx) | The newest-first History rail, focused and selected rows, and keyboard navigation. |
 | [`src/workspace.css`](src/workspace.css) and [`src/assets/`](src/assets) | Slate frost layouts, theme colors, the canvas grid, and icons. |
 | [`vite.config.ts`](vite.config.ts) and [`WorkspaceController.java`](../backend/src/main/java/dev/whiteboard/board/WorkspaceController.java) | Vite proxies board API calls during development. Spring serves the built workspace when you open a board URL. |
-| [`e2e/live-board.spec.ts`](e2e/live-board.spec.ts) | Browser checks for edge drawing, camera gestures and reset, permissions, slow saves, touch save recovery, and History. |
+| [`e2e/live-board.spec.ts`](e2e/live-board.spec.ts) | Browser checks for concurrent editors, edge drawing, camera gestures and reset, permissions, slow saves, touch recovery, History, and forks. |
 
 ## Run the workspace
 
@@ -84,10 +84,18 @@ For Vite development, keep Spring running and use `npm --prefix frontend run dev
 From the repository root, install the Playwright Chromium browser and run the tests with JDK 21 and Docker available.
 
 ```sh
+npm --prefix frontend ci
 npm --prefix frontend exec -- playwright install chromium
 npm --prefix frontend run test:e2e
 ```
 
-Set `WHITEBOARD_E2E_BROWSER=chrome` on the test command to use installed Google Chrome. The tests start disposable PostgreSQL and Spring Boot on port 8085 and run isolated editor and viewer sessions. They verify live updates, exact world coordinates on reload, mouse/keyboard/touch panning, resize, viewer permissions, touch cancellation and retries, pinned history, superseded and failed history reads, and Return to live.
+Set `WHITEBOARD_E2E_BROWSER=chrome` on the test command to use installed Google Chrome. The runner starts disposable PostgreSQL and Spring Boot on port 8085. Isolated browser sessions verify overlapping editor saves, viewer permissions, drawing and panning, pinned and failed history reads, clear, and fork recovery. Set `WHITEBOARD_E2E_BACKEND_PORT` when 8085 is occupied.
 
-Set `WHITEBOARD_E2E_USE_VITE=1` to run the same checks through the Vite development proxy on port 5173.
+Set `WHITEBOARD_E2E_USE_VITE=1` to run the same checks through the Vite development proxy. The default Vite port is 5173. This command uses alternate ports for both servers.
+
+```sh
+WHITEBOARD_E2E_USE_VITE=1 WHITEBOARD_E2E_BACKEND_PORT=18085 WHITEBOARD_E2E_VITE_PORT=15173 \
+  npm --prefix frontend run test:e2e
+```
+
+The pull request workflow defines a separate **Browser E2E (Chromium)** job. It installs Playwright's Chromium build and system dependencies, then runs `npm run test:e2e` against Spring and disposable PostgreSQL. On failure, check the job log and the `browser-test-results` artifact for available screenshots and error context. [CI workflow](../.github/workflows/ci.yml) · [Playwright CI setup](https://playwright.dev/docs/ci)

@@ -14,6 +14,8 @@ A board snapshot stores the ordered stroke values through its cutoff. With a sna
 
 A fork copies events through the selected sequence under a new board ID. Forking at `1` copies the blue L and starts the fork's counter at `1`. The next edit gets `2` on the fork, while event `2` on the parent still holds the red line. The board, copied events, and creator's editor membership commit together. The parent ID and cutoff record where the fork came from.
 
+The child stays usable for a reader who only has child membership. The board read checks parent membership before returning the source ID and cutoff. A lost fork response is uncertain even if the server created the child, so the UI preserves the selected version and avoids an automatic retry. The browser test drops a successful response to exercise this case. [Fork lineage decision](adr/0006-protect-fork-lineage.md)
+
 ## Map the camera to world coordinates
 
 The camera only changes where ink appears. At 1:1 scale, dragging 200 px right moves world x = 100 to screen x = 300. Drawing over it applies the inverse transform, so the new point is also saved at world x = 100. A browser test pans, draws at a known screen position, then checks the saved coordinates. [Viewport checks](../frontend/e2e/live-board.spec.ts)

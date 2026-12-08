@@ -6,7 +6,7 @@
 
 The approved Slate frost migration covered 164 editable frames at 1440 × 900 and 390 × 844 across Light and Dark. Recorded checks include frame bounds, representative renders, 44 px control targets, 622 existing reactions, 128 History replay links, 32 fork-dialog destinations, and 310 new detail reactions. These are historical design checks. Interactive presenter playback remains unverified.
 
-PR #11 separately verifies real browser pointer/touch drawing, selected keyboard behavior, pinned History, save delays, and retry. A full visual/accessibility audit and the fork browser journey remain phase tasks. Figma's drawing click is a fixture, not proof of browser input behavior.
+Browser verification separately covers pointer and emulated touch drawing, keyboard focus and History navigation, light and dark themes, desktop and narrow sizes, save recovery, and the fork journey. The application uses a single History rail and shows fork lineage in the child header to readers with parent access. The Figma examples also include parent branch lanes. Figma's drawing click uses fixture ink. Live browser checks use actual pointer events and saved strokes. [Browser verification evidence](../phases/04-browser-workspace.md#p04-m04)
 
 ## Current design dimensions
 

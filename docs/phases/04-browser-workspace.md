@@ -69,9 +69,11 @@ Dependencies — P04-M02 and P03-M02.
 
 | Task | State | Work and deliverable |
 | --- | --- | --- |
-| P04-M03-T01 | review | Refine the additive parentBoardId/forkedAtSequence read contract and fork confirmation behavior, including uncertain outcomes. |
-| P04-M03-T02 | review | Add server contract coverage, lineage fields, editor fork confirmation, child navigation, and lineage disclosure. |
-| P04-M03-T03 | review | Verify fork at 0, prior version, and head, parent independence, viewer denial, focus, and lost-response behavior. |
+| P04-M03-T01 | completed | Refine the additive parentBoardId/forkedAtSequence read contract and fork confirmation behavior, including uncertain outcomes. |
+| P04-M03-T02 | completed | Add server contract coverage, lineage fields, editor fork confirmation, child navigation, and lineage disclosure. |
+| P04-M03-T03 | completed | Verify fork at 0, prior version, and head, parent independence, viewer denial, focus, and lost-response behavior. |
+
+[PR #14](https://github.com/mee-lan/mr-white/pull/14) merged at `58c0e90` after the Java 21 Maven check passed.
 
 **Technical approach and trade-offs.** Use the existing fork endpoint. A successful response opens the child. An uncertain result preserves history and explains that a child may exist. Automatic fork retry requires a separate idempotency decision. Keep one History rail until an authorized child-list contract is agreed.
 
@@ -93,14 +95,16 @@ Dependencies — P04-M01..M03.
 
 | Task | State | Work and deliverable |
 | --- | --- | --- |
-| P04-M04-T01 | backlog | Exercise two editors, viewer access, keyboard focus, touch, both themes, narrow layout, errors, and the complete draw/replay/fork journey. |
-| P04-M04-T02 | backlog | Integrate frontend build and meaningful browser checks into PR CI with real PostgreSQL and reproducible browser tooling. |
+| P04-M04-T01 | review | Exercise two editors, viewer access, keyboard focus, touch, both themes, narrow layout, errors, and the complete draw/replay/fork journey. |
+| P04-M04-T02 | review | Integrate frontend build and meaningful browser checks into PR CI with real PostgreSQL and reproducible browser tooling. |
 
-**Technical approach and trade-offs.** Use Playwright and existing fixtures. Keep browser and backend checks identifiable. Compare against approved design references while recording accepted differences.
+**Technical approach and trade-offs.** Use Playwright and isolated editor profiles against disposable PostgreSQL. Hold both draw requests until the two browser sessions have submitted them. Verify the committed sequence and both canvases after release. Use the server integration tests to prove database lock contention. Put the browser suite in a separate PR job so frontend and backend failures are identifiable.
 
 **Acceptance and validation.** A fresh checkout and CI exercise the complete journey. Two-editor browser collaboration is explicitly tested. Record remaining presenter playback uncertainty separately from browser results.
 
-**Evidence or first check.** Current CI runs only Maven. Existing browser tests use Spring port 8085 and optional Vite port 5173. Test harness conflicts must be handled reproducibly when CI is added.
+**Evidence.** The previous configuration ignored alternate test ports and used 5173 even when a server occupied it. The runner now accepts alternate Spring and Vite ports and starts its own servers. The browser job uses the existing PostgreSQL test runner, the npm lockfile, and Chromium installed by Playwright. [Browser run commands](../../frontend/README.md#verify-the-browser-flow)
+
+Ten Playwright checks passed from a fresh source copy with `npm ci`, Playwright Chromium, and disposable PostgreSQL. The suite passed through Spring and through Vite with overridden ports. The two-editor check confirmed separate pending ink, consecutive receipts, and live convergence on both saved strokes. Desktop light and narrow dark screenshots were reviewed against the workspace specification. Figma presenter playback remains unverified. The milestone PR records hosted job results separately. [Browser CI devlog](../devlog/2026-12-08-browser-quality-ci.md)
 
 ## Phase completion and exclusions
 
@@ -110,7 +114,7 @@ Excluded — Additional drawing tools, offline durable queues, account onboardin
 
 ## Decisions and next action
 
-P04-M03 is ready for review. After integration, P04-M04-T01 expands browser quality coverage before P04-M04-T02 adds browser CI.
+P04-M04 is ready for review. After integration, P05-M01-T01 reviews the durable catch-up contract and builds the missing-final-notice regression harness.
 
 ## Change record
 
@@ -119,3 +123,4 @@ P04-M03 is ready for review. After integration, P04-M04-T01 expands browser qual
 | 2026-12-07 | Establish P04 milestone IDs and this phase ledger. | Owner-approved consolidation. See [migration record](../devlog/documentation-consolidation.md). |
 | 2026-12-08 | Approve viewport controls and verify P04-M02 on the feature branch. | [Workspace specification](../design/workspace.md#canvas-navigation) and [viewport devlog](../devlog/2026-12-08-viewport-panning.md). |
 | 2026-12-08 | Integrate P04-M02 and verify browser forks on the feature branch. | [PR #13](https://github.com/mee-lan/mr-white/pull/13) and [browser forks devlog](../devlog/2026-12-08-browser-forks.md). |
+| 2026-12-08 | Integrate P04-M03 and start browser quality and CI. | [PR #14](https://github.com/mee-lan/mr-white/pull/14). |
