@@ -7,6 +7,8 @@ export type Board = {
   headSequence: number;
   displayedSequence: number;
   clearSequences?: number[];
+  parentBoardId?: string | null;
+  forkedAtSequence?: number | null;
 };
 
 export class BoardHttpError extends Error {
@@ -37,6 +39,10 @@ export function boardApi(boardId: string, signal: AbortSignal) {
     }),
     clear: (key: string, csrf: string) => request<{ sequence: number }>('/clear', {
       method: 'POST', headers: { 'Idempotency-Key': key, [csrfHeader]: csrf },
+    }),
+    fork: (atSequence: number, csrf: string) => request<{ boardId: string }>('/forks', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', [csrfHeader]: csrf },
+      body: JSON.stringify({ atSequence }),
     }),
   };
 }

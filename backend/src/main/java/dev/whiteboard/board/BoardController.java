@@ -160,7 +160,8 @@ class BoardController {
                 .toList();
         // The client uses this token for its first stroke save.
         response.setHeader(csrfToken.getHeaderName(), csrfToken.getToken());
-        return new BoardView(strokes, board.role(), board.headSequence(), board.displayedSequence(), board.clearSequences());
+        return new BoardView(strokes, board.role(), board.headSequence(), board.displayedSequence(), board.clearSequences(),
+                board.parentBoardId(), board.forkedAtSequence());
     }
 
     private UUID parseRequestKey(String value) {
@@ -223,12 +224,16 @@ class BoardController {
     private record BoardCleared(@Schema(description = "Committed sequence of the clear.", example = "4") long sequence) {
     }
 
-    @Schema(requiredProperties = {"strokes", "role", "headSequence", "displayedSequence", "clearSequences"})
+    @Schema(requiredProperties = {"strokes", "role", "headSequence", "displayedSequence", "clearSequences",
+        "parentBoardId", "forkedAtSequence"})
     private record BoardView(List<Stroke> strokes,
             @Schema(allowableValues = {"EDITOR", "VIEWER"}, example = "VIEWER") String role,
             @Schema(description = "Latest committed sequence in this read.", example = "3") long headSequence,
             @Schema(description = "Version of the returned strokes.", example = "2") long displayedSequence,
             @ArraySchema(arraySchema = @Schema(description = "Clear versions through the committed head."))
-            List<Long> clearSequences) {
+            List<Long> clearSequences,
+            @Schema(nullable = true, description = "Source board ID when the caller can read the parent.") UUID parentBoardId,
+            @Schema(nullable = true, minimum = "0", description = "Inclusive source version when the parent is readable.")
+            Long forkedAtSequence) {
     }
 }

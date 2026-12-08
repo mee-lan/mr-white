@@ -8,7 +8,7 @@ The completion target is a versioned portfolio release deployed to a separate en
 
 ## Start here
 
-The active product phase is [04 — Browser workspace](docs/phases/04-browser-workspace.md). Its next actionable milestone is [P04-M02 — Full-viewport canvas and panning](docs/phases/04-browser-workspace.md#p04-m02). Task status lives in phase plans. Read the [workflow and Definition of Done](docs/README.md) before execution and the [architecture](docs/architecture.md) for implemented behavior.
+The active product phase is [04 — Browser workspace](docs/phases/04-browser-workspace.md). Its next actionable milestone is [P04-M03 — Browser fork flow and lineage](docs/phases/04-browser-workspace.md#p04-m03). Task status lives in phase plans. Read the [workflow and Definition of Done](docs/README.md) before execution and the [architecture](docs/architecture.md) for implemented behavior.
 
 ## Requirements and scope
 

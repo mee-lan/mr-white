@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 type Props = {
   latest: number;
@@ -7,9 +7,10 @@ type Props = {
   loading?: number;
   disabled: boolean;
   onSelect: (sequence: number) => void;
+  children?: ReactNode;
 };
 
-export function HistoryPanel({ latest, clearSequences, viewing, loading, disabled, onSelect }: Props) {
+export function HistoryPanel({ latest, clearSequences, viewing, loading, disabled, onSelect, children }: Props) {
   const buttons = useRef(new Map<number, HTMLButtonElement>());
   const initial = useRef(viewing ?? latest);
   const [tabStop, setTabStop] = useState(initial.current);
@@ -58,6 +59,7 @@ export function HistoryPanel({ latest, clearSequences, viewing, loading, disable
           );
         })}
       </ol>
+      {children}
     </section>
   );
 }

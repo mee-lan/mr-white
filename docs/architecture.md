@@ -1,6 +1,6 @@
 # Implemented architecture
 
-The merged browser baseline is [PR #11](https://github.com/mee-lan/mr-white/pull/11). The viewport behavior below is part of [P04-M02](phases/04-browser-workspace.md#p04-m02). Planned changes and their acceptance criteria live in the [phase plans](../PLAN.md#roadmap-and-dependencies).
+The viewport and shared clear merged in [PR #13](https://github.com/mee-lan/mr-white/pull/13). The browser fork follow-up is part of [P04-M03](phases/04-browser-workspace.md#p04-m03). Planned changes and their acceptance criteria live in the [phase plans](../PLAN.md#roadmap-and-dependencies).
 
 ## Components and data flow
 
@@ -29,7 +29,7 @@ Board memberships use usernames and EDITOR/VIEWER roles. Configured Maya and Lee
 
 A board read returns strokes, role, headSequence, displayedSequence, and clearSequences from a consistent database statement. Historical cutoffs are inclusive and zero is empty. Choose the newest snapshot between the last clear at the requested cutoff and the cutoff itself, then apply the later strokes through that cutoff. If no snapshot qualifies, start from the last clear or version zero. Snapshot generation applies the same clear rule. A partial index locates clear events without scanning older stroke rows.
 
-Fork creation copies parent events through the selected sequence into a new board and grants its creator EDITOR access in one transaction. The database stores parent UUID and cutoff. The child can replay independently and later edits diverge. The current board response does not expose that lineage. Fork requests have no idempotency guarantee, so an uncertain retry can create another child.
+Fork creation copies parent events through the selected sequence into a new board and grants its creator EDITOR access in one transaction. The database stores parent UUID and cutoff. The child can replay independently and later edits diverge. Board reads include both lineage fields when the reader has membership on the parent. The browser submits the loaded replay version and navigates to the returned child. A lost response leaves the editor on the source version and offers Back to history, since a second request could create another child. [Fork lineage decision](adr/0006-protect-fork-lineage.md)
 
 ## Live delivery and browser history
 
@@ -48,5 +48,6 @@ Compose currently starts PostgreSQL only. PR CI runs Maven tests and Checkstyle.
 - [ADR 0003](adr/0003-http-and-sse-delivery.md) records the live delivery choice.
 - [ADR 0004](adr/0004-react-konva-workspace.md) records the browser stack and responsive save behavior.
 - [ADR 0005](adr/0005-clear-board-as-an-event.md) records the shared clear and its replay and retry guarantees.
+- [ADR 0006](adr/0006-protect-fork-lineage.md) records the access rule for source board information.
 
 See the [API reference](api.md) for wire details and the [learning notes](learning-notes.md) for transaction, retry, and replay examples.

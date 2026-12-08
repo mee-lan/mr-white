@@ -21,11 +21,11 @@ export function ClearBoardDialog({ canConfirm, onDismiss, onConfirm }: Props) {
   }
 
   return (
-    <dialog ref={dialog} className="clear-dialog" aria-labelledby="clear-board-title"
+    <dialog ref={dialog} className="board-dialog" aria-labelledby="clear-board-title"
       aria-describedby="clear-board-description" onClose={onDismiss}>
       <h2 id="clear-board-title">Clear board?</h2>
       <p id="clear-board-description">This clears the live board for everyone. Earlier versions remain in History.</p>
-      <div className="clear-dialog-actions">
+      <div className="board-dialog-actions">
         <button ref={cancelButton} type="button" className="text-button" onClick={cancel}
           onTouchEnd={event => activateOnTouchEnd(event, cancel)}>Cancel</button>
         <button type="button" className="text-button danger-button" disabled={!canConfirm} onClick={confirm}

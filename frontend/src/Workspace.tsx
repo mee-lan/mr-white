@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BoardCanvas } from './BoardCanvas';
 import { ClearBoardDialog } from './ClearBoardDialog';
+import { ForkBoardDialog, type ForkPhase } from './ForkBoardDialog';
 import { HistoryPanel } from './HistoryPanel';
 import { WorkspaceIcon } from './WorkspaceIcon';
-import { initialBoardState, latestKnownVersion, startBoardSession } from './board-session';
+import { forkableSequence, initialBoardState, latestKnownVersion, startBoardSession } from './board-session';
 import { activateOnTouchEnd } from './touch-activation';
 import eyeDark from './assets/eye-dark.svg';
 import eyeLight from './assets/eye-light.svg';
@@ -23,6 +24,10 @@ import sun from './assets/sun.svg';
 const workshopId = '11111111-1111-4111-8111-111111111111';
 const slowSaveMs = 2000;
 
+function boardTitle(boardId: string) {
+  return boardId === workshopId ? 'Workshop board' : `Board ${boardId.slice(0, 8)}`;
+}
+
 function Detail({ label, text, children }: { label: string; text: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
@@ -41,10 +46,12 @@ export function Workspace({ boardId }: { boardId: string }) {
   const [state, setState] = useState(initialBoardState);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
+  const [fork, setFork] = useState<{ sequence: number; phase: ForkPhase } | null>(null);
   const [slowSave, setSlowSave] = useState(false);
   const session = useRef<ReturnType<typeof startBoardSession> | null>(null);
   const historyToggle = useRef<HTMLButtonElement>(null);
   const clearToggle = useRef<HTMLButtonElement>(null);
+  const forkToggle = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
   const dark = theme === 'dark';
   const { board, history, pending, connection, readError } = state;
@@ -107,7 +114,10 @@ export function Workspace({ boardId }: { boardId: string }) {
   const saveLabel = saveProblem?.phase === 'failed' ? `${actionName} failed`
     : saveProblem?.phase === 'unconfirmed' ? `${actionName} unconfirmed`
     : clearPending ? 'Clearing board…' : saving && slowSave ? 'Changes still saving' : null;
-  const title = boardId === workshopId ? 'Workshop board' : `Board ${boardId.slice(0, 8)}`;
+  const title = boardTitle(boardId);
+  const selectedForkVersion = forkableSequence(state);
+  const lineage = board?.parentBoardId && board.forkedAtSequence != null
+    ? `Forked from ${boardTitle(board.parentBoardId)}, version ${board.forkedAtSequence}` : null;
   const emptyHint = displayed?.strokes.length === 0 && !pending.length
     ? (history ? 'No strokes at this version' : editor && !board?.headSequence ? 'Draw your first stroke' : 'No strokes yet')
     : undefined;
@@ -119,13 +129,39 @@ export function Workspace({ boardId }: { boardId: string }) {
     clearToggle.current?.focus();
   }
 
+  function openFork() {
+    if (selectedForkVersion !== undefined) setFork({ sequence: selectedForkVersion, phase: 'confirm' });
+  }
+
+  function closeFork() {
+    setFork(null);
+    (forkToggle.current ?? historyToggle.current)?.focus();
+  }
+
+  async function confirmFork() {
+    const active = session.current;
+    if (!active || !fork || fork.phase === 'submitting' || fork.phase === 'unconfirmed'
+      || selectedForkVersion !== fork.sequence) return;
+    setFork({ ...fork, phase: 'submitting' });
+    const result = await active.fork(fork.sequence);
+    if (session.current !== active) return;
+    if (result.kind === 'created') {
+      window.location.assign(`/workspace/${encodeURIComponent(result.boardId)}`);
+    } else {
+      setFork({ ...fork, phase: result.kind });
+    }
+  }
+
   return (
     <main className="workspace" data-theme={theme} data-replay={!!history} onKeyDown={event => {
-      if (event.key === 'Escape' && historyOpen && !clearOpen) closeHistory();
+      if (event.key === 'Escape' && historyOpen && !clearOpen && !fork) closeHistory();
     }}>
       <header className="workspace-header frost">
         <h1 title={boardId}>{title}</h1>
         <div className="workspace-status">
+          {lineage && <Detail label={lineage} text={lineage}>
+            <span className="icon-surface"><WorkspaceIcon name="fork" /></span>
+          </Detail>}
           {board?.role === 'VIEWER' && (
             <Detail label="Viewer permissions" text="View only">
               <span className="icon-surface viewer-icon"><img src={dark ? eyeDark : eyeLight} alt="" /></span>
@@ -223,10 +259,16 @@ export function Workspace({ boardId }: { boardId: string }) {
       {board && historyOpen && <HistoryPanel latest={latest} clearSequences={clearSequences ?? []}
         viewing={history?.displayed.displayedSequence}
         loading={history?.phase === 'loading' ? history.requested : undefined} disabled={pending.length > 0}
-        onSelect={sequence => session.current?.selectHistory(sequence)} />}
+        onSelect={sequence => session.current?.selectHistory(sequence)}>
+        {editor && history && <button ref={forkToggle} type="button" className="text-button" aria-haspopup="dialog"
+          disabled={selectedForkVersion === undefined} onClick={openFork}
+          onTouchEnd={event => activateOnTouchEnd(event, openFork)}>Fork this version</button>}
+      </HistoryPanel>}
       </div>
       {clearOpen && <ClearBoardDialog canConfirm={canClear} onDismiss={closeClear}
         onConfirm={() => session.current?.clear()} />}
+      {fork && <ForkBoardDialog boardName={title} sequence={fork.sequence} phase={fork.phase}
+        canConfirm={selectedForkVersion === fork.sequence} onDismiss={closeFork} onConfirm={confirmFork} />}
     </main>
   );
 }

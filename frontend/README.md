@@ -14,6 +14,7 @@ This is the React workspace at `/workspace/{boardId}`. It uses TypeScript and Vi
 | Workspace design | The Slate frost layout has light and dark themes, a floating header and pen tray, and a History panel that overlays the canvas. History supports arrow keys, Home, End, Enter, and Escape. |
 | Full-viewport drawing and panning | Draw anywhere on the exposed canvas. Use **Hand** or hold Space and drag with the mouse to move the view. Hand also works with one finger. Viewers and replay can drag directly. Focus the canvas to pan with the arrow keys. **Reset view** restores the starting frame. |
 | Clear the live board | An editor can use the **Clear board** icon in the header and confirm to clear the live drawing for everyone. Earlier versions remain available in History. |
+| Fork a board version | An editor can select a version in History and choose **Fork this version**. Confirmation opens a new board with the selected drawing. The child header shows its origin to readers who can also open the parent. |
 
 See the [browser phase](../docs/phases/04-browser-workspace.md) for the active milestone and upcoming work.
 
@@ -71,6 +72,8 @@ Draw several strokes quickly as Maya. Each stroke should stay solid after releas
 On a narrow viewport, draw above the center of the board and reload once the stroke saves. The stroke appears in the same place. Select **Hand** and drag the sketch aside, or hold Space and drag while using Pen. Select a History version and use **Return to live** to see that the view stays put. **Reset view** and reload both restore the starting frame. Panning leaves the board version unchanged.
 
 With Maya and Lee both live, select the **Clear board** icon as Maya and confirm. Both live canvases become empty. Select the previous version in History to see the drawing again. **Return to live** returns to the empty board. If the clear response is lost, **Retry clear** uses the original key.
+
+As Maya, select an earlier version in History, use **Fork this version**, and confirm. The child opens with that version's drawing and shows the origin in its header. Add another stroke on the child and reopen the parent to see that its drawing and version are independent. If fork creation is unconfirmed, use **Back to history** to stay on the source version.
 
 Draw a second stroke as Maya. Open **History** as Lee and select the first stroke’s version. Maya can save a third stroke while Lee stays at the selected version. Check that the clock details and History show the latest version, then use **Return to live** to see all three strokes. In History, arrow keys move focus, Home and End jump to the latest and earliest rows, Enter selects a version, and Escape returns focus to the History button.
 

@@ -35,7 +35,9 @@ After the example stroke is saved, requesting the same URL with `?atSequence=1` 
   "role": "EDITOR",
   "headSequence": 1,
   "displayedSequence": 1,
-  "clearSequences": []
+  "clearSequences": [],
+  "parentBoardId": null,
+  "forkedAtSequence": null
 }
 ```
 
@@ -43,6 +45,7 @@ After the example stroke is saved, requesting the same URL with `?atSequence=1` 
 - `headSequence` is the latest committed sequence in the database view used for this read.
 - `displayedSequence` is the version represented by `strokes`. A historical read can have a lower displayed sequence than the head. A latest read returns the same value for both.
 - `clearSequences` lists committed clear versions through the head in ascending order. The returned strokes include only the strokes after the last clear at or before `displayedSequence`.
+- `parentBoardId` and `forkedAtSequence` identify the immediate source board and inclusive cutoff for a fork. Both values are present together on live and historical reads when the caller can read the parent. Both are `null` for a root board or when the caller has access only to the child. A cutoff of `0` identifies a fork from an empty source version.
 
 | Status | Condition |
 | --- | --- |
@@ -167,4 +170,4 @@ The stream delivers new events on the connected application instance and lasts u
 | `403` | The caller lacks membership on an existing board. |
 | `404` | The board is unknown. |
 
-The [board API integration tests](../backend/src/test/java/dev/whiteboard/board/StrokeSaveReloadTest.java) exercise the HTTP contract. The [browser phase](phases/04-browser-workspace.md) tracks fork lineage in the board response. The [recovery phase](phases/05-durable-recovery.md) tracks the proposed durable catch-up endpoint.
+The [board API integration tests](../backend/src/test/java/dev/whiteboard/board/StrokeSaveReloadTest.java) exercise the HTTP contract, including fork lineage permissions. The [recovery phase](phases/05-durable-recovery.md) tracks the proposed durable catch-up endpoint.
