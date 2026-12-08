@@ -88,6 +88,7 @@ class StrokeSaveReloadTest {
             JsonNode paths = document.path("paths");
             JsonNode board = paths.path("/boards/{boardId}").path("get");
             JsonNode save = paths.path("/boards/{boardId}/strokes").path("post");
+            JsonNode clear = paths.path("/boards/{boardId}/clear").path("post");
             JsonNode fork = paths.path("/boards/{boardId}/forks").path("post");
             JsonNode stream = paths.path("/boards/{boardId}/events").path("get");
 
@@ -95,12 +96,15 @@ class StrokeSaveReloadTest {
             String boardSchema = board.at("/responses/200/content/application~1json/schema/$ref").asString();
             assertThat(boardSchema).startsWith("#/components/schemas/");
             JsonNode boardFields = document.at(boardSchema.substring(1) + "/properties");
-            assertThat(Stream.of("strokes", "role", "headSequence", "displayedSequence")).allMatch(boardFields::has);
+            assertThat(Stream.of("strokes", "role", "headSequence", "displayedSequence", "clearSequences"))
+                    .allMatch(boardFields::has);
             assertThat(save.path("parameters").toString()).contains(CSRF_HEADER, "Idempotency-Key")
                     .doesNotContain("csrfToken");
             assertThat(save.at("/requestBody/content/application~1json/schema/$ref").asString())
                     .isEqualTo("#/components/schemas/Stroke");
             assertThat(Stream.of("201", "403", "409")).allMatch(save.path("responses")::has);
+            assertThat(clear.path("parameters").toString()).contains(CSRF_HEADER, "Idempotency-Key");
+            assertThat(Stream.of("201", "400", "401", "403", "404", "409")).allMatch(clear.path("responses")::has);
             assertThat(Stream.of("Location", CSRF_HEADER)).allMatch(fork.at("/responses/201/headers")::has);
             assertThat(fork.at("/requestBody/content/application~1json/schema/$ref").asString())
                     .isEqualTo("#/components/schemas/ForkRequest");
@@ -275,6 +279,48 @@ class StrokeSaveReloadTest {
     }
 
     @Test
+    void clearsTheLiveBoardWhilePreservingReplaySnapshotsAndForks() throws Exception {
+        UUID boardId = createBoard();
+        addMember(boardId, "lee", "VIEWER");
+        String clearKey = UUID.randomUUID().toString();
+        String strokeKey = UUID.randomUUID().toString();
+        try (HttpClient editor = clientWithCookies(); HttpClient viewer = clientWithCookies()) {
+            assertThat(saveWithKey(editor, boardId, STROKE, strokeKey).statusCode()).isEqualTo(201);
+            snapshots.generate(boardId, 1, 1);
+            assertThat(clearWithKey(viewer, boardId, "lee", LEE_PASSWORD, clearKey).statusCode()).isEqualTo(403);
+            assertThat(clearWithKey(editor, boardId, "maya", MAYA_PASSWORD, null).statusCode()).isEqualTo(400);
+            assertThat(clearWithKey(editor, boardId, "maya", MAYA_PASSWORD, strokeKey).statusCode()).isEqualTo(409);
+            HttpResponse<String> clear = clearWithKey(editor, boardId, "maya", MAYA_PASSWORD, clearKey);
+            assertThat(clear.statusCode()).isEqualTo(201);
+            assertThat(clear.headers().firstValue(CSRF_HEADER)).isPresent();
+            JSONAssert.assertEquals("{\"sequence\":2}", clear.body(), JSONCompareMode.STRICT);
+            assertBoardStrokes(viewer, loadBoardRequest(boardId, "lee", LEE_PASSWORD), "");
+            assertBoardStrokes(editor, loadBoardAtSequence(boardId, "1"), STROKE);
+            snapshots.generate(boardId, 2, 1);
+
+            assertThat(saveWithKey(editor, boardId, RED_LINE, clearKey).statusCode()).isEqualTo(409);
+            assertThat(saveWithKey(editor, boardId, RED_LINE, UUID.randomUUID().toString()).statusCode()).isEqualTo(201);
+            HttpResponse<String> retry = clearWithKey(editor, boardId, "maya", MAYA_PASSWORD, clearKey);
+            assertThat(retry.statusCode()).isEqualTo(201);
+            assertThat(retry.body()).isEqualTo(clear.body());
+            assertBoardStrokes(editor, loadBoardRequest(boardId), RED_LINE);
+            assertBoardStrokes(editor, loadBoardAtSequence(boardId, "2"), "");
+            HttpResponse<String> current = editor.send(loadBoardRequest(boardId), HttpResponse.BodyHandlers.ofString());
+            JSONAssert.assertEquals("{\"headSequence\":3,\"clearSequences\":[2]}", current.body(), JSONCompareMode.LENIENT);
+            snapshots.generate(boardId, 3, 1);
+            assertBoardStrokes(editor, loadBoardRequest(boardId), RED_LINE);
+
+            for (int cutoff : List.of(1, 2, 3)) {
+                String token = loadCsrfToken(editor, boardId, "maya", MAYA_PASSWORD);
+                UUID child = createdForkId(editor.send(forkRequest(boardId, "{\"atSequence\":%d}".formatted(cutoff),
+                        "maya", MAYA_PASSWORD, token), HttpResponse.BodyHandlers.ofString()));
+                assertBoardStrokes(editor, loadBoardRequest(child), List.of(STROKE, "", RED_LINE).get(cutoff - 1));
+                assertBoardStrokes(editor, loadBoardAtSequence(child, "1"), STROKE);
+            }
+        }
+    }
+
+    @Test
     void rejectsAnUnknownBoardWithoutCreatingIt() throws Exception {
         UUID existingBoard = createBoard();
         UUID unknownBoard = UUID.randomUUID();
@@ -338,7 +384,7 @@ class StrokeSaveReloadTest {
             HttpResponse<String> board = reader.send(loadBoardRequest(boardId), HttpResponse.BodyHandlers.ofString());
             assertThat(board.statusCode()).as("load persisted board HTTP status").isEqualTo(200);
             JSONAssert.assertEquals("""
-                    {"strokes":[%s,%s],"role":"EDITOR","headSequence":2,"displayedSequence":2}
+                    {"strokes":[%s,%s],"role":"EDITOR","headSequence":2,"displayedSequence":2,"clearSequences":[]}
                     """.formatted(STROKE, RED_LINE), board.body(), JSONCompareMode.STRICT);
         }
     }
@@ -382,7 +428,7 @@ class StrokeSaveReloadTest {
             assertThat(history.statusCode()).isEqualTo(200);
             assertThat(history.headers().firstValue(CSRF_HEADER)).isPresent();
             JSONAssert.assertEquals("""
-                    {"strokes":[%s,%s],"role":"VIEWER","headSequence":3,"displayedSequence":2}
+                    {"strokes":[%s,%s],"role":"VIEWER","headSequence":3,"displayedSequence":2,"clearSequences":[]}
                     """.formatted(STROKE, RED_LINE), history.body(), JSONCompareMode.STRICT);
         }
     }
@@ -482,7 +528,7 @@ class StrokeSaveReloadTest {
             HttpResponse<String> empty = reader.send(loadBoardRequest(boardId), HttpResponse.BodyHandlers.ofString());
             assertThat(empty.statusCode()).as("load empty board HTTP status").isEqualTo(200);
             JSONAssert.assertEquals("""
-                    {"strokes":[],"role":"EDITOR","headSequence":0,"displayedSequence":0}
+                    {"strokes":[],"role":"EDITOR","headSequence":0,"displayedSequence":0,"clearSequences":[]}
                     """, empty.body(), JSONCompareMode.STRICT);
 
             HttpResponse<Void> unknown = reader.send(loadBoardRequest(UUID.randomUUID()),
@@ -602,6 +648,18 @@ class StrokeSaveReloadTest {
         return HttpRequest.newBuilder(URI.create(boardUrl(boardId) + "/strokes"))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(stroke));
+    }
+
+    private HttpResponse<String> clearWithKey(HttpClient client, UUID boardId, String username, String password, String key)
+            throws IOException, InterruptedException {
+        String token = loadCsrfToken(client, boardId, username, password);
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(boardUrl(boardId) + "/clear"))
+                .header("Authorization", basicAuthorization(username, password))
+                .header(CSRF_HEADER, token).POST(HttpRequest.BodyPublishers.noBody());
+        if (key != null) {
+            request.header("Idempotency-Key", key);
+        }
+        return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
     }
 
     private HttpRequest forkRequest(UUID boardId, String body, String username, String password, String csrfToken) {

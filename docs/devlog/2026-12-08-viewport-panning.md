@@ -9,3 +9,9 @@ The first new browser check dragged above the old input rectangle and observed v
 Seven Playwright checks passed through Spring and seven through the Vite proxy with installed Chrome and disposable PostgreSQL. Port 5173 was occupied, so the Vite run used a temporary Playwright configuration on port 15173. The checks exercise saved world coordinates, panning, resize, themes, emulated touch cancellation, replay, viewer permissions, and the ordered save queue. Desktop light and narrow dark screenshots were inspected. [Browser checks](../../frontend/e2e/live-board.spec.ts) · [Run commands](../../frontend/README.md#verify-the-browser-flow)
 
 Sharing decision is Devlog only. The full draw, replay, and fork browser flow can demonstrate panning alongside the history behavior once the fork milestone is integrated.
+
+## Icon controls and shared clear
+
+After the viewport checkpoint was committed at `f3b830d`, the owner requested icons for Hand and Reset view and confirmed that Clear board should affect the shared live board. A clear appends `BoardCleared`. A fork from before that version still contains the original strokes, and retrying a clear after another stroke commits returns the original clear sequence. [Clear decision](../adr/0005-clear-board-as-an-event.md)
+
+The new checks initially found the text Hand control and a missing clear endpoint. The final Maven Wrapper verification passed 33 tests, and all eight Chrome journeys passed through Spring and Vite. The Vite run used local port 15173. The narrow dialog screenshot showed the header icon, readable confirmation, and initial Cancel focus. [Phase ledger](../phases/04-browser-workspace.md#p04-m02)

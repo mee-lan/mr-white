@@ -5,6 +5,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent,
 import { Circle, Group, Layer, Line, Stage } from 'react-konva/lib/ReactKonvaCore.js';
 import type { Point, Stroke } from './board-api';
 import { activateOnTouchEnd } from './touch-activation';
+import { WorkspaceIcon } from './WorkspaceIcon';
 import penDark from './assets/pen-dark.svg';
 import penLight from './assets/pen-light.svg';
 
@@ -205,14 +206,14 @@ export function BoardCanvas({ strokes, pending, editable, dark, emptyHint, onStr
             title="Pen" onClick={() => setTool('pen')} onTouchEnd={event => activateOnTouchEnd(event, () => setTool('pen'))}>
             <span className="icon-surface"><img src={dark ? penDark : penLight} alt="" /></span>
           </button>
-          <button type="button" className="icon-target canvas-tool canvas-text-target" aria-pressed={tool === 'hand'}
+          <button type="button" className="icon-target canvas-tool" aria-label="Hand" title="Hand" aria-pressed={tool === 'hand'}
             onClick={() => setTool('hand')} onTouchEnd={event => activateOnTouchEnd(event, () => setTool('hand'))}>
-            <span className="icon-surface">Hand</span>
+            <span className="icon-surface"><WorkspaceIcon name="hand" /></span>
           </button>
         </>}
-        <button type="button" className="icon-target canvas-text-target" onClick={resetView}
+        <button type="button" className="icon-target" aria-label="Reset view" title="Reset view" onClick={resetView}
           onTouchEnd={event => activateOnTouchEnd(event, resetView)}>
-          <span className="icon-surface">Reset view</span>
+          <span className="icon-surface"><WorkspaceIcon name="reset" /></span>
         </button>
       </div>
     </>

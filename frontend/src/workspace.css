@@ -209,17 +209,29 @@ button:disabled { cursor: default; opacity: 0.55; }
   display: flex;
 }
 
-.canvas-text-target {
-  width: auto;
-  padding: 0 4px;
-  font-size: 0.8125rem;
-  font-weight: 600;
-  white-space: nowrap;
+.icon-target[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.55;
 }
 
-.canvas-text-target .icon-surface {
-  width: auto;
-  padding: 0 10px;
+.clear-dialog {
+  width: min(420px, calc(100% - 24px));
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--text-strong);
+  box-shadow: var(--shadow);
+}
+
+.clear-dialog::backdrop { background: rgb(15 23 42 / 0.55); }
+.clear-dialog h2 { margin: 0; font-size: 1.125rem; line-height: 24px; }
+.clear-dialog p { margin: 8px 0 16px; font-size: 0.875rem; line-height: 20px; }
+.clear-dialog-actions { display: flex; justify-content: end; gap: 8px; }
+.clear-dialog .danger-button {
+  border-color: var(--warning-text);
+  background: var(--warning-bg);
+  color: var(--warning-text);
 }
 
 .board-hint {

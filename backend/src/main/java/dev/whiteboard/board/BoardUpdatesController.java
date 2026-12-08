@@ -21,19 +21,19 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 class BoardUpdatesController {
 
     private final BoardEventStore events;
-    private final BoardStrokeUpdates updates;
+    private final BoardUpdates updates;
 
-    BoardUpdatesController(BoardEventStore events, BoardStrokeUpdates updates) {
+    BoardUpdatesController(BoardEventStore events, BoardUpdates updates) {
         this.events = events;
         this.updates = updates;
     }
 
     @GetMapping(path = "/boards/{boardId}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    @Operation(summary = "Subscribe to new strokes",
-            description = "Streams ready and committed StrokeAdded events on this instance for up to five minutes. "
+    @Operation(summary = "Subscribe to board updates",
+            description = "Streams ready, StrokeAdded, and BoardCleared events on this instance for up to five minutes. "
                     + "Read the board again after reconnecting to recover the latest state.",
             responses = {
-                @ApiResponse(responseCode = "200", description = "Server-sent events. A stroke frame ID is its board sequence.",
+                @ApiResponse(responseCode = "200", description = "Server-sent events with the board sequence as the event ID.",
                         content = @Content(mediaType = MediaType.TEXT_EVENT_STREAM_VALUE,
                                 schema = @Schema(type = "string"), examples = @ExampleObject(value = """
                                         event:ready
@@ -42,6 +42,10 @@ class BoardUpdatesController {
                                         id:1
                                         event:StrokeAdded
                                         data:{"points":[{"x":10,"y":10},{"x":10,"y":30}],"color":"#0000ff","width":4}
+
+                                        id:2
+                                        event:BoardCleared
+                                        data:{}
 
                                         """))),
                 @ApiResponse(responseCode = "400", description = "Invalid board ID", content = @Content),

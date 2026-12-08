@@ -13,6 +13,7 @@ This is the React workspace at `/workspace/{boardId}`. It uses TypeScript and Vi
 | History and Return to live | Both roles can open History and select a version, including the empty version `0`. The drawing stays pinned while others make edits. **Return to live** fetches the current board and restores the pen for an editor. A failed history read keeps the last drawing visible and offers a retry. |
 | Workspace design | The Slate frost layout has light and dark themes, a floating header and pen tray, and a History panel that overlays the canvas. History supports arrow keys, Home, End, Enter, and Escape. |
 | Full-viewport drawing and panning | Draw anywhere on the exposed canvas. Use **Hand** or hold Space and drag with the mouse to move the view. Hand also works with one finger. Viewers and replay can drag directly. Focus the canvas to pan with the arrow keys. **Reset view** restores the starting frame. |
+| Clear the live board | An editor can use the **Clear board** icon in the header and confirm to clear the live drawing for everyone. Earlier versions remain available in History. |
 
 See the [browser phase](../docs/phases/04-browser-workspace.md) for the active milestone and upcoming work.
 
@@ -20,7 +21,7 @@ See the [browser phase](../docs/phases/04-browser-workspace.md) for the active m
 
 1. **Open.** The browser reads `GET /boards/{boardId}`. The response includes the strokes, the caller’s `role`, the latest committed `headSequence`, and the `displayedSequence` represented by those strokes. The response header supplies the CSRF token for writes.
 2. **Draw and save.** Konva previews the line while Maya moves the pointer. The camera transform positions ink on screen, and its inverse converts the pointer position into saved world coordinates. Existing strokes keep the same responsive starting frame. On release, the browser keeps the completed stroke visible and adds it to an in-memory queue. It posts one stroke at a time to `/boards/{boardId}/strokes` with the CSRF token and a generated idempotency key. A board read replaces the local stroke once it includes the committed sequence. Unsent strokes live in the current tab, so keep it open until they save.
-3. **Follow live updates.** A server-sent event on `/boards/{boardId}/events` prompts another board read. That read supplies the committed drawing. A notice that arrives during a read queues a follow-up. The stream’s initial `ready` event also triggers a read to cover a save that happened during connection setup.
+3. **Follow live updates.** A server-sent `StrokeAdded` or `BoardCleared` event on `/boards/{boardId}/events` prompts another board read. That read supplies the committed drawing. A notice that arrives during a read queues a follow-up. The stream’s initial `ready` event also triggers a read to cover a write that happened during connection setup.
 4. **Replay.** Selecting a History row reads `GET /boards/{boardId}?atSequence=N`. The session keeps the historical result separate from the live board. If Lee views version `1` while Maya saves through version `3`, Lee’s displayed version stays at `1` and Latest advances to `3`. If Lee makes another selection while a read is pending, only the current selection can replace the drawing.
 
 See the [board API reference](../docs/api.md) for request examples, authentication, and status codes.
@@ -68,6 +69,8 @@ Open [Workshop board](http://localhost:8080/workspace/11111111-1111-4111-8111-11
 Draw several strokes quickly as Maya. Each stroke should stay solid after release, the pen should stay available, and normal saves should pass quietly. With network throttling enabled, a sustained save shows **Changes still saving**. If a save fails or its response is lost, **Retry save** resolves that stroke before sending the later ones.
 
 On a narrow viewport, draw above the center of the board and reload once the stroke saves. The stroke appears in the same place. Select **Hand** and drag the sketch aside, or hold Space and drag while using Pen. Select a History version and use **Return to live** to see that the view stays put. **Reset view** and reload both restore the starting frame. Panning leaves the board version unchanged.
+
+With Maya and Lee both live, select the **Clear board** icon as Maya and confirm. Both live canvases become empty. Select the previous version in History to see the drawing again. **Return to live** returns to the empty board. If the clear response is lost, **Retry clear** uses the original key.
 
 Draw a second stroke as Maya. Open **History** as Lee and select the first stroke’s version. Maya can save a third stroke while Lee stays at the selected version. Check that the clock details and History show the latest version, then use **Return to live** to see all three strokes. In History, arrow keys move focus, Home and End jump to the latest and earliest rows, Enter selects a version, and Escape returns focus to the History button.
 

@@ -37,9 +37,13 @@ class BoardSnapshotStore {
                         COALESCE(jsonb_agg(event.payload ORDER BY event.sequence)
                             FILTER (WHERE event.sequence IS NOT NULL), '[]'::jsonb)
                     FROM eligible
+                    CROSS JOIN LATERAL (
+                        SELECT COALESCE(MAX(sequence), 0) AS sequence FROM whiteboard.board_events
+                        WHERE board_id = eligible.id AND event_type = 'BoardCleared' AND sequence <= eligible.cutoff
+                    ) last_clear
                     LEFT JOIN whiteboard.board_events event
                         ON event.board_id = eligible.id AND event.sequence <= eligible.cutoff
-                        AND event.event_type = 'StrokeAdded'
+                        AND event.sequence > last_clear.sequence AND event.event_type = 'StrokeAdded'
                     GROUP BY eligible.id, eligible.cutoff
                     ON CONFLICT (board_id, sequence) DO NOTHING
                 )

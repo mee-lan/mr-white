@@ -12,4 +12,4 @@ One-way SSE fits the current live-update flow and browser EventSource reconnects
 
 ## Evidence
 
-[PR #5](https://github.com/mee-lan/mr-white/pull/5), BoardStrokeUpdates, and StrokeSaveReloadTest verify authorized subscription and notification after commit, including a rolled-back stroke. This decision does not establish a durable-delivery guarantee by itself.
+[PR #5](https://github.com/mee-lan/mr-white/pull/5) and StrokeSaveReloadTest verify authorized subscription and notification after commit, including a rolled-back stroke. The listener is now `BoardUpdates` and also handles the event introduced in [ADR 0005](0005-clear-board-as-an-event.md). This decision does not establish a durable-delivery guarantee by itself.

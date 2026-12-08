@@ -15,12 +15,12 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 @Component
-class BoardStrokeUpdates {
+class BoardUpdates {
 
     private final ConcurrentHashMap<UUID, Set<SseEmitter>> subscribers = new ConcurrentHashMap<>();
     private final JsonMapper json;
 
-    BoardStrokeUpdates(JsonMapper json) {
+    BoardUpdates(JsonMapper json) {
         this.json = json;
     }
 
@@ -48,17 +48,17 @@ class BoardStrokeUpdates {
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    void publishCommittedStroke(StrokeAdded event) {
+    void publishCommittedEvent(BoardEvent event) {
         Set<SseEmitter> boardSubscribers = subscribers.get(event.boardId());
         if (boardSubscribers == null) {
             return;
         }
 
-        JsonNode stroke = json.readTree(event.payload());
+        JsonNode payload = json.readTree(event.payload());
         for (SseEmitter subscriber : boardSubscribers) {
             try {
                 subscriber.send(SseEmitter.event().id(Long.toString(event.sequence()))
-                        .name("StrokeAdded").data(stroke, MediaType.APPLICATION_JSON));
+                        .name(event.type()).data(payload, MediaType.APPLICATION_JSON));
             } catch (IOException | IllegalStateException exception) {
                 remove(event.boardId(), subscriber);
             }

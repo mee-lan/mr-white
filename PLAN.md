@@ -20,7 +20,7 @@ The original baseline is the owner's local `Time-Travel Whiteboard Full Project 
 | FR2 | Create/list boards, owner/editor/viewer roles, invite by username or role-bearing share link. | P06-M02 |
 | FR3 | Server-enforced viewer restrictions on every mutation and authorized subscription. | P02-M02, P06-M02, P07-M01 |
 | FR4 | Join a board, load state, and follow live changes. HTTP plus SSE supersedes the original WebSocket transport proposal. | P02-M03, P04-M01, P05-M02 |
-| FR5 | Freehand, rectangle, ellipse, text, move, and delete tools. | P04-M01, P07-M02 |
+| FR5 | Freehand, clear the live board, rectangle, ellipse, text, move, and delete tools. | P04-M01, P04-M02, P07-M02 |
 | FR6 | Live cursors and presence list. | P08-M01 |
 | FR7 | Per-user undo/redo through compensating events. | P07-M03 |
 | FR8 | Immutable events with per-board ordering. | P02-M01, P02-M04, P07-M01 |
@@ -74,5 +74,6 @@ Java 21, Spring Boot 4, JdbcTemplate, PostgreSQL, and Flyway provide the durable
 | --- | --- | --- |
 | 2026-12-07 | Replace six overlapping phases and a separate design tracker with ten increments. Restore original feature groups to the eventual release while retaining the focused browser demo. | Owner-approved consolidation, [migration record](docs/devlog/documentation-consolidation.md) |
 | 2026-12-07 | Choose a deployed portfolio release, track AGENTS.md, and explain then execute authorized work. | [Governance](docs/README.md) |
+| 2026-12-08 | Add shared Clear board with preserved history as a browser workspace follow-up. | Owner-approved [clear semantics](docs/adr/0005-clear-board-as-an-event.md) |
 
 Future scope changes update this table and affected phase records. Significant architectural decisions belong in ADRs.

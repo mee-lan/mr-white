@@ -23,7 +23,7 @@ Dependencies — Phases 03–06.
 | P07-M01-T01 | backlog | Approve shape identity, event schemas/versioning, move/delete conflict rules, authorship, and compatibility for existing StrokeAdded events. |
 | P07-M01-T02 | backlog | Extend replay, snapshots, forks, catch-up, authorization, and idempotency to the approved event types with migration fixtures. |
 
-**Technical approach and trade-offs.** Sequence order remains authoritative. Last-write-wins and tombstones are original candidates whose exact behavior needs owner approval. Historical snapshots and copied fork events must preserve equivalent state.
+**Technical approach and trade-offs.** Sequence order remains authoritative. P04-M02 introduces the ordered `BoardCleared` event. Extend replay and snapshots for additional drawing tools so their objects also respect that cutoff. Last-write-wins and tombstones for individual edits need owner approval. Historical snapshots and copied fork events must preserve equivalent state. [ADR 0005](../adr/0005-clear-board-as-an-event.md)
 
 **Acceptance and validation.** Old strokes and new shapes replay together. Full replay equals snapshots plus tail, including moves/deletes. Concurrent conflicting actions converge deterministically and viewer mutations fail.
 
