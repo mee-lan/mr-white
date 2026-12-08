@@ -55,6 +55,8 @@ At a 1:1 starting scale, dragging 200 px right moves ink at world `(100, 100)` t
 
 The owner approved a selectable Hand tool for mouse and one-finger drag, Space-drag for temporary mouse panning, and arrow keys when the canvas has focus. Viewers and historical views can drag to pan. Reset view restores the initial responsive frame. The camera stays in memory for the open board across History and live transitions, and starts at the default frame on reload. User-controlled zoom is deferred. See the [workspace specification](../design/workspace.md#canvas-navigation).
 
+Deferred board zoom is tracked in [P07-M02-T03](07-drawing-and-history-tools.md#p07-m02).
+
 **T04 follow-up.** The owner requested icon controls and approved a shared clear that preserves earlier versions. This brings an ordered clear event forward from the broader editing work in Phase 07. The first icon check failed because Hand rendered only text. The first backend clear check got 404 for the missing route. Maven Wrapper verification passed all 33 tests, and eight Chrome checks passed through Spring and through Vite with a local port override. The checks cover cancellation and focus, live propagation, role enforcement, same-key retry, snapshots, and forks. The narrow confirmation screenshot was inspected. [ADR 0005](../adr/0005-clear-board-as-an-event.md)
 
 <a id="p04-m03"></a>

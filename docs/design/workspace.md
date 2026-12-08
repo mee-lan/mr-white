@@ -6,7 +6,7 @@ The [Workspace page](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Tr
 
 - Use the whole drawing viewport beneath the floating controls. The default camera fits and centers the original 1440 × 900 frame so existing strokes retain their starting placement and proportions. Input and rendering extend beyond that frame. Convert viewport positions to world points before saving and keep stroke widths in world units.
 - Live editors draw with Pen and drag to pan with Hand, using either mouse or one finger. With the canvas focused or before a control takes focus, holding Space temporarily enables mouse drag to pan. Viewers and historical views can drag to pan directly. With canvas focus, arrow keys navigate the board. History keeps its own keyboard navigation. A cancelled Pen gesture discards its draft.
-- Reset view restores the default responsive framing. Resize recomputes the fit while preserving the inspected world center. The viewport stays put through History selections and Return to live. A reload starts at the default frame. User-controlled zoom is outside P04-M02.
+- Reset view restores the default responsive framing. Resize recomputes the fit while preserving the inspected world center. The viewport stays put through History selections and Return to live. A reload starts at the default frame. User-controlled zoom is planned in [P07-M02-T03](../phases/07-drawing-and-history-tools.md#p07-m02).
 
 ## Layout and controls
 

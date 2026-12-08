@@ -57,7 +57,7 @@ Full CRDT/OT systems, native mobile apps, payments, custom media infrastructure,
 | [04 Browser workspace](docs/phases/04-browser-workspace.md) | P04-M01..M04 deliver drawing, replay, panning, browser forks, and verified browser integration. | 03 |
 | [05 Durable recovery](docs/phases/05-durable-recovery.md) | P05-M01..M04 recover missed events and survive instance loss using PostgreSQL and Redis notices. | 02–03, 04 for browser integration |
 | [06 Accounts and boards](docs/phases/06-accounts-and-board-management.md) | P06-M01..M02 deliver persistent identities, board lifecycle, roles, and invitations. | 04, compatible with 05 |
-| [07 Drawing and history tools](docs/phases/07-drawing-and-history-tools.md) | P07-M01..M03 deliver additional tools, activity history, and compensating undo/redo. | 03–04, 06 identities, 05 recovery |
+| [07 Drawing and history tools](docs/phases/07-drawing-and-history-tools.md) | P07-M01..M03 deliver additional tools, [board zoom](docs/phases/07-drawing-and-history-tools.md#p07-m02), activity history, and compensating undo/redo. | 03–04, 06 identities, 05 recovery |
 | [08 Presence and cursors](docs/phases/08-presence-and-cursors.md) | P08-M01 delivers authorized ephemeral collaboration across instances. | 05–06 |
 | [09 Performance and resilience](docs/phases/09-performance-and-resilience.md) | P09-M01..M02 deliver limits, metrics, dashboards, capacity and failure evidence. | 05, final validation includes 06–08 |
 | [10 Release and operations](docs/phases/10-release-and-operations.md) | P10-M01..M03 package, deploy, restore, roll back, and publish reproducible portfolio evidence. | 09 for final release, packaging can start after 04 |
@@ -75,5 +75,6 @@ Java 21, Spring Boot 4, JdbcTemplate, PostgreSQL, and Flyway provide the durable
 | 2026-12-07 | Replace six overlapping phases and a separate design tracker with ten increments. Restore original feature groups to the eventual release while retaining the focused browser demo. | Owner-approved consolidation, [migration record](docs/devlog/documentation-consolidation.md) |
 | 2026-12-07 | Choose a deployed portfolio release, track AGENTS.md, and explain then execute authorized work. | [Governance](docs/README.md) |
 | 2026-12-08 | Add shared Clear board with preserved history as a browser workspace follow-up. | Owner-approved [clear semantics](docs/adr/0005-clear-board-as-an-event.md) |
+| 2026-12-08 | Schedule deferred board zoom in Phase 07. | [P07-M02-T03](docs/phases/07-drawing-and-history-tools.md#p07-m02) |
 
 Future scope changes update this table and affected phase records. Significant architectural decisions belong in ADRs.
