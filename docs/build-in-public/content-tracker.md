@@ -23,5 +23,6 @@ Open with the project announcement and the durable-stroke demo. Follow with the 
 | — | Milestone 05 high-fidelity whiteboard | Product milestones | [High-fidelity devlog](../devlog/2026-12-03-high-fidelity.md) | Devlog only | — | — |
 | — | Milestone 06 interactive prototype | Product milestones | [Prototype devlog](../devlog/2026-12-03-prototype.md) | Devlog only | — | — |
 | — | Milestone 07 design-to-code handoff | System design | [Handoff devlog](../devlog/2026-12-03-design-handoff.md) | Devlog only | — | — |
+| — | P04-M02 full-viewport drawing and panning | Product milestones | [Viewport devlog](../devlog/2026-12-08-viewport-panning.md) | Devlog only | — | — |
 
 Documentation consolidation is recorded in the [devlog](../devlog/documentation-consolidation.md). Sharing decision is Devlog only.

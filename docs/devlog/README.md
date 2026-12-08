@@ -14,3 +14,4 @@ Record completed, validated milestones here. Give each future entry a date and a
 Use the [Build in Public strategy](../build-in-public/strategy.md) at handoff and record the sharing decision in the [content tracker](../build-in-public/content-tracker.md).
 
 - [Documentation consolidation](documentation-consolidation.md) records the migration, contradictions, and new workflow.
+- [Full-viewport drawing and panning](2026-12-08-viewport-panning.md) records the coordinate transform and browser evidence for P04-M02.

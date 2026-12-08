@@ -39,10 +39,9 @@ button:disabled { cursor: default; opacity: 0.55; }
   overflow: hidden;
   color: var(--text-strong);
   background-color: var(--canvas);
-  background-image: var(--grid),
-    radial-gradient(ellipse 82.5% 75% at 15% 4%, var(--wash-upper), transparent),
+  background-image: radial-gradient(ellipse 82.5% 75% at 15% 4%, var(--wash-upper), transparent),
     radial-gradient(ellipse 87.5% 85% at 94% 87%, var(--wash-lower), transparent);
-  background-repeat: repeat, no-repeat, no-repeat;
+  background-repeat: no-repeat;
 }
 
 .workspace[data-theme='dark'] {
@@ -70,19 +69,20 @@ button:disabled { cursor: default; opacity: 0.55; }
   --shadow: 0 2px 8px rgb(0 0 0 / 0.22);
 }
 
-.drawing-surface { position: absolute; inset: 0; }
-
-.canvas-input {
+.drawing-surface {
   position: absolute;
-  pointer-events: none;
+  inset: 0;
+  background-image: var(--grid);
   user-select: none;
   touch-action: none;
 }
 
-.canvas-input[data-enabled='true'] {
-  cursor: crosshair;
-  pointer-events: auto;
+.drawing-surface:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
 }
+
+.canvas-ink { pointer-events: none; }
 
 .frost {
   background: var(--floating);
@@ -150,7 +150,7 @@ button:disabled { cursor: default; opacity: 0.55; }
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
-.pen-button[aria-pressed='true'] .icon-surface { background: var(--active); border-color: var(--focus); }
+.canvas-tool[aria-pressed='true'] .icon-surface { background: var(--active); border-color: var(--focus); }
 .history-toggle[aria-expanded='true'] .icon-surface { background: var(--active); border-color: var(--focus); }
 
 .return-live {
@@ -199,12 +199,27 @@ button:disabled { cursor: default; opacity: 0.55; }
 .detail:focus-within .detail-text,
 .detail[data-open='true'] .detail-text { display: block; }
 
-.pen-tray {
+.canvas-controls {
   position: absolute;
+  z-index: 1;
   bottom: max(16px, env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
   padding: 4px;
+  display: flex;
+}
+
+.canvas-text-target {
+  width: auto;
+  padding: 0 4px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.canvas-text-target .icon-surface {
+  width: auto;
+  padding: 0 10px;
 }
 
 .board-hint {

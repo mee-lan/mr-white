@@ -1,6 +1,6 @@
 # Implemented architecture
 
-This describes the merged baseline through [PR #11](https://github.com/mee-lan/mr-white/pull/11). Planned changes and their acceptance criteria live in the [phase plans](../PLAN.md#roadmap-and-dependencies).
+The merged browser baseline is [PR #11](https://github.com/mee-lan/mr-white/pull/11). The viewport behavior below is part of [P04-M02](phases/04-browser-workspace.md#p04-m02). Planned changes and their acceptance criteria live in the [phase plans](../PLAN.md#roadmap-and-dependencies).
 
 ## Components and data flow
 
@@ -14,6 +14,10 @@ flowchart LR
 ```
 
 A completed stroke enters a browser FIFO with its UUID idempotency key. One write runs at a time. The browser keeps the original stroke visible until a successful authoritative read includes its acknowledged sequence. Failed or uncertain writes pause queue dispatch and offer retry while drawing remains available. The queue lives in tab memory. Reads and writes coordinate CSRF updates. Routine saves are quiet, with aggregate feedback after two seconds of sustained saving.
+
+## Browser viewport
+
+Saved points and widths use world coordinates. The viewport fits the original 1440 × 900 frame initially, and the full canvas can display and collect points beyond that frame. Konva positions saved, queued, and draft ink with the same camera transform. Pointer input applies its inverse before it reaches the save queue. The viewport center lives in browser memory across live and historical views of the board and resets on reload. Panning changes the camera only, so board reads, writes, event sequences, and replay all continue to use the existing stroke contract.
 
 ## Durable ordering and identity
 
