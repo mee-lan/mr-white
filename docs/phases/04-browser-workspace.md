@@ -36,15 +36,28 @@ Dependencies — P04-M01.
 
 | Task | State | Work and deliverable |
 | --- | --- | --- |
-| P04-M02-T01 | ready | Agree world/view coordinates, pan controls for mouse/keyboard/touch, zoom scope, and reset-view behavior. Record the interaction specification and acceptance examples. |
-| P04-M02-T02 | backlog | Add failing browser checks for drawing at viewport edges, transformed coordinates, and pan gestures. Implement the agreed viewport transform. |
-| P04-M02-T03 | backlog | Verify resize, themes, touch cancellation, replay, save queue, and existing-stroke compatibility. |
+| P04-M02-T01 | review | Agree world/view coordinates, pan controls for mouse/keyboard/touch, zoom scope, reset-view behavior, and view persistence. Record the interaction specification and acceptance examples. |
+| P04-M02-T02 | review | Add failing browser checks for drawing at viewport edges, transformed coordinates, and pan gestures. Implement the agreed viewport transform. |
+| P04-M02-T03 | review | Verify resize, themes, touch cancellation, replay, save queue, and existing-stroke compatibility. |
+| P04-M02-T04 | review | Use icons for Hand and Reset view, and add confirmed, editor-only shared clearing with historical reads preserved. |
 
-**Technical approach and trade-offs.** Replace the fixed 1440×900 input/clipping boundary with a viewport over board coordinates. A camera transform maps input to stored points. View movement must preserve saved geometry. Decide whether zoom ships here before implementation.
+**Technical approach and trade-offs.** Use a viewport over world coordinates. The camera transform positions ink on screen and its inverse maps pointer input to world points. Fit the original 1440 × 900 frame at startup, Reset view, and reload. On resize, recompute the fit around the current world center. The starting frame preserves existing stroke placement and proportions while the canvas extends in all directions.
 
 **Acceptance and validation.** Draw beyond the former boundary, pan away/back, reload, and verify the stroke’s stored points. Panning creates no stroke. History overlays do not shift the mapping. Existing strokes render correctly at desktop and narrow sizes.
 
-**Evidence or first check.** First check should demonstrate the current clamped/drawing-boundary limitation. Use actual pointer input and authoritative reload assertions.
+**Evidence.** On the baseline, the four existing Chrome journeys passed. The three new checks failed against the old canvas. The edge drag at viewport y = 120 on a 390 × 844 screen left the board at version 0. The pan journeys stopped at the missing focusable canvas and Hand control. Once the transform was in place, the edge drag saved negative world y coordinates and rendered from the authoritative data after reload. The touch check also exposed taps that ended without a click after canvas gestures. The canvas and theme controls now use the same touch activation handling as save retry.
+
+Seven Playwright checks passed through Spring and seven through the Vite proxy using installed Chrome and disposable PostgreSQL. The Vite run used a temporary port override because 5173 was occupied. TypeScript, the production build, and whitespace checks passed. The browser checks covered the camera in live and replay, signed points and stroke compatibility, resize, both themes, emulated touch and cancellation, viewer write denial, and a pan during a delayed save. The desktop light and narrow dark screenshots were inspected. See the [viewport devlog](../devlog/2026-12-08-viewport-panning.md) and [browser run commands](../../frontend/README.md#verify-the-browser-flow).
+
+**T01 refinement, 8 December 2026.** PR #12 is integrated at `9e54313`. On that baseline the canvas filled the viewport visually, while input and ink were bounded by the centered 1440 × 900 rectangle. The existing browser suite verified the narrow-screen fit, drawing, replay, permissions, and delayed or uncertain saves. The stroke endpoint already accepted finite signed coordinates.
+
+At a 1:1 starting scale, dragging 200 px right moves ink at world `(100, 100)` to viewport `(300, 100)`. A new point at that viewport position still saves as `(100, 100)`. Verify that drawing in the former narrow-screen margin saves outside the old bounds and still renders after reload. Verify that panning moves ink and preserves the board sequence.
+
+The owner approved a selectable Hand tool for mouse and one-finger drag, Space-drag for temporary mouse panning, and arrow keys when the canvas has focus. Viewers and historical views can drag to pan. Reset view restores the initial responsive frame. The camera stays in memory for the open board across History and live transitions, and starts at the default frame on reload. User-controlled zoom is deferred. See the [workspace specification](../design/workspace.md#canvas-navigation).
+
+Deferred board zoom is tracked in [P07-M02-T03](07-drawing-and-history-tools.md#p07-m02).
+
+**T04 follow-up.** The owner requested icon controls and approved a shared clear that preserves earlier versions. This brings an ordered clear event forward from the broader editing work in Phase 07. The first icon check failed because Hand rendered only text. The first backend clear check got 404 for the missing route. Maven Wrapper verification passed all 33 tests, and eight Chrome checks passed through Spring and through Vite with a local port override. The checks cover cancellation and focus, live propagation, role enforcement, same-key retry, snapshots, and forks. The narrow confirmation screenshot was inspected. [ADR 0005](../adr/0005-clear-board-as-an-event.md)
 
 <a id="p04-m03"></a>
 
@@ -89,10 +102,11 @@ Excluded — Additional drawing tools, offline durable queues, account onboardin
 
 ## Decisions and next action
 
-Next action is P04-M02-T01. The owner requested full-viewport infinite-style panning. Gesture details, zoom scope, and view persistence remain to be decided before implementing the transform. Browser forks follow panning, as requested on 7 December 2026.
+P04-M02 is ready for owner review. After integration, P04-M03-T01 refines the browser fork lineage contract and confirmation behavior.
 
 ## Change record
 
 | Date | Change | Reason and evidence |
 | --- | --- | --- |
 | 2026-12-07 | Establish P04 milestone IDs and this phase ledger. | Owner-approved consolidation. See [migration record](../devlog/documentation-consolidation.md). |
+| 2026-12-08 | Approve viewport controls and verify P04-M02 on the feature branch. | [Workspace specification](../design/workspace.md#canvas-navigation) and [viewport devlog](../devlog/2026-12-08-viewport-panning.md). |

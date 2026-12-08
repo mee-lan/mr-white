@@ -12,7 +12,7 @@ The [generated OpenAPI JSON](http://localhost:8080/v3/api-docs) comes from the S
 
 ## Authentication and permissions
 
-Use HTTP Basic credentials on every request. An `EDITOR` can read, subscribe, save strokes, and fork. A `VIEWER` can read and subscribe. Roles are assigned per board.
+Use HTTP Basic credentials on every request. An `EDITOR` can read, subscribe, save strokes, clear the live board, and fork. A `VIEWER` can read and subscribe. Roles are assigned per board.
 
 For writes, get a token from a successful board read. Keep its session cookie and send it with the `X-CSRF-TOKEN` header and Basic credentials. Use the token from a successful write for the next write, or load the board again to get a fresh token. In the examples, `board.cookies` holds the session and `$CSRF_TOKEN` is the token value copied from the preceding response.
 
@@ -34,13 +34,15 @@ After the example stroke is saved, requesting the same URL with `?atSequence=1` 
   "strokes": [{"points":[{"x":10,"y":10},{"x":10,"y":30}],"color":"#0000ff","width":4}],
   "role": "EDITOR",
   "headSequence": 1,
-  "displayedSequence": 1
+  "displayedSequence": 1,
+  "clearSequences": []
 }
 ```
 
 - `role` is the authenticated caller's membership on this board, either `EDITOR` or `VIEWER`.
 - `headSequence` is the latest committed sequence in the database view used for this read.
 - `displayedSequence` is the version represented by `strokes`. A historical read can have a lower displayed sequence than the head. A latest read returns the same value for both.
+- `clearSequences` lists committed clear versions through the head in ascending order. The returned strokes include only the strokes after the last clear at or before `displayedSequence`.
 
 | Status | Condition |
 | --- | --- |
@@ -77,7 +79,30 @@ The response is `201 Created` with an `X-CSRF-TOKEN` header and the committed bo
 | `401` | Basic credentials are missing or invalid and the CSRF check passes. |
 | `403` | The CSRF check fails, or the caller lacks the editor role on an existing board. |
 | `404` | The board is unknown. |
-| `409` | The same user and board already used this key for a different stroke. |
+| `409` | The same user and board already used this key for a different board action. |
+
+## Clear the live board
+
+`POST /boards/{boardId}/clear`
+
+Send an authenticated editor request with CSRF and a new UUID `Idempotency-Key`. The request has an empty body. The server appends a `BoardCleared` event. All strokes sequenced before the clear disappear from the live board, and versions before it remain available in History. A stroke that commits after the clear remains visible.
+
+```sh
+curl -i --user maya -b board.cookies -c board.cookies -X POST \
+  -H "X-CSRF-TOKEN: $CSRF_TOKEN" \
+  -H 'Idempotency-Key: 550e8400-e29b-41d4-a716-446655440001' \
+  'http://localhost:8080/boards/<board-id>/clear'
+```
+
+The response is `201 Created` with an `X-CSRF-TOKEN` header and the committed sequence, for example `{"sequence":2}`. Retry a lost response with a fresh CSRF token and the same key to receive the original sequence. The retry preserves strokes committed after that clear.
+
+| Status | Condition |
+| --- | --- |
+| `400` | The board ID or key is invalid, or the key is missing. |
+| `401` | Basic credentials are missing or invalid and the CSRF check passes. |
+| `403` | The CSRF check fails, or the caller lacks the editor role on an existing board. |
+| `404` | The board is unknown. |
+| `409` | The same user and board already used this key for a different board action. |
 
 ## Fork a board
 
@@ -118,7 +143,7 @@ curl -i -N --user lee -H 'Accept: text/event-stream' \
   'http://localhost:8080/boards/<board-id>/events'
 ```
 
-The response is `200 OK` with `Content-Type: text/event-stream`. The server sends `ready` once the subscription is registered. A newly committed stroke produces a `StrokeAdded` frame whose ID is the board sequence and whose data is the stroke JSON.
+The response is `200 OK` with `Content-Type: text/event-stream`. The server sends `ready` once the subscription is registered. A committed stroke sends its JSON in a `StrokeAdded` frame. A committed clear sends `{}` in a `BoardCleared` frame. Both use the board sequence as the event ID.
 
 ```text
 event:ready
@@ -127,6 +152,10 @@ data:connected
 id:1
 event:StrokeAdded
 data:{"points":[{"x":10,"y":10},{"x":10,"y":30}],"color":"#0000ff","width":4}
+
+id:2
+event:BoardCleared
+data:{}
 ```
 
 The stream delivers new events on the connected application instance and lasts up to five minutes. After reconnecting, read the latest board to recover its current state.

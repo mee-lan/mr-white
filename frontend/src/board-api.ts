@@ -6,6 +6,7 @@ export type Board = {
   role: 'EDITOR' | 'VIEWER';
   headSequence: number;
   displayedSequence: number;
+  clearSequences?: number[];
 };
 
 export class BoardHttpError extends Error {
@@ -33,6 +34,9 @@ export function boardApi(boardId: string, signal: AbortSignal) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key, [csrfHeader]: csrf },
       body: JSON.stringify(stroke),
+    }),
+    clear: (key: string, csrf: string) => request<{ sequence: number }>('/clear', {
+      method: 'POST', headers: { 'Idempotency-Key': key, [csrfHeader]: csrf },
     }),
   };
 }

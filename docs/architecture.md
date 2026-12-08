@@ -1,10 +1,10 @@
 # Implemented architecture
 
-This describes the merged baseline through [PR #11](https://github.com/mee-lan/mr-white/pull/11). Planned changes and their acceptance criteria live in the [phase plans](../PLAN.md#roadmap-and-dependencies).
+The merged browser baseline is [PR #11](https://github.com/mee-lan/mr-white/pull/11). The viewport behavior below is part of [P04-M02](phases/04-browser-workspace.md#p04-m02). Planned changes and their acceptance criteria live in the [phase plans](../PLAN.md#roadmap-and-dependencies).
 
 ## Components and data flow
 
-The React/TypeScript workspace uses Konva for strokes and DOM controls for navigation, feedback, and focus. Vite builds the browser assets. Spring Boot 4.1.3 on Java 21 serves those assets and HTTP APIs. Maven copies an existing frontend build into the application. PostgreSQL 17 stores boards, memberships, ordered events, and snapshots through JdbcTemplate and Flyway migrations V1–V6.
+The React/TypeScript workspace uses Konva for strokes and DOM controls for navigation, feedback, and focus. Vite builds the browser assets. Spring Boot 4.1.3 on Java 21 serves those assets and HTTP APIs. Maven copies an existing frontend build into the application. PostgreSQL 17 stores boards, memberships, ordered events, and snapshots through JdbcTemplate and Flyway migrations V1–V7.
 
 ```mermaid
 flowchart LR
@@ -15,21 +15,25 @@ flowchart LR
 
 A completed stroke enters a browser FIFO with its UUID idempotency key. One write runs at a time. The browser keeps the original stroke visible until a successful authoritative read includes its acknowledged sequence. Failed or uncertain writes pause queue dispatch and offer retry while drawing remains available. The queue lives in tab memory. Reads and writes coordinate CSRF updates. Routine saves are quiet, with aggregate feedback after two seconds of sustained saving.
 
+## Browser viewport
+
+Saved points and widths use world coordinates. The viewport fits the original 1440 × 900 frame initially, and the full canvas can display and collect points beyond that frame. Konva positions saved, queued, and draft ink with the same camera transform. Pointer input applies its inverse before it reaches the save queue. The viewport center lives in browser memory across live and historical views of the board and resets on reload. Panning changes the camera only, so board reads, writes, event sequences, and replay all continue to use the existing stroke contract.
+
 ## Durable ordering and identity
 
-Each board has a counter. A transaction checks editor membership, allocates the next sequence, and inserts StrokeAdded with points, color, and width. Rollback restores the counter. Keyed saves lock the board and inspect the prior board/user/key before allocating another sequence. Equivalent JSON returns the original receipt, while a different payload returns 409. Existing writes without a key remain supported.
+Each board has a counter. A transaction checks editor membership, allocates the next sequence, and inserts `StrokeAdded` with points, color, and width or `BoardCleared` with an empty payload. Rollback restores the counter. Keyed writes lock the board and inspect the prior board/user/key before allocating another sequence. The same event type and equivalent JSON return the original receipt. A different action returns 409. Stroke saves can still omit the key. [Clear decision](adr/0005-clear-board-as-an-event.md)
 
 Board memberships use usernames and EDITOR/VIEWER roles. Configured Maya and Lee accounts authenticate with HTTP Basic. Writes also use a session cookie and CSRF header, refreshed by board reads and successful writes. Persistent accounts, OWNER roles, and token lifecycle are Phase 06 work.
 
 ## Replay, snapshots, and forks
 
-A board read returns strokes, role, headSequence, and displayedSequence from a consistent database statement. Historical cutoffs are inclusive and zero is empty. Choose the newest snapshot at or below the cutoff and apply its later events through that cutoff. Snapshots store ordered stroke values and are generated explicitly at eligible event-count boundaries.
+A board read returns strokes, role, headSequence, displayedSequence, and clearSequences from a consistent database statement. Historical cutoffs are inclusive and zero is empty. Choose the newest snapshot between the last clear at the requested cutoff and the cutoff itself, then apply the later strokes through that cutoff. If no snapshot qualifies, start from the last clear or version zero. Snapshot generation applies the same clear rule. A partial index locates clear events without scanning older stroke rows.
 
 Fork creation copies parent events through the selected sequence into a new board and grants its creator EDITOR access in one transaction. The database stores parent UUID and cutoff. The child can replay independently and later edits diverge. The current board response does not expose that lineage. Fork requests have no idempotency guarantee, so an uncertain retry can create another child.
 
 ## Live delivery and browser history
 
-An AFTER_COMMIT listener forwards a StrokeAdded notice to local SSE subscribers. The stream sends ready on subscription and has a five-minute lifetime. The browser refreshes board state on ready or notices, coalescing reads. Historical rendering stays separate from the live cache and ignores obsolete selections.
+An AFTER_COMMIT listener forwards `StrokeAdded` and `BoardCleared` notices to local SSE subscribers. The stream sends ready on subscription and has a five-minute lifetime. The browser refreshes board state on ready or notices, coalescing reads. Historical rendering stays separate from the live cache and ignores obsolete selections.
 
 The baseline has no durable cursor endpoint, periodic missed-final-notice detection, Redis, or cross-instance delivery. Phase 05 owns those additions. PostgreSQL remains the authoritative event source in the planned architecture.
 
@@ -43,5 +47,6 @@ Compose currently starts PostgreSQL only. PR CI runs Maven tests and Checkstyle.
 - [ADR 0002](adr/0002-use-http-for-the-first-vertical-slice.md) records HTTP persistence and its implemented outcome.
 - [ADR 0003](adr/0003-http-and-sse-delivery.md) records the live delivery choice.
 - [ADR 0004](adr/0004-react-konva-workspace.md) records the browser stack and responsive save behavior.
+- [ADR 0005](adr/0005-clear-board-as-an-event.md) records the shared clear and its replay and retry guarantees.
 
 See the [API reference](api.md) for wire details and the [learning notes](learning-notes.md) for transaction, retry, and replay examples.

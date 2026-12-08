@@ -1,10 +1,14 @@
 import { execFileSync } from 'node:child_process';
-import { expect, test, type Locator } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 const boardId = '11111111-1111-4111-8111-111111111111';
 const touchBoardId = '22222222-2222-4222-8222-222222222222';
 const historyBoardId = '33333333-3333-4333-8333-333333333333';
 const queueBoardId = '44444444-4444-4444-8444-444444444444';
+const edgeBoardId = '55555555-5555-4555-8555-555555555555';
+const panBoardId = '66666666-6666-4666-8666-666666666666';
+const touchPanBoardId = '77777777-7777-4777-8777-777777777777';
+const clearBoardId = '88888888-8888-4888-8888-888888888888';
 
 test.beforeAll(() => {
   const database = process.env.WHITEBOARD_E2E_DB;
@@ -12,12 +16,16 @@ test.beforeAll(() => {
   execFileSync('docker', ['exec', '-i', database, 'psql', '-v', 'ON_ERROR_STOP=1',
     '-U', 'whiteboard', '-d', 'whiteboard'], {
     input: `
-      INSERT INTO whiteboard.boards (id) VALUES ('${boardId}'), ('${touchBoardId}'), ('${historyBoardId}'), ('${queueBoardId}')
+      INSERT INTO whiteboard.boards (id) VALUES ('${boardId}'), ('${touchBoardId}'), ('${historyBoardId}'),
+        ('${queueBoardId}'), ('${edgeBoardId}'), ('${panBoardId}'), ('${touchPanBoardId}'), ('${clearBoardId}')
       ON CONFLICT DO NOTHING;
       INSERT INTO whiteboard.board_memberships (board_id, username, role)
       VALUES ('${boardId}', 'maya', 'EDITOR'), ('${boardId}', 'lee', 'VIEWER'),
              ('${touchBoardId}', 'maya', 'EDITOR'), ('${historyBoardId}', 'maya', 'EDITOR'),
-             ('${historyBoardId}', 'lee', 'VIEWER'), ('${queueBoardId}', 'maya', 'EDITOR') ON CONFLICT DO NOTHING;
+             ('${historyBoardId}', 'lee', 'VIEWER'), ('${queueBoardId}', 'maya', 'EDITOR'),
+             ('${edgeBoardId}', 'maya', 'EDITOR'), ('${panBoardId}', 'maya', 'EDITOR'),
+             ('${panBoardId}', 'lee', 'VIEWER'), ('${touchPanBoardId}', 'maya', 'EDITOR'),
+             ('${clearBoardId}', 'maya', 'EDITOR'), ('${clearBoardId}', 'lee', 'VIEWER') ON CONFLICT DO NOTHING;
     `,
   });
 });
@@ -139,6 +147,212 @@ async function inkAt(surface: Locator, x: number, y: number) {
   }, { x, y });
 }
 
+async function drag(page: Page, from: [number, number], to: [number, number]) {
+  await page.mouse.move(...from);
+  await page.mouse.down();
+  await page.mouse.move(...to, { steps: 5 });
+  await page.mouse.up();
+}
+
+test('clear requires confirmation and empties the shared board while preserving History', async ({ browser, baseURL }, testInfo) => {
+  const editor = await browser.newContext({ baseURL,
+    httpCredentials: { username: 'maya', password: process.env.WHITEBOARD_MAYA_PASSWORD! },
+  });
+  const viewer = await browser.newContext({ baseURL,
+    httpCredentials: { username: 'lee', password: process.env.WHITEBOARD_LEE_PASSWORD! },
+  });
+  try {
+    const maya = await editor.newPage();
+    const lee = await viewer.newPage();
+    const workspace = `/workspace/${clearBoardId}`;
+    await Promise.all([maya.goto(workspace), lee.goto(workspace)]);
+    await expect(maya.getByRole('button', { name: 'Live, version 0' })).toBeVisible();
+    await drag(maya, [200, 300], [260, 300]);
+    const viewerDrawing = lee.getByRole('img', { name: /Whiteboard drawing/ });
+    await expect(viewerDrawing).toHaveAccessibleName('Whiteboard drawing, 1 stroke');
+    await expect(lee.getByRole('button', { name: 'Clear board' })).toHaveCount(0);
+
+    const clear = maya.locator('header').getByRole('button', { name: 'Clear board' });
+    await expect(clear.locator('svg')).toBeVisible();
+    const dialog = maya.getByRole('dialog', { name: 'Clear board?' });
+    await clear.press('Enter');
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await maya.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(clear).toBeFocused();
+    await expect(viewerDrawing).toHaveAccessibleName('Whiteboard drawing, 1 stroke');
+
+    await clear.click();
+    await maya.setViewportSize({ width: 390, height: 844 });
+    await maya.screenshot({ path: testInfo.outputPath('narrow-clear-confirmation.png') });
+    await dialog.getByRole('button', { name: 'Clear board' }).click();
+    await expect(maya.getByRole('button', { name: 'Live, version 2' })).toBeVisible();
+    await expect(viewerDrawing).toHaveAccessibleName('Whiteboard drawing, 0 strokes');
+    await lee.reload();
+    await expect(viewerDrawing).toHaveAccessibleName('Whiteboard drawing, 0 strokes');
+
+    await lee.getByRole('button', { name: 'Open History' }).click();
+    await expect(lee.getByRole('button', { name: 'Version 2, Board cleared, Live' })).toBeVisible();
+    await lee.getByRole('button', { name: /^Version 1, Stroke added/ }).click();
+    await expect(viewerDrawing).toHaveAccessibleName('Whiteboard drawing, 1 stroke');
+    await expect.poll(() => inkAt(viewerDrawing, 230, 300)).toBeGreaterThan(0);
+    await lee.getByRole('button', { name: 'Return to live' }).click();
+    await expect(viewerDrawing).toHaveAccessibleName('Whiteboard drawing, 0 strokes');
+  } finally {
+    await Promise.all([editor.close(), viewer.close()]);
+  }
+});
+
+test('draws outside the original frame and reloads the saved world points', async ({ browser, baseURL }) => {
+  const editor = await browser.newContext({
+    baseURL, viewport: { width: 390, height: 844 },
+    httpCredentials: { username: 'maya', password: process.env.WHITEBOARD_MAYA_PASSWORD! },
+  });
+  try {
+    const page = await editor.newPage();
+    await page.goto(`/workspace/${edgeBoardId}`);
+    await expect(page.getByRole('button', { name: 'Live, version 0' })).toBeVisible();
+    await drag(page, [80, 120], [160, 120]);
+    await expect(page.getByRole('button', { name: 'Live, version 1' })).toBeVisible();
+
+    const scale = 390 / 1440;
+    const expectedY = (120 - (844 - 900 * scale) / 2) / scale;
+    const saved = await (await editor.request.get(`/boards/${edgeBoardId}`)).json();
+    expect(saved.strokes).toHaveLength(1);
+    const points = saved.strokes[0].points;
+    expect(points[0].x).toBeCloseTo(80 / scale);
+    expect(points[0].y).toBeCloseTo(expectedY);
+    expect(points.at(-1).x).toBeCloseTo(160 / scale);
+    expect(points.at(-1).y).toBeCloseTo(expectedY);
+
+    await page.reload();
+    const drawing = page.getByRole('img', { name: 'Whiteboard drawing, 1 stroke' });
+    await expect.poll(() => inkAt(drawing, 120, 120)).toBeGreaterThan(0);
+    expect(await (await editor.request.get(`/boards/${edgeBoardId}`)).json()).toEqual(saved);
+  } finally {
+    await editor.close();
+  }
+});
+
+test('pans without saving, draws at the transformed coordinates, and carries the view through replay', async ({ browser, baseURL }) => {
+  const editor = await browser.newContext({
+    baseURL, viewport: { width: 1440, height: 900 },
+    httpCredentials: { username: 'maya', password: process.env.WHITEBOARD_MAYA_PASSWORD! },
+  });
+  const viewer = await browser.newContext({
+    baseURL, viewport: { width: 1440, height: 900 },
+    httpCredentials: { username: 'lee', password: process.env.WHITEBOARD_LEE_PASSWORD! },
+  });
+  try {
+    const page = await editor.newPage();
+    const boardURL = `/boards/${panBoardId}`;
+    await page.goto(`/workspace/${panBoardId}`);
+    const drawing = page.getByRole('img', { name: /Whiteboard drawing/ });
+    await expect(page.getByRole('button', { name: 'Live, version 0' })).toBeVisible();
+    await drag(page, [200, 300], [260, 300]);
+    await expect(page.getByRole('button', { name: 'Live, version 1' })).toBeVisible();
+    const first = await (await viewer.request.get(boardURL)).json();
+
+    const canvas = page.getByRole('region', { name: 'Whiteboard canvas' });
+    await canvas.focus();
+    await page.keyboard.down('Space');
+    await drag(page, [200, 500], [400, 550]);
+    await page.keyboard.up('Space');
+    await expect.poll(() => inkAt(drawing, 430, 350)).toBeGreaterThan(0);
+    expect(await inkAt(drawing, 230, 300)).toBe(0);
+    expect(await (await viewer.request.get(boardURL)).json()).toEqual(first);
+
+    await page.getByRole('button', { name: 'Open History' }).click();
+    const [reply] = await Promise.all([
+      page.waitForResponse(response => new URL(response.url()).pathname === `${boardURL}/strokes`),
+      drag(page, [400, 390], [460, 390]),
+    ]);
+    expect(reply.status()).toBe(201);
+    await expect(page.getByRole('button', { name: 'Live, version 2' })).toBeVisible();
+    const saved = await (await viewer.request.get(boardURL)).json();
+    expect(saved.strokes[0]).toEqual(first.strokes[0]);
+    expect(saved.strokes[1].points[0]).toEqual({ x: 200, y: 340 });
+    expect(saved.strokes[1].points.at(-1)).toEqual({ x: 260, y: 340 });
+
+    await page.getByRole('button', { name: /^Version 1,/ }).click();
+    await expect(drawing).toHaveAccessibleName('Whiteboard drawing, 1 stroke');
+    await expect.poll(() => inkAt(drawing, 430, 350)).toBeGreaterThan(0);
+    expect(await inkAt(drawing, 430, 390)).toBe(0);
+    await drag(page, [400, 550], [450, 550]);
+    await page.getByRole('button', { name: 'Return to live' }).click();
+    await expect.poll(() => inkAt(drawing, 480, 390)).toBeGreaterThan(0);
+    await page.getByRole('button', { name: 'Reset view' }).click();
+    await expect.poll(() => inkAt(drawing, 230, 340)).toBeGreaterThan(0);
+    await page.getByRole('button', { name: 'Hand', exact: true }).click();
+    await drag(page, [400, 550], [600, 550]);
+    await expect.poll(() => inkAt(drawing, 430, 340)).toBeGreaterThan(0);
+    await page.reload();
+    await expect.poll(() => inkAt(drawing, 230, 340)).toBeGreaterThan(0);
+    expect(await (await viewer.request.get(boardURL)).json()).toEqual(saved);
+
+    const lee = await viewer.newPage();
+    await lee.goto(`/workspace/${panBoardId}`);
+    const viewerInk = lee.getByRole('img', { name: 'Whiteboard drawing, 2 strokes' });
+    await expect(viewerInk).toBeVisible();
+    await drag(lee, [220, 500], [420, 500]);
+    await expect.poll(() => inkAt(viewerInk, 430, 340)).toBeGreaterThan(0);
+    const viewerCanvas = lee.getByRole('region', { name: 'Whiteboard canvas' });
+    await viewerCanvas.press('ArrowRight');
+    await expect.poll(() => inkAt(viewerInk, 430, 340)).toBe(0);
+    await viewerCanvas.press('ArrowLeft');
+    await expect.poll(() => inkAt(viewerInk, 430, 340)).toBeGreaterThan(0);
+    await expect(lee.getByRole('button', { name: 'Pen', exact: true })).toHaveCount(0);
+    await expect(lee.getByRole('button', { name: 'Live, version 2' })).toBeVisible();
+  } finally {
+    await Promise.all([editor.close(), viewer.close()]);
+  }
+});
+
+test('one finger pans in Hand and a cancelled Pen gesture leaves no ink', async ({ browser, baseURL }) => {
+  const editor = await browser.newContext({
+    baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true,
+    httpCredentials: { username: 'maya', password: process.env.WHITEBOARD_MAYA_PASSWORD! },
+  });
+  try {
+    const page = await editor.newPage();
+    await page.goto(`/workspace/${touchPanBoardId}`);
+    await expect(page.getByRole('button', { name: 'Live, version 0' })).toBeVisible();
+    const hand = page.getByRole('button', { name: 'Hand', exact: true });
+    const reset = page.getByRole('button', { name: 'Reset view' });
+    await expect(hand.locator('svg')).toBeVisible();
+    await expect(reset.locator('svg')).toBeVisible();
+    await expect(hand).toHaveText('');
+    await expect(reset).toHaveText('');
+    const input = await editor.newCDPSession(page);
+    const gesture = async (x1: number, x2: number, y: number, cancel = false) => {
+      await input.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x1, y }] });
+      await input.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x2, y }] });
+      await input.send('Input.dispatchTouchEvent', { type: cancel ? 'touchCancel' : 'touchEnd', touchPoints: [] });
+    };
+    await gesture(90, 150, 420, true);
+    await gesture(90, 150, 400);
+    await expect(page.getByRole('button', { name: 'Live, version 1' })).toBeVisible();
+    const drawing = page.getByRole('img', { name: 'Whiteboard drawing, 1 stroke' });
+    expect(await inkAt(drawing, 120, 420)).toBe(0);
+    await page.getByRole('button', { name: 'Switch to dark theme' }).tap();
+    await expect(page.getByRole('button', { name: 'Switch to light theme' })).toBeVisible();
+    await hand.tap();
+    await expect(hand).toHaveAttribute('aria-pressed', 'true');
+    await gesture(100, 160, 470);
+    await expect.poll(() => inkAt(drawing, 180, 400)).toBeGreaterThan(0);
+    await page.setViewportSize({ width: 450, height: 844 });
+    await expect.poll(() => inkAt(drawing, 208, 397)).toBeGreaterThan(0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await reset.tap();
+    await expect.poll(() => inkAt(drawing, 120, 400)).toBeGreaterThan(0);
+    const saved = await (await editor.request.get(`/boards/${touchPanBoardId}`)).json();
+    expect(saved).toMatchObject({ headSequence: 1, displayedSequence: 1 });
+    expect(saved.strokes).toHaveLength(1);
+  } finally {
+    await editor.close();
+  }
+});
+
 test('one saved stroke reaches a read-only viewer and survives reload', async ({ browser, baseURL }, testInfo) => {
   const editor = await browser.newContext({
     baseURL, viewport: { width: 1440, height: 900 },
@@ -246,6 +460,11 @@ test('slow saves keep ink solid, allow drawing, and persist in order', async ({ 
     await expect.poll(() => inkAt(drawing, 516, 400)).toBe(255);
     await expect(maya.getByRole('button', { name: 'Pen', exact: true })).toBeEnabled();
     await expect(maya.getByText(/^(Saving…|Saved|Refreshing board…)$/)).toHaveCount(0);
+    await maya.keyboard.down('Space');
+    await drag(maya, [500, 550], [580, 550]);
+    await maya.keyboard.up('Space');
+    await expect.poll(() => inkAt(drawing, 596, 400)).toBe(255);
+    expect(await inkAt(drawing, 516, 400)).toBe(0);
     await draw(480);
     await expect.poll(() => inkAt(drawing, 516, 480)).toBe(255);
     await expect(maya.getByText('Changes still saving', { exact: true })).toBeVisible();

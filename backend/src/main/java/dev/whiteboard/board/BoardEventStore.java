@@ -30,6 +30,15 @@ class BoardEventStore {
 
     @Transactional
     public OptionalLong appendStroke(UUID boardId, String username, String payload, UUID requestKey) {
+        return appendEvent(boardId, username, BoardEvent.STROKE_ADDED, payload, requestKey);
+    }
+
+    @Transactional
+    public OptionalLong appendClear(UUID boardId, String username, UUID requestKey) {
+        return appendEvent(boardId, username, BoardEvent.BOARD_CLEARED, "{}", requestKey);
+    }
+
+    private OptionalLong appendEvent(UUID boardId, String username, String type, String payload, UUID requestKey) {
         if (requestKey != null) {
             // Wait for any earlier save before looking up the key or reserving a sequence.
             List<UUID> locked = jdbc.queryForList("""
@@ -42,7 +51,7 @@ class BoardEventStore {
                 return unavailableBoard(boardId);
             }
 
-            OptionalLong prior = findPriorStroke(boardId, username, requestKey, payload);
+            OptionalLong prior = findPriorEvent(boardId, username, requestKey, type, payload);
             if (prior.isPresent()) {
                 return prior;
             }
@@ -68,9 +77,9 @@ class BoardEventStore {
         jdbc.update("""
                 INSERT INTO whiteboard.board_events
                     (board_id, sequence, event_type, payload, request_username, request_key)
-                VALUES (?, ?, 'StrokeAdded', CAST(? AS jsonb), ?, ?)
-                """, boardId, sequence, payload, requestKey == null ? null : username, requestKey);
-        publisher.publishEvent(new StrokeAdded(boardId, sequence, payload));
+                VALUES (?, ?, ?, CAST(? AS jsonb), ?, ?)
+                """, boardId, sequence, type, payload, requestKey == null ? null : username, requestKey);
+        publisher.publishEvent(new BoardEvent(boardId, sequence, type, payload));
         return OptionalLong.of(sequence);
     }
 
@@ -84,20 +93,20 @@ class BoardEventStore {
         return OptionalLong.empty();
     }
 
-    private OptionalLong findPriorStroke(UUID boardId, String username, UUID requestKey, String payload) {
+    private OptionalLong findPriorEvent(UUID boardId, String username, UUID requestKey, String type, String payload) {
         return jdbc.query("""
-                SELECT sequence, payload = CAST(? AS jsonb) AS same_stroke
+                SELECT sequence, event_type = ? AND payload = CAST(? AS jsonb) AS same_event
                 FROM whiteboard.board_events
                 WHERE board_id = ? AND request_username = ? AND request_key = ?
                 """, rows -> {
             if (!rows.next()) {
                 return OptionalLong.empty();
             }
-            if (!rows.getBoolean("same_stroke")) {
-                throw new StrokeKeyConflictException();
+            if (!rows.getBoolean("same_event")) {
+                throw new EventKeyConflictException();
             }
             return OptionalLong.of(rows.getLong("sequence"));
-        }, payload, boardId, username, requestKey);
+        }, type, payload, boardId, username, requestKey);
     }
 
     Optional<Boolean> findBoardMembership(UUID boardId, String username) {
@@ -113,7 +122,7 @@ class BoardEventStore {
     public Optional<BoardRead> findBoardStrokes(UUID boardId, String username, Long atSequence) {
         return jdbc.query("""
                 SELECT membership.role, board.last_sequence AS head_sequence, cutoff.sequence AS displayed_sequence,
-                    COALESCE(snapshot.sequence, 0) AS snapshot_sequence,
+                    COALESCE(snapshot.sequence, 0) AS snapshot_sequence, clears.sequences AS clear_sequences,
                     replay.event_sequence, replay.payload::text AS payload
                 FROM whiteboard.boards board
                 CROSS JOIN LATERAL (
@@ -122,8 +131,14 @@ class BoardEventStore {
                 LEFT JOIN whiteboard.board_memberships membership
                     ON membership.board_id = board.id AND membership.username = ?
                 LEFT JOIN LATERAL (
+                    SELECT COALESCE(MAX(sequence) FILTER (WHERE sequence <= cutoff.sequence), 0) AS last_clear,
+                        COALESCE(array_agg(sequence ORDER BY sequence), ARRAY[]::bigint[]) AS sequences
+                    FROM whiteboard.board_events
+                    WHERE board_id = membership.board_id AND event_type = 'BoardCleared' AND sequence <= board.last_sequence
+                ) clears ON true
+                LEFT JOIN LATERAL (
                     SELECT sequence, strokes FROM whiteboard.board_snapshots
-                    WHERE board_id = membership.board_id AND sequence <= cutoff.sequence
+                    WHERE board_id = membership.board_id AND sequence BETWEEN clears.last_clear AND cutoff.sequence
                         AND cutoff.sequence <= board.last_sequence
                     ORDER BY sequence DESC LIMIT 1
                 ) snapshot ON true
@@ -134,7 +149,7 @@ class BoardEventStore {
                     SELECT NULL::bigint, stored_event.sequence, stored_event.payload
                     FROM whiteboard.board_events stored_event
                     WHERE stored_event.board_id = membership.board_id AND stored_event.event_type = 'StrokeAdded'
-                        AND stored_event.sequence > COALESCE(snapshot.sequence, 0)
+                        AND stored_event.sequence > COALESCE(snapshot.sequence, clears.last_clear)
                         AND stored_event.sequence <= cutoff.sequence AND cutoff.sequence <= board.last_sequence
                 ) replay ON true
                 WHERE board.id = ?
@@ -147,10 +162,11 @@ class BoardEventStore {
             long headSequence = rows.getLong("head_sequence");
             long displayedSequence = rows.getLong("displayed_sequence");
             if (role == null) {
-                return Optional.of(new BoardRead(null, headSequence, displayedSequence, List.of(), 0, List.of()));
+                return Optional.of(new BoardRead(null, headSequence, displayedSequence, List.of(), 0, List.of(), List.of()));
             }
 
             long snapshotSequence = rows.getLong("snapshot_sequence");
+            List<Long> clearSequences = List.of((Long[]) rows.getArray("clear_sequences").getArray());
             List<String> payloads = new ArrayList<>();
             List<Long> eventSequences = new ArrayList<>();
             do {
@@ -165,14 +181,14 @@ class BoardEventStore {
                 }
             } while (rows.next());
             return Optional.of(new BoardRead(role, headSequence, displayedSequence,
-                    payloads, snapshotSequence, eventSequences));
+                    payloads, snapshotSequence, eventSequences, clearSequences));
         }, atSequence, username, boardId);
     }
 
     record BoardRead(String role, long headSequence, long displayedSequence, List<String> strokePayloads,
-            long snapshotSequence, List<Long> eventSequences) {
+            long snapshotSequence, List<Long> eventSequences, List<Long> clearSequences) {
     }
 
-    static class StrokeKeyConflictException extends RuntimeException {
+    static class EventKeyConflictException extends RuntimeException {
     }
 }

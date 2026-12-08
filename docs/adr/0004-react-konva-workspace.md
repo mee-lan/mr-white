@@ -14,4 +14,4 @@ The frontend adds a Node build pipeline. Konva handles rendering while project c
 
 ## Verification and follow-up
 
-Four Playwright journeys passed through both Spring and Vite for the merged implementation. They cover viewer permissions, reload, pinned history, slow saves, and retry after a lost touch-save response. Phase 04 still owns full-viewport panning, browser forks, broader interaction checks, and browser CI. Camera behavior requires its own refinement before implementation.
+Four Playwright journeys passed through both Spring and Vite for the merged implementation. They cover viewer permissions, reload, pinned history, slow saves, and retry after a lost touch-save response. The [P04-M02 ledger](../phases/04-browser-workspace.md#p04-m02) records the follow-up decision and checks for the browser camera. Phase 04 also owns browser forks, broader interaction checks, and browser CI.

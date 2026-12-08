@@ -21,7 +21,7 @@ class BoardSecurity {
 
     @Bean
     SecurityFilterChain boardSecurityFilterChain(HttpSecurity http) {
-        return http.securityMatcher("/boards/{boardId}", "/boards/{boardId}/strokes",
+        return http.securityMatcher("/boards/{boardId}", "/boards/{boardId}/strokes", "/boards/{boardId}/clear",
                         "/boards/{boardId}/events", "/boards/{boardId}/forks", "/workspace/{boardId}")
                 .authorizeHttpRequests(requests -> requests.anyRequest().authenticated())
                 .httpBasic(Customizer.withDefaults())

@@ -2,7 +2,9 @@ package dev.whiteboard.board;
 
 import java.security.Principal;
 import java.util.List;
+import java.util.OptionalLong;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -57,7 +59,7 @@ class BoardController {
                 @ApiResponse(responseCode = "403", description = "Editor role or valid CSRF token required",
                         content = @Content),
                 @ApiResponse(responseCode = "404", description = "Board not found", content = @Content),
-                @ApiResponse(responseCode = "409", description = "Key was used for a different stroke",
+                @ApiResponse(responseCode = "409", description = "Key was used for a different board action",
                         content = @Content)
             })
     StrokeSaved saveStroke(@PathVariable("boardId") UUID boardId, @RequestBody Stroke stroke,
@@ -72,17 +74,55 @@ class BoardController {
 
         UUID requestKey = parseRequestKey(idempotencyKey);
         String payload = json.writeValueAsString(stroke);
+        return new StrokeSaved(append(() -> events.appendStroke(boardId, caller.getName(), payload, requestKey),
+                csrfToken, response));
+    }
+
+    @PostMapping("/boards/{boardId}/clear")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Operation(summary = "Clear the live board",
+            description = "Appends one BoardCleared event. Earlier versions remain available. An editor can retry "
+                    + "with the same key to get the original sequence without clearing newer strokes.",
+            parameters = @Parameter(name = "X-CSRF-TOKEN", in = ParameterIn.HEADER, required = true,
+                    description = "Token from a board read or successful write in the same browser session.",
+                    schema = @Schema(type = "string")),
+            responses = {
+                @ApiResponse(responseCode = "201", description = "Committed or previously accepted clear",
+                        headers = @Header(name = "X-CSRF-TOKEN", description = "Token for the next write",
+                                schema = @Schema(type = "string")),
+                        content = @Content(mediaType = "application/json",
+                                schema = @Schema(implementation = BoardCleared.class))),
+                @ApiResponse(responseCode = "400", description = "Invalid board ID or missing or invalid key",
+                        content = @Content),
+                @ApiResponse(responseCode = "401", description = "Missing or invalid credentials", content = @Content),
+                @ApiResponse(responseCode = "403", description = "Editor role or valid CSRF token required",
+                        content = @Content),
+                @ApiResponse(responseCode = "404", description = "Board not found", content = @Content),
+                @ApiResponse(responseCode = "409", description = "Key was used for a different board action",
+                        content = @Content)
+            })
+    BoardCleared clearBoard(@PathVariable("boardId") UUID boardId,
+            @Parameter(description = "UUID identifying one intended clear for this board and user.",
+                    schema = @Schema(type = "string", format = "uuid"))
+            @RequestHeader("Idempotency-Key") String idempotencyKey, Principal caller,
+            @Parameter(hidden = true) CsrfToken csrfToken, HttpServletResponse response) {
+        UUID requestKey = parseRequestKey(idempotencyKey);
+        return new BoardCleared(append(() -> events.appendClear(boardId, caller.getName(), requestKey),
+                csrfToken, response));
+    }
+
+    private long append(Supplier<OptionalLong> write, CsrfToken csrfToken, HttpServletResponse response) {
         try {
-            long sequence = events.appendStroke(boardId, caller.getName(), payload, requestKey)
+            long sequence = write.get()
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Editor role required"));
             // Basic authentication can clear the token that arrived with the request.
             response.setHeader(csrfToken.getHeaderName(), csrfToken.getToken());
-            return new StrokeSaved(sequence);
+            return sequence;
         } catch (EmptyResultDataAccessException exception) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Board not found", exception);
-        } catch (BoardEventStore.StrokeKeyConflictException exception) {
+        } catch (BoardEventStore.EventKeyConflictException exception) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Idempotency-Key already belongs to a different stroke", exception);
+                    "Idempotency-Key already belongs to a different board action", exception);
         }
     }
 
@@ -120,7 +160,7 @@ class BoardController {
                 .toList();
         // The client uses this token for its first stroke save.
         response.setHeader(csrfToken.getHeaderName(), csrfToken.getToken());
-        return new BoardView(strokes, board.role(), board.headSequence(), board.displayedSequence());
+        return new BoardView(strokes, board.role(), board.headSequence(), board.displayedSequence(), board.clearSequences());
     }
 
     private UUID parseRequestKey(String value) {
@@ -180,10 +220,15 @@ class BoardController {
     private record StrokeSaved(@Schema(description = "Committed sequence of the stroke.", example = "3") long sequence) {
     }
 
-    @Schema(requiredProperties = {"strokes", "role", "headSequence", "displayedSequence"})
+    private record BoardCleared(@Schema(description = "Committed sequence of the clear.", example = "4") long sequence) {
+    }
+
+    @Schema(requiredProperties = {"strokes", "role", "headSequence", "displayedSequence", "clearSequences"})
     private record BoardView(List<Stroke> strokes,
             @Schema(allowableValues = {"EDITOR", "VIEWER"}, example = "VIEWER") String role,
             @Schema(description = "Latest committed sequence in this read.", example = "3") long headSequence,
-            @Schema(description = "Version of the returned strokes.", example = "2") long displayedSequence) {
+            @Schema(description = "Version of the returned strokes.", example = "2") long displayedSequence,
+            @ArraySchema(arraySchema = @Schema(description = "Clear versions through the committed head."))
+            List<Long> clearSequences) {
     }
 }

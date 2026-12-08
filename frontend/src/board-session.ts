@@ -1,6 +1,8 @@
 import { boardApi, BoardHttpError, type Board, type Stroke } from './board-api';
 
-type PendingStroke = { stroke: Stroke; key: string } & (
+type BoardAction = { kind: 'stroke'; stroke: Stroke } | { kind: 'clear' };
+
+type PendingAction = BoardAction & { key: string } & (
   | { phase: 'queued' | 'saving' | 'failed' | 'unconfirmed' }
   | { phase: 'accepted'; sequence: number }
 );
@@ -16,7 +18,7 @@ export type BoardSessionState = {
   history: HistoryView | null;
   connection: 'connecting' | 'live' | 'reconnecting';
   readError: number | null;
-  pending: PendingStroke[];
+  pending: PendingAction[];
 };
 
 export const initialBoardState: BoardSessionState = {
@@ -54,6 +56,7 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
       refresh();
     });
     subscription.addEventListener('StrokeAdded', refresh);
+    subscription.addEventListener('BoardCleared', refresh);
     subscription.onerror = () => {
       streamReady = false;
       update({ connection: 'reconnecting' });
@@ -145,27 +148,32 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
     return state.pending.find(entry => entry.phase !== 'accepted');
   }
 
-  function updatePending(entry: PendingStroke) {
+  function updatePending(entry: PendingAction) {
     update({ pending: state.pending.map(item => item.key === entry.key ? entry : item) });
   }
 
-  async function submit({ stroke, key }: PendingStroke, isRetry: boolean) {
-    updatePending({ stroke, key, phase: 'saving' });
+  async function submit(action: PendingAction, isRetry: boolean) {
+    updatePending({ ...action, phase: 'saving' });
     let sent = false;
     try {
       if (isRetry || !csrf) await read();
-      if (!csrf || state.board?.role !== 'EDITOR') throw new Error('The board cannot accept this stroke.');
+      if (!csrf || state.board?.role !== 'EDITOR') throw new Error('The board cannot accept this action.');
       sent = true;
-      const receipt = await api.save(stroke, key, csrf);
+      const receipt = action.kind === 'clear' ? await api.clear(action.key, csrf) : await api.save(action.stroke, action.key, csrf);
       csrf = receipt.csrf;
-      updatePending({ stroke, key, phase: 'accepted', sequence: receipt.value.sequence });
+      updatePending({ ...action, phase: 'accepted', sequence: receipt.value.sequence });
       wantsRead = true;
       return true;
     } catch (error) {
       const rejected = error instanceof BoardHttpError && error.status >= 400 && error.status < 500;
-      updatePending({ stroke, key, phase: !sent || rejected ? 'failed' : 'unconfirmed' });
+      updatePending({ ...action, phase: !sent || rejected ? 'failed' : 'unconfirmed' });
       return false;
     }
+  }
+
+  function enqueue(action: BoardAction) {
+    update({ pending: [...state.pending, { ...action, key: crypto.randomUUID(), phase: 'queued' }] });
+    void drainWrites();
   }
 
   async function drainWrites(retry = false) {
@@ -207,9 +215,13 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
       refresh();
     },
     save(stroke: Stroke) {
-      if (state.board?.role === 'EDITOR' && !state.history) {
-        update({ pending: [...state.pending, { stroke, key: crypto.randomUUID(), phase: 'queued' }] });
-        void drainWrites();
+      if (state.board?.role === 'EDITOR' && !state.history && !state.pending.some(action => action.kind === 'clear')) {
+        enqueue({ kind: 'stroke', stroke });
+      }
+    },
+    clear() {
+      if (state.board?.role === 'EDITOR' && state.board.strokes.length && !state.history && !state.pending.length) {
+        enqueue({ kind: 'clear' });
       }
     },
     retry() {

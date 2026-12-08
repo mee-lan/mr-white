@@ -1,7 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BoardCanvas } from './BoardCanvas';
+import { ClearBoardDialog } from './ClearBoardDialog';
 import { HistoryPanel } from './HistoryPanel';
+import { WorkspaceIcon } from './WorkspaceIcon';
 import { initialBoardState, latestKnownVersion, startBoardSession } from './board-session';
+import { activateOnTouchEnd } from './touch-activation';
 import eyeDark from './assets/eye-dark.svg';
 import eyeLight from './assets/eye-light.svg';
 import historyCloseDark from './assets/history-close-dark.svg';
@@ -11,8 +14,6 @@ import historyLight from './assets/history-light.svg';
 import liveDark from './assets/live-dark.svg';
 import liveLight from './assets/live-light.svg';
 import moon from './assets/moon.svg';
-import penDark from './assets/pen-dark.svg';
-import penLight from './assets/pen-light.svg';
 import replayDark from './assets/replay-dark.svg';
 import replayLight from './assets/replay-light.svg';
 import replayNewerDark from './assets/replay-newer-dark.svg';
@@ -38,15 +39,17 @@ function Detail({ label, text, children }: { label: string; text: string; childr
 export function Workspace({ boardId }: { boardId: string }) {
   const [theme, setTheme] = useState(() => localStorage.getItem('whiteboard-theme') === 'dark' ? 'dark' : 'light');
   const [state, setState] = useState(initialBoardState);
-  const [penSelected, setPenSelected] = useState(true);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [clearOpen, setClearOpen] = useState(false);
   const [slowSave, setSlowSave] = useState(false);
   const session = useRef<ReturnType<typeof startBoardSession> | null>(null);
   const historyToggle = useRef<HTMLButtonElement>(null);
+  const clearToggle = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
   const dark = theme === 'dark';
   const { board, history, pending, connection, readError } = state;
   const saveProblem = pending.find(entry => entry.phase === 'failed' || entry.phase === 'unconfirmed');
+  const clearPending = pending.some(entry => entry.kind === 'clear');
   const saving = !saveProblem && pending.some(entry => entry.phase === 'queued' || entry.phase === 'saving');
 
   useEffect(() => {
@@ -85,21 +88,14 @@ export function Workspace({ boardId }: { boardId: string }) {
     setTheme(next);
   }
 
-  function retryTouch(event: TouchEvent<HTMLButtonElement>) {
-    const touch = event.changedTouches[0];
-    const bounds = event.currentTarget.getBoundingClientRect();
-    if (!touch || event.touches.length || touch.clientX < bounds.left || touch.clientX > bounds.right
-      || touch.clientY < bounds.top || touch.clientY > bounds.bottom) return;
-    // A tap immediately after drawing can finish without a synthesized click.
-    event.preventDefault();
-    session.current?.retry();
-  }
-
   const displayed = history?.displayed ?? board;
   const latest = latestKnownVersion(state);
   const newerVersion = !!history && latest > history.displayed.displayedSequence;
   const replayArt = newerVersion ? (dark ? replayNewerDark : replayNewerLight) : (dark ? replayDark : replayLight);
   const editor = board?.role === 'EDITOR';
+  const canClear = editor && !history && !!board.strokes.length && !pending.length;
+  const clearSequences = history && history.displayed.headSequence > (board?.headSequence ?? 0)
+    ? history.displayed.clearSequences : board?.clearSequences;
   const unavailable = readError === 401 ? 'Sign in to open the board'
     : readError === 403 ? 'Access denied'
     : readError === 404 ? 'Board not found'
@@ -107,23 +103,26 @@ export function Workspace({ boardId }: { boardId: string }) {
   const connectionLabel = history ? `Viewing version ${history.displayed.displayedSequence}, latest version ${latest}`
     : connection === 'live' ? `Live, version ${board?.displayedSequence}`
     : connection === 'reconnecting' ? 'Reconnecting' : 'Connecting';
-  const saveLabel = saveProblem?.phase === 'failed' ? 'Save failed'
-    : saveProblem?.phase === 'unconfirmed' ? 'Save unconfirmed'
-    : saving && slowSave ? 'Changes still saving' : null;
+  const actionName = saveProblem?.kind === 'clear' ? 'Clear' : 'Save';
+  const saveLabel = saveProblem?.phase === 'failed' ? `${actionName} failed`
+    : saveProblem?.phase === 'unconfirmed' ? `${actionName} unconfirmed`
+    : clearPending ? 'Clearing board…' : saving && slowSave ? 'Changes still saving' : null;
   const title = boardId === workshopId ? 'Workshop board' : `Board ${boardId.slice(0, 8)}`;
   const emptyHint = displayed?.strokes.length === 0 && !pending.length
-    ? (history ? 'No strokes at this version' : editor
-      ? (penSelected ? 'Draw your first stroke' : 'Select Pen to draw') : 'No strokes yet')
+    ? (history ? 'No strokes at this version' : editor && !board?.headSequence ? 'Draw your first stroke' : 'No strokes yet')
     : undefined;
+
+  function openClear() { if (canClear) setClearOpen(true); }
+
+  function closeClear() {
+    setClearOpen(false);
+    clearToggle.current?.focus();
+  }
 
   return (
     <main className="workspace" data-theme={theme} data-replay={!!history} onKeyDown={event => {
-      if (event.key === 'Escape' && historyOpen) closeHistory();
+      if (event.key === 'Escape' && historyOpen && !clearOpen) closeHistory();
     }}>
-      {displayed && <BoardCanvas strokes={displayed.strokes} pending={pending}
-        canDraw={editor && penSelected && !history} emptyHint={emptyHint}
-        onStroke={stroke => session.current?.save(stroke)} />}
-
       <header className="workspace-header frost">
         <h1 title={boardId}>{title}</h1>
         <div className="workspace-status">
@@ -150,6 +149,13 @@ export function Workspace({ boardId }: { boardId: string }) {
           </button>
         )}
         <div className="workspace-actions">
+          {editor && !history && (
+            <button ref={clearToggle} type="button" className="icon-target" aria-label="Clear board" title="Clear board"
+              aria-haspopup="dialog" aria-disabled={!canClear} onClick={openClear}
+              onTouchEnd={event => activateOnTouchEnd(event, openClear)}>
+              <span className="icon-surface"><WorkspaceIcon name="clear" /></span>
+            </button>
+          )}
           {board && <button type="button" ref={historyToggle} className="icon-target history-toggle"
             aria-label={historyOpen ? 'Close History' : 'Open History'} aria-expanded={historyOpen}
             aria-controls={historyOpen ? 'board-history' : undefined}
@@ -160,11 +166,17 @@ export function Workspace({ boardId }: { boardId: string }) {
             </span>
           </button>}
           <button type="button" className="icon-target" onClick={changeTheme}
+            onTouchEnd={event => activateOnTouchEnd(event, changeTheme)}
             aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'}>
             <span className="icon-surface"><img src={dark ? sun : moon} alt="" /></span>
           </button>
         </div>
       </header>
+
+      {displayed && <BoardCanvas key={boardId} strokes={displayed.strokes}
+        pending={pending.filter(entry => entry.kind === 'stroke')}
+        editable={editor && !history && !clearPending && !clearOpen} dark={dark} emptyHint={emptyHint}
+        onStroke={stroke => session.current?.save(stroke)} />}
 
       {!board && <section className="board-hint entry-status" aria-live="polite">
         <p>{unavailable}</p>
@@ -190,7 +202,10 @@ export function Workspace({ boardId }: { boardId: string }) {
                 {saveProblem && <span className="warning-glyph" aria-hidden="true" />}{saveLabel}
               </span>
               {saveProblem && <button type="button" className="text-button"
-                onClick={() => session.current?.retry()} onTouchEnd={retryTouch}>Retry save</button>}
+                onClick={() => session.current?.retry()}
+                onTouchEnd={event => activateOnTouchEnd(event, () => session.current?.retry())}>
+                {saveProblem.kind === 'clear' ? 'Retry clear' : 'Retry save'}
+              </button>}
             </div>
           )}
           {history && history.phase !== 'ready' && (
@@ -205,19 +220,13 @@ export function Workspace({ boardId }: { boardId: string }) {
           )}
         </div>
       )}
-      {board && historyOpen && <HistoryPanel latest={latest} viewing={history?.displayed.displayedSequence}
+      {board && historyOpen && <HistoryPanel latest={latest} clearSequences={clearSequences ?? []}
+        viewing={history?.displayed.displayedSequence}
         loading={history?.phase === 'loading' ? history.requested : undefined} disabled={pending.length > 0}
         onSelect={sequence => session.current?.selectHistory(sequence)} />}
       </div>
-
-      {editor && !history && (
-        <div className="pen-tray frost">
-          <button type="button" className="icon-target pen-button" aria-label="Pen" aria-pressed={penSelected}
-            onClick={() => setPenSelected(value => !value)}>
-            <span className="icon-surface"><img src={dark ? penDark : penLight} alt="" /></span>
-          </button>
-        </div>
-      )}
+      {clearOpen && <ClearBoardDialog canConfirm={canClear} onDismiss={closeClear}
+        onConfirm={() => session.current?.clear()} />}
     </main>
   );
 }
