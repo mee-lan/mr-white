@@ -2,7 +2,7 @@
 
 A collaborative whiteboard that lets people draw together, revisit an earlier version of a board, and fork that version into a board they can edit independently. This final-year portfolio project demonstrates backend and system design through event sourcing, real-time delivery, and recovery across instances. Its development history will show how those behaviors were designed, tested, reviewed, and deployed.
 
-The merged baseline supports persistent live drawing, historical replay, backend forks, snapshots, and a React/Konva workspace. Start with [PLAN.md](PLAN.md) for release scope and the active milestone, and [the engineering workflow](docs/README.md) for execution and verification.
+The merged baseline supports persistent live drawing, historical replay, browser forks, snapshots, and a React/Konva workspace. Start with [PLAN.md](PLAN.md) for release scope and the active milestone, and [the engineering workflow](docs/README.md) for execution and verification.
 
 With the backend running, open [Swagger UI](http://localhost:8080/swagger-ui/index.html) or the [generated OpenAPI JSON](http://localhost:8080/v3/api-docs). The [Board API reference](docs/api.md) includes curl examples and the authentication and CSRF walkthrough.
 
@@ -21,6 +21,8 @@ Run the commands in this README from the repository root. Install JDK 21, make s
 ```
 
 This runs backend tests and Checkstyle, including the wildcard-import check in main and test code. `PostgreSqlStartupTest` uses Testcontainers to start a fresh PostgreSQL 17 database and check that Flyway applies `V1`. The development Compose service can be stopped while this test runs.
+
+The separate browser suite builds the workspace and runs Playwright against Spring and disposable PostgreSQL. See the [browser verification commands](frontend/README.md#verify-the-browser-flow).
 
 If you use Docker Desktop on Linux, point Testcontainers at the Desktop socket:
 
