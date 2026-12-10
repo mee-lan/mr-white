@@ -115,6 +115,13 @@ For the automated check, run `CrossInstanceBoardUpdatesTest` in IntelliJ with JD
 ./backend/mvnw -f backend/pom.xml -B -Dtest=CrossInstanceBoardUpdatesTest test
 ```
 
+Run the P5-D1 and P5-D2 failover scenario by itself with the command below, or run the same test method from IntelliJ. It shuts down A, resumes the same Java watcher on B, and retries the first stroke through B using its original idempotency key.
+
+```sh
+./backend/mvnw -f backend/pom.xml -B \
+  '-Dtest=CrossInstanceBoardUpdatesTest#watcherRetainsItsCursorAfterInstanceLossAndRetryKeepsTheOriginalSequence' test
+```
+
 ## Generate a local board snapshot
 
 With the local PostgreSQL service running, use an existing board with at least two committed strokes. Replace `<board-id>` with its UUID. The `snapshot` profile generates one snapshot and runs without an HTTP server.

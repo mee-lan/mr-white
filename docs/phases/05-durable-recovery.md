@@ -102,8 +102,8 @@ Dependencies — P05-M01.
 
 | Task | State | Work and deliverable |
 | --- | --- | --- |
-| P05-M03-T01 | review | Add Redis mode and two application instances sharing PostgreSQL, with post-commit publication and local SSE forwarding. |
-| P05-M03-T02 | review | Exercise cross-instance notices, board isolation, retries, rollback, and Redis publication failure. |
+| P05-M03-T01 | completed | Add Redis mode and two application instances sharing PostgreSQL, with post-commit publication and local SSE forwarding. |
+| P05-M03-T02 | completed | Exercise cross-instance notices, board isolation, retries, rollback, and Redis publication failure. |
 
 **Technical approach and trade-offs.** Redis carries transient notices. In Redis mode each instance receives through the same forwarding path, preventing duplicate local delivery. Keep a single-instance mode.
 
@@ -127,22 +127,30 @@ The final local Maven verify passed all 43 tests with zero Checkstyle violations
 
 The first Chromium run on [PR #18](https://github.com/mee-lan/mr-white/pull/18) exposed a timing dependency in the browser access-loss test. The test now waits for the authorized History load before revoking membership, then awaits the specific catch-up response at cursor 1 and asserts HTTP 403. All 13 local Chromium tests passed after the change. [First CI run](https://github.com/mee-lan/mr-white/actions/runs/48528161034)
 
+**Integrated on 10 December 2026.** Verified the [PR #18](https://github.com/mee-lan/mr-white/pull/18) merge `cb081e9` on remote `main`. [Final PR CI](https://github.com/mee-lan/mr-white/actions/runs/48573616258) passed all 43 Maven tests and 13 Chromium tests with zero Checkstyle violations.
+
 <a id="p05-m04"></a>
 
 ## P05-M04 — Failover and initial measurements
 
 Dependencies — P05-M02..M03.
 
-| Task        | State   | Work and deliverable                                                                                                |
-| ----------- | ------- | ------------------------------------------------------------------------------------------------------------------- |
-| P05-M04-T01 | backlog | Stop A, continue through B, retry a previously committed stroke, and compare final ordered state with a fresh read. |
-| P05-M04-T02 | backlog | Record replay work/timing and separate lost-notice and instance-failure recovery measurements.                      |
+| Task        | State       | Work and deliverable                                                                                                |
+| ----------- | ----------- | ------------------------------------------------------------------------------------------------------------------- |
+| P05-M04-T01 | review      | Stop A, continue through B, retry a previously committed stroke, and compare final ordered state with a fresh read. |
+| P05-M04-T02 | backlog     | Record replay work/timing and separate lost-notice and instance-failure recovery measurements.                      |
 
 **Technical approach and trade-offs.** Keep the Java client cursor across a switch between explicit local URLs. Use the same seeded dataset for snapshot/full replay comparisons.
 
 **Acceptance and validation.** P5-D1..D4 below pass. Record environment, board size, cutoff, polling interval, repetitions, elapsed times, and limitations.
 
 **Evidence or first check.** Run the reproducible two-instance recovery demonstration and Maven checks. Browser recovery has its own evidence under P05-M02.
+
+**T01 implementation.** The Java watcher switches to an explicit alternate URL for the same board. Its single worker serializes the switch with catch-up. Once B accepts the new SSE connection, the watcher uses B for catch-up and retains its drawing and applied cursor.
+
+**T01 evidence.** The initial regression failed with `ConnectException` when the watcher tried to reopen SSE at A's fixed URL after shutdown. The regression now passes with PostgreSQL 17, Redis 7, two Spring application instances, and Java HTTP/SSE. It closes A's Spring context and waits for the stream to end before saving the second stroke through B. The same watcher sends `afterSequence=1` on its first catch-up request to B and reaches cursor 2 with both strokes in order, matching a fresh read on B (P5-D1). Retrying the first save through B with the original key and a fresh CSRF token returns sequence 1. The committed head and event count both stay at 2 (P5-D2). The test uses explicitly selected URLs and shuts down one app context inside the test JVM. Run the [focused regression](../../README.md#run-two-instances-with-redis-notices) with Docker available.
+
+The full Maven verification passed all 44 backend tests with zero Checkstyle violations.
 
 ## Phase completion and exclusions
 
@@ -152,7 +160,7 @@ Excluded — Hosting-provider selection, public onboarding, permanent event-stre
 
 ## Decisions and next action
 
-Review and integrate P05-M03. The next implementation task is P05-M04-T01, which stops A and verifies ordered recovery through B using the existing cursor.
+Review P05-M04-T01 and agree on the P05-M04-T02 measurement setup for lost notices, instance failover, and snapshot replay.
 
 ## Change record
 
@@ -165,6 +173,8 @@ Review and integrate P05-M03. The next implementation task is P05-M04-T01, which
 | 2026-12-10 | Verify P05-M02 integration and prepare Redis fan-out. | [PR #17](https://github.com/mee-lan/mr-white/pull/17) merged at `2970832`. |
 | 2026-12-10 | Implement Redis fan-out and verify P5-R1 across two app instances. | [Redis fan-out evidence](#p05-m03) |
 | 2026-12-10 | Verify rollback, keyed retries, and catch-up after a Redis publication failure. | [P5-R2 and P5-R3 evidence](#p05-m03) |
+| 2026-12-10 | Verify P05-M03 integration and prepare the two-instance failover check. | [PR #18](https://github.com/mee-lan/mr-white/pull/18) merged at `cb081e9`. |
+| 2026-12-10 | Verify Java watcher failover and same-key retry across instances. | [P5-D1 and P5-D2 evidence](#p05-m04) |
 
 ## Legacy acceptance cross-reference
 

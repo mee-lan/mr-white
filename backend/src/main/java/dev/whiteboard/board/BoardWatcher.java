@@ -13,6 +13,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -30,11 +31,12 @@ public final class BoardWatcher implements AutoCloseable {
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(5);
 
     private final HttpClient client;
-    private final URI boardUri;
+    private final String boardPath;
     private final String authorization;
     private final JsonMapper json = JsonMapper.builder().build();
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
     private final List<JsonNode> strokes = new ArrayList<>();
+    private volatile URI boardUri;
     private long cursor;
     private CompletableFuture<Void> queuedCheck;
 
@@ -45,6 +47,7 @@ public final class BoardWatcher implements AutoCloseable {
     BoardWatcher(HttpClient client, URI boardUri, String authorization, boolean scheduleChecks) {
         this.client = client;
         this.boardUri = boardUri;
+        this.boardPath = boardUri.getRawPath();
         this.authorization = authorization;
         if (scheduleChecks) {
             worker.scheduleWithFixedDelay(this::periodicCheck, 2, 2, TimeUnit.SECONDS);
@@ -57,13 +60,55 @@ public final class BoardWatcher implements AutoCloseable {
     }
 
     Subscription connect(Consumer<String> onComment) throws IOException, InterruptedException {
-        HttpResponse<InputStream> response = client.send(request("/events")
+        URI endpoint = boardUri;
+        InputStream body = openStream(endpoint);
+        if (!endpoint.equals(boardUri)) {
+            body.close();
+            throw new IOException("Board instance changed while opening the stream");
+        }
+        return new Subscription(body, endpoint, onComment);
+    }
+
+    /**
+     * After closing the old subscription, open a trusted alternate URL for the same board.
+     * A successful switch keeps the cursor and drawing. Await the returned subscription's ready check for recovery.
+     */
+    public synchronized CompletableFuture<Subscription> reconnectTo(URI destination) {
+        if (destination == null
+                || (!"http".equalsIgnoreCase(destination.getScheme()) && !"https".equalsIgnoreCase(destination.getScheme()))
+                || destination.getHost() == null || destination.getRawUserInfo() != null
+                || destination.getRawQuery() != null || destination.getRawFragment() != null
+                || !destination.getRawPath().equals(boardPath)) {
+            throw new IllegalArgumentException("Failover requires an HTTP URL for the same board path");
+        }
+        if (worker.isShutdown()) {
+            return CompletableFuture.failedFuture(new IllegalStateException("Board watcher is closed"));
+        }
+        // The worker completes any in-progress catch-up before moving both HTTP and SSE to the new instance.
+        return CompletableFuture.supplyAsync(() -> {
+            try {
+                InputStream body = openStream(destination);
+                synchronized (this) {
+                    boardUri = destination;
+                }
+                return new Subscription(body, destination, comment -> { });
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                throw new CompletionException(exception);
+            } catch (IOException exception) {
+                throw new CompletionException(exception);
+            }
+        }, worker);
+    }
+
+    private InputStream openStream(URI endpoint) throws IOException, InterruptedException {
+        HttpResponse<InputStream> response = client.send(request(endpoint, "/events")
                 .header("Accept", "text/event-stream").build(), HttpResponse.BodyHandlers.ofInputStream());
         if (response.statusCode() != 200) {
             response.body().close();
             throw new IOException("Board subscription returned HTTP " + response.statusCode());
         }
-        return new Subscription(response.body(), onComment);
+        return response.body();
     }
 
     /** Runs the same check as the periodic timer. The future completes when the check finishes. */
@@ -77,6 +122,13 @@ public final class BoardWatcher implements AutoCloseable {
             worker.execute(() -> runCheck(check));
         }
         return queuedCheck;
+    }
+
+    private synchronized CompletableFuture<Void> checkFrom(URI endpoint) {
+        if (!endpoint.equals(boardUri)) {
+            return CompletableFuture.failedFuture(new IOException("Board instance changed"));
+        }
+        return periodicCheck();
     }
 
     private void runCheck(CompletableFuture<Void> check) {
@@ -119,7 +171,7 @@ public final class BoardWatcher implements AutoCloseable {
     }
 
     private JsonNode fetchPage() throws IOException, InterruptedException {
-        HttpResponse<String> response = client.send(request("/catch-up?afterSequence=" + cursor)
+        HttpResponse<String> response = client.send(request(boardUri, "/catch-up?afterSequence=" + cursor)
                 .header("Accept", "application/json").build(), HttpResponse.BodyHandlers.ofString());
         if (response.statusCode() != 200) {
             throw new IOException("Board catch-up returned HTTP " + response.statusCode());
@@ -169,8 +221,8 @@ public final class BoardWatcher implements AutoCloseable {
         return value.asLong();
     }
 
-    private HttpRequest.Builder request(String path) {
-        return HttpRequest.newBuilder(URI.create(boardUri.toString() + path))
+    private HttpRequest.Builder request(URI endpoint, String path) {
+        return HttpRequest.newBuilder(URI.create(endpoint.toString() + path))
                 .header("Authorization", authorization).timeout(REQUEST_TIMEOUT).GET();
     }
 
@@ -188,11 +240,13 @@ public final class BoardWatcher implements AutoCloseable {
     public final class Subscription implements AutoCloseable {
 
         private final InputStream body;
+        private final URI endpoint;
         private final CompletableFuture<Void> ready = new CompletableFuture<>();
         private final CompletableFuture<Void> ended = new CompletableFuture<>();
 
-        private Subscription(InputStream body, Consumer<String> onComment) {
+        private Subscription(InputStream body, URI endpoint, Consumer<String> onComment) {
             this.body = body;
+            this.endpoint = endpoint;
             Thread.startVirtualThread(() -> readStream(onComment));
         }
 
@@ -235,14 +289,14 @@ public final class BoardWatcher implements AutoCloseable {
 
         private void onEvent(String event) {
             switch (event) {
-                case "ready" -> periodicCheck().whenComplete((unused, failure) -> {
+                case "ready" -> checkFrom(endpoint).whenComplete((unused, failure) -> {
                     if (failure == null) {
                         ready.complete(null);
                     } else {
                         ready.completeExceptionally(failure);
                     }
                 });
-                case BoardEvent.STROKE_ADDED, BoardEvent.BOARD_CLEARED -> periodicCheck();
+                case BoardEvent.STROKE_ADDED, BoardEvent.BOARD_CLEARED -> checkFrom(endpoint);
                 default -> {
                     // Unknown stream frames do not trigger catch-up.
                 }
