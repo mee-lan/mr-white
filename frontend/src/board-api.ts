@@ -11,6 +11,14 @@ export type Board = {
   forkedAtSequence?: number | null;
 };
 
+export type CatchUpPage = {
+  headSequence: number;
+  events: (
+    | { sequence: number; type: 'StrokeAdded'; payload: Stroke }
+    | { sequence: number; type: 'BoardCleared'; payload: Record<string, never> }
+  )[];
+};
+
 export class BoardHttpError extends Error {
   constructor(readonly status: number) {
     super(`Board request returned HTTP ${status}`);
@@ -31,6 +39,7 @@ export function boardApi(boardId: string, signal: AbortSignal) {
 
   return {
     read: (sequence?: number) => request<Board>(sequence === undefined ? '' : `?atSequence=${sequence}`),
+    catchUp: (afterSequence: number) => request<CatchUpPage>(`/catch-up?afterSequence=${afterSequence}`),
     subscribe: () => new EventSource(`${url}/events`),
     save: (stroke: Stroke, key: string, csrf: string) => request<{ sequence: number }>('/strokes', {
       method: 'POST',

@@ -14,6 +14,7 @@ import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.http.HttpStatus;
@@ -171,6 +172,8 @@ class BoardController {
                     + "come from the same database view. A cursor at the head returns an empty page.",
             responses = {
                 @ApiResponse(responseCode = "200", description = "Committed head and event page",
+                        headers = @Header(name = "X-CSRF-TOKEN", description = "Token for an existing session",
+                                schema = @Schema(type = "string")),
                         content = @Content(mediaType = "application/json",
                                 schema = @Schema(implementation = CatchUpPage.class))),
                 @ApiResponse(responseCode = "400", description = "Missing or invalid cursor or board ID",
@@ -183,7 +186,8 @@ class BoardController {
     CatchUpPage catchUp(@PathVariable("boardId") UUID boardId,
             @Parameter(description = "Exclusive cursor. Use zero to start at the first event.",
                     schema = @Schema(type = "integer", format = "int64", minimum = "0", example = "0"))
-            @RequestParam("afterSequence") String afterSequence, Principal caller) {
+            @RequestParam("afterSequence") String afterSequence, Principal caller,
+            @Parameter(hidden = true) CsrfToken csrfToken, HttpServletRequest request, HttpServletResponse response) {
         long cursor = parseSequence(afterSequence, "afterSequence");
         BoardEventStore.EventPage page = events.findEventsAfter(boardId, caller.getName(), cursor)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Board not found"));
@@ -192,6 +196,10 @@ class BoardController {
         }
         if (cursor > page.headSequence()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Board version not found");
+        }
+        // Refresh the browser's token without starting a session for a stateless reader.
+        if (request.getSession(false) != null) {
+            response.setHeader(csrfToken.getHeaderName(), csrfToken.getToken());
         }
         return new CatchUpPage(page.headSequence(), page.events().stream()
                 .map(event -> new CatchUpEvent(event.sequence(), event.type(), json.readTree(event.payload())))
