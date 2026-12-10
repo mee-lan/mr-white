@@ -8,7 +8,7 @@ The completion target is a versioned portfolio release deployed to a separate en
 
 ## Start here
 
-The active product phase is [05 — Durable recovery](docs/phases/05-durable-recovery.md). The active milestone is [P05-M02 — Browser cursor integration](docs/phases/05-durable-recovery.md#p05-m02). Task status lives in phase plans. Read the [workflow and Definition of Done](docs/README.md) before execution and the [architecture](docs/architecture.md) for implemented behavior.
+The active product phase is [05 — Durable recovery](docs/phases/05-durable-recovery.md). The active milestone is [P05-M03 — Redis fan-out](docs/phases/05-durable-recovery.md#p05-m03). Task status lives in phase plans. Read the [workflow and Definition of Done](docs/README.md) before execution and the [architecture](docs/architecture.md) for implemented behavior.
 
 ## Requirements and scope
 

@@ -65,8 +65,8 @@ Dependencies — P05-M01 and P04-M04.
 
 | Task | State | Work and deliverable |
 | --- | --- | --- |
-| P05-M02-T01 | review | Connect browser live recovery to verified catch-up while retaining independent pinned history and the local save queue. |
-| P05-M02-T02 | review | Test reconnect, missed final notices, paged recovery, optimistic-save reconciliation, and access loss. |
+| P05-M02-T01 | completed | Connect browser live recovery to verified catch-up while retaining independent pinned history and the local save queue. |
+| P05-M02-T02 | completed | Test reconnect, missed final notices, paged recovery, optimistic-save reconciliation, and access loss. |
 
 **Technical approach and trade-offs.** Reuse one durable apply path. A known authoritative board read can establish its represented cursor. Define sequence-based reconciliation before implementation so POST receipts and caught-up events do not draw twice.
 
@@ -92,6 +92,8 @@ The first browser run after wiring catch-up returned HTTP 403 on editor saves. C
 
 The regression suite also verifies that the missed final notice recovers exactly once and that Retry save reuses the lost receipt's key and allows the remaining queue to settle. [Browser tests](../../frontend/e2e/live-board.spec.ts) · [Browser devlog](../devlog/2026-12-10-browser-durable-recovery.md)
 
+**Integrated on 10 December 2026.** Verified the [PR #17](https://github.com/mee-lan/mr-white/pull/17) merge `2970832` on remote `main`, including both T01 and T02 commits. [PR CI](https://github.com/mee-lan/mr-white/actions/runs/48508058250) passed all 40 Maven tests and 13 Chromium tests.
+
 <a id="p05-m03"></a>
 
 ## P05-M03 — Redis fan-out
@@ -100,14 +102,30 @@ Dependencies — P05-M01.
 
 | Task | State | Work and deliverable |
 | --- | --- | --- |
-| P05-M03-T01 | backlog | Add Redis mode and two application instances sharing PostgreSQL, with post-commit publication and local SSE forwarding. |
-| P05-M03-T02 | backlog | Exercise cross-instance notices, board isolation, retries, rollback, and Redis publication failure. |
+| P05-M03-T01 | review | Add Redis mode and two application instances sharing PostgreSQL, with post-commit publication and local SSE forwarding. |
+| P05-M03-T02 | review | Exercise cross-instance notices, board isolation, retries, rollback, and Redis publication failure. |
 
 **Technical approach and trade-offs.** Redis carries transient notices. In Redis mode each instance receives through the same forwarding path, preventing duplicate local delivery. Keep a single-instance mode.
 
 **Acceptance and validation.** P5-R1..R3 pass with real Redis/PostgreSQL. Redis failure after commit preserves successful persistence and catch-up recovers it.
 
 **Evidence or first check.** Connect on B before saving through A. Verify the sequence and exactly one notice on A and B.
+
+**Owner decision on 10 December 2026.** Keep the board package flat and use the existing SSE payload in Redis mode. Keep local delivery as the default and enable Redis explicitly for the two-instance run. Reuse the existing after-commit boundary to publish the board ID, committed sequence, event type, and payload on one environment-scoped Redis channel. Each instance subscribes once and forwards received notices to its local SSE connections for the matching board. In Redis mode, even the saving instance uses that subscriber path for local forwarding. Retaining the payload preserves the SSE contract and saves a database lookup per notice.
+
+For the first P5-R1 regression, start two Spring instances against one real PostgreSQL and one real Redis. Confirm the Redis subscriptions and the SSE ready frames before saving through A. Assert the committed sequence and one matching SSE notice on each instance. Bound Redis publication time and handle publication failures at the post-commit boundary so the save receipt survives and catch-up can recover the event.
+
+**P5-R1 evidence on 10 December 2026.** Before fan-out, the save committed and A received sequence 1, but the test timed out waiting for a notice on B. With Redis mode enabled, the test confirmed two Redis subscriptions, committed one stroke through A, and received the same sequence, type, and payload on both instances. There were no duplicate frames or frames on the other board during the bounded observation. [Integration test](../../backend/src/test/java/dev/whiteboard/board/CrossInstanceBoardUpdatesTest.java) · [Redis decision](../adr/0008-publish-committed-board-notices-with-redis.md) · [Local run instructions](../../README.md#run-two-instances-with-redis-notices)
+
+Maven verify passed all 41 tests with zero Checkstyle violations. The default-mode browser suite passed all 13 Chromium tests. Both runs used real PostgreSQL, and the P5-R1 test included real Redis. The optional Compose profile passed configuration validation.
+
+**P5-R2 and P5-R3 evidence on 10 December 2026.** The three focused cases passed with two Spring instances, Redis 7, and PostgreSQL 17. The rollback left the board head and event count at zero, and both SSE streams stayed quiet. The next POST through A committed at sequence 1. Retrying the same user, board, key, and payload through B returned sequence 1 and left one committed event with no additional SSE frames during the bounded observation.
+
+For P5-R3, the disposable Redis instance denied `PUBLISH` through its ACL while both subscriptions stayed open. A logged the actual `NOPERM` response and returned HTTP 201 with sequence 1. B's authorized catch-up after 0 returned the committed stroke, and reading after 1 returned an empty page at head 1. Both SSE streams stayed quiet during the bounded observation. This check models an explicit message rejection while Redis remains reachable. [Integration test](../../backend/src/test/java/dev/whiteboard/board/CrossInstanceBoardUpdatesTest.java) · [Milestone devlog](../devlog/2026-12-10-redis-fan-out.md)
+
+The final local Maven verify passed all 43 tests with zero Checkstyle violations. The SSE integration test contexts use immediate shutdown for clean teardown after their streaming assertions.
+
+The first Chromium run on [PR #18](https://github.com/mee-lan/mr-white/pull/18) exposed a timing dependency in the browser access-loss test. The test now waits for the authorized History load before revoking membership, then awaits the specific catch-up response at cursor 1 and asserts HTTP 403. All 13 local Chromium tests passed after the change. [First CI run](https://github.com/mee-lan/mr-white/actions/runs/48528161034)
 
 <a id="p05-m04"></a>
 
@@ -134,7 +152,7 @@ Excluded — Hosting-provider selection, public onboarding, permanent event-stre
 
 ## Decisions and next action
 
-Review and integrate P05-M02. The next implementation task is P05-M03-T01, which adds Redis notices across two app instances using the same PostgreSQL database.
+Review and integrate P05-M03. The next implementation task is P05-M04-T01, which stops A and verifies ordered recovery through B using the existing cursor.
 
 ## Change record
 
@@ -144,6 +162,9 @@ Review and integrate P05-M02. The next implementation task is P05-M03-T01, which
 | 2026-12-10 | Implement the approved P05-M01 cursor contract and verify it locally. | See [ADR 0007](../adr/0007-recover-from-the-board-event-log.md) and the evidence above. |
 | 2026-12-10 | Verify the P05-M01 merge and start the browser recovery regression. | [PR #16](https://github.com/mee-lan/mr-white/pull/16) merged at `a01c8ec`. |
 | 2026-12-10 | Implement browser durable catch-up and validate missed notices, reconnect, and access loss. | [Browser recovery evidence](#p05-m02) |
+| 2026-12-10 | Verify P05-M02 integration and prepare Redis fan-out. | [PR #17](https://github.com/mee-lan/mr-white/pull/17) merged at `2970832`. |
+| 2026-12-10 | Implement Redis fan-out and verify P5-R1 across two app instances. | [Redis fan-out evidence](#p05-m03) |
+| 2026-12-10 | Verify rollback, keyed retries, and catch-up after a Redis publication failure. | [P5-R2 and P5-R3 evidence](#p05-m03) |
 
 ## Legacy acceptance cross-reference
 

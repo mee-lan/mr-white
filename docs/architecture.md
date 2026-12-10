@@ -33,13 +33,13 @@ Fork creation copies parent events through the selected sequence into a new boar
 
 ## Live delivery and browser history
 
-An AFTER_COMMIT listener forwards `StrokeAdded` and `BoardCleared` notices to local SSE subscribers. The stream sends ready on subscription and has a five-minute lifetime. Historical rendering stays separate from the live cache and ignores obsolete selections.
+An AFTER_COMMIT listener delivers `StrokeAdded` and `BoardCleared` notices. In local mode, the listener calls the local SSE broadcaster. In Redis mode, the listener publishes once and each instance forwards matching board notices from its Redis subscription through the same local broadcaster. The SSE stream sends ready on subscription and has a five-minute lifetime. Historical rendering stays separate from the live cache and ignores obsolete selections. [Redis fan-out decision](adr/0008-publish-committed-board-notices-with-redis.md)
 
-The catch-up endpoint reads membership, the committed head, and up to 100 ordered events from one PostgreSQL statement snapshot. The Java watcher and browser request catch-up on SSE readiness, notices, and a two-second periodic check. The browser starts at the sequence represented by its initial full board read. It shares one read/write order for CSRF and reconciliation, applies each contiguous page to the live cache, and retains the cursor when the stream reconnects. A catch-up read refreshes the CSRF token for an existing session. P05-M03 owns Redis fan-out. [Durable catch-up decision](adr/0007-recover-from-the-board-event-log.md)
+The catch-up endpoint reads membership, the committed head, and up to 100 ordered events from one PostgreSQL statement snapshot. The Java watcher and browser request catch-up on SSE readiness, notices, and a two-second periodic check. The browser starts at the sequence represented by its initial full board read. It shares one read/write order for CSRF and reconciliation, applies each contiguous page to the live cache, and retains the cursor when the stream reconnects. A catch-up read refreshes the CSRF token for an existing session. [Durable catch-up decision](adr/0007-recover-from-the-board-event-log.md)
 
 ## Build and operation boundaries
 
-Compose currently starts PostgreSQL only. The PR workflow defines the Maven tests and Checkstyle job and a separate browser job that builds the frontend and exercises Spring with Playwright Chromium and disposable PostgreSQL. Browser checks can also run locally through the Vite proxy. Full application images, staging, backups, and rollback are Phase 10 work. [CI workflow](../.github/workflows/ci.yml) · [P04-M04 evidence](phases/04-browser-workspace.md#p04-m04)
+Compose starts PostgreSQL by default and offers an optional Redis profile. The PR workflow defines the Maven tests and Checkstyle job and a separate browser job that builds the frontend and exercises Spring with Playwright Chromium and disposable PostgreSQL. Browser checks can also run locally through the Vite proxy. Full application images, staging, backups, and rollback are Phase 10 work. [CI workflow](../.github/workflows/ci.yml) · [P04-M04 evidence](phases/04-browser-workspace.md#p04-m04)
 
 ## Decision index
 
@@ -50,5 +50,6 @@ Compose currently starts PostgreSQL only. The PR workflow defines the Maven test
 - [ADR 0005](adr/0005-clear-board-as-an-event.md) records the shared clear and its replay and retry guarantees.
 - [ADR 0006](adr/0006-protect-fork-lineage.md) records the access rule for source board information.
 - [ADR 0007](adr/0007-recover-from-the-board-event-log.md) records cursor paging and missed-notice recovery.
+- [ADR 0008](adr/0008-publish-committed-board-notices-with-redis.md) records the Redis fan-out path and commit boundary.
 
 See the [API reference](api.md) for wire details and the [learning notes](learning-notes.md) for transaction, retry, and replay examples.
