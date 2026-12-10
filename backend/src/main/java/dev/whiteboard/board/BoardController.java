@@ -27,6 +27,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 @RestController
@@ -145,7 +146,7 @@ class BoardController {
                     schema = @Schema(type = "integer", format = "int64", minimum = "0", example = "2"))
             @RequestParam(name = "atSequence", required = false) String atSequence, Principal caller,
             @Parameter(hidden = true) CsrfToken csrfToken, HttpServletResponse response) {
-        Long cutoff = parseSequence(atSequence);
+        Long cutoff = atSequence == null ? null : parseSequence(atSequence, "atSequence");
         BoardEventStore.BoardRead board = events.findBoardStrokes(boardId, caller.getName(), cutoff)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Board not found"));
         if (board.role() == null) {
@@ -164,6 +165,39 @@ class BoardController {
                 board.parentBoardId(), board.forkedAtSequence());
     }
 
+    @GetMapping("/boards/{boardId}/catch-up")
+    @Operation(summary = "Read committed board events after a sequence",
+            description = "Editors and viewers can read up to 100 events in ascending sequence. The head and page "
+                    + "come from the same database view. A cursor at the head returns an empty page.",
+            responses = {
+                @ApiResponse(responseCode = "200", description = "Committed head and event page",
+                        content = @Content(mediaType = "application/json",
+                                schema = @Schema(implementation = CatchUpPage.class))),
+                @ApiResponse(responseCode = "400", description = "Missing or invalid cursor or board ID",
+                        content = @Content),
+                @ApiResponse(responseCode = "401", description = "Missing or invalid credentials", content = @Content),
+                @ApiResponse(responseCode = "403", description = "Board membership required", content = @Content),
+                @ApiResponse(responseCode = "404", description = "Board not found or cursor exceeds the head",
+                        content = @Content)
+            })
+    CatchUpPage catchUp(@PathVariable("boardId") UUID boardId,
+            @Parameter(description = "Exclusive cursor. Use zero to start at the first event.",
+                    schema = @Schema(type = "integer", format = "int64", minimum = "0", example = "0"))
+            @RequestParam("afterSequence") String afterSequence, Principal caller) {
+        long cursor = parseSequence(afterSequence, "afterSequence");
+        BoardEventStore.EventPage page = events.findEventsAfter(boardId, caller.getName(), cursor)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Board not found"));
+        if (!page.member()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Board membership required");
+        }
+        if (cursor > page.headSequence()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Board version not found");
+        }
+        return new CatchUpPage(page.headSequence(), page.events().stream()
+                .map(event -> new CatchUpEvent(event.sequence(), event.type(), json.readTree(event.payload())))
+                .toList());
+    }
+
     private UUID parseRequestKey(String value) {
         if (value == null) {
             return null;
@@ -180,19 +214,15 @@ class BoardController {
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Idempotency-Key must be a UUID");
     }
 
-    private Long parseSequence(String value) {
-        if (value == null) {
-            return null;
-        }
-
+    private long parseSequence(String value, String parameter) {
         long sequence;
         try {
             sequence = Long.parseLong(value);
         } catch (NumberFormatException exception) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "atSequence must be an integer", exception);
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, parameter + " must be an integer", exception);
         }
         if (sequence < 0) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "atSequence must be nonnegative");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, parameter + " must be nonnegative");
         }
         return sequence;
     }
@@ -222,6 +252,18 @@ class BoardController {
     }
 
     private record BoardCleared(@Schema(description = "Committed sequence of the clear.", example = "4") long sequence) {
+    }
+
+    @Schema(requiredProperties = {"headSequence", "events"})
+    private record CatchUpPage(@Schema(description = "Latest committed sequence in this read.") long headSequence,
+            @ArraySchema(maxItems = BoardEventStore.CATCH_UP_PAGE_SIZE) List<CatchUpEvent> events) {
+    }
+
+    @Schema(requiredProperties = {"sequence", "type", "payload"})
+    private record CatchUpEvent(long sequence,
+            @Schema(allowableValues = {"StrokeAdded", "BoardCleared"}) String type,
+            @Schema(type = "object", description = "Stroke data for StrokeAdded, or an empty object for BoardCleared.")
+            JsonNode payload) {
     }
 
     @Schema(requiredProperties = {"strokes", "role", "headSequence", "displayedSequence", "clearSequences",

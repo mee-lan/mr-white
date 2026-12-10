@@ -13,12 +13,19 @@ import java.util.Base64;
 import java.util.Iterator;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.LongStream;
 import java.util.stream.Stream;
 
 import dev.whiteboard.support.PostgreSqlTestConfiguration;
 import org.json.JSONException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.mockito.ArgumentMatcher;
 import org.skyscreamer.jsonassert.JSONAssert;
 import org.skyscreamer.jsonassert.JSONCompareMode;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -26,12 +33,24 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.DefaultTransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "WHITEBOARD_MAYA_PASSWORD=" + StrokeSaveReloadTest.MAYA_PASSWORD,
@@ -65,7 +84,7 @@ class StrokeSaveReloadTest {
     @Autowired
     private JdbcTemplate jdbc;
 
-    @Autowired
+    @MockitoSpyBean
     private BoardEventStore events;
 
     @Autowired
@@ -73,6 +92,9 @@ class StrokeSaveReloadTest {
 
     @Autowired
     private PlatformTransactionManager transactions;
+
+    @MockitoSpyBean
+    private BoardUpdates boardUpdates;
 
     @Test
     void publishesTheBoardOpenApiContractAndSwaggerUi() throws Exception {
@@ -91,6 +113,7 @@ class StrokeSaveReloadTest {
             JsonNode clear = paths.path("/boards/{boardId}/clear").path("post");
             JsonNode fork = paths.path("/boards/{boardId}/forks").path("post");
             JsonNode stream = paths.path("/boards/{boardId}/events").path("get");
+            JsonNode catchUp = paths.path("/boards/{boardId}/catch-up").path("get");
 
             assertThat(board.at("/responses/200/headers").has(CSRF_HEADER)).isTrue();
             String boardSchema = board.at("/responses/200/content/application~1json/schema/$ref").asString();
@@ -112,6 +135,12 @@ class StrokeSaveReloadTest {
             assertThat(document.at("/components/schemas/ForkRequest/properties/atSequence/type").asString())
                     .isEqualTo("integer");
             assertThat(stream.at("/responses/200/content").has("text/event-stream")).isTrue();
+            assertThat(Stream.of("200", "400", "401", "403", "404")).allMatch(catchUp.path("responses")::has);
+            assertThat(catchUp.path("parameters").toString()).contains("afterSequence");
+            assertThat(document.at("/components/schemas/CatchUpPage/properties/headSequence/type").asString())
+                    .isEqualTo("integer");
+            assertThat(document.at("/components/schemas/CatchUpPage/properties/events/maxItems").asInt())
+                    .isEqualTo(100);
 
             HttpResponse<String> ui = reader.send(
                     HttpRequest.newBuilder(URI.create(base + "/swagger-ui/index.html")).build(),
@@ -608,6 +637,262 @@ class StrokeSaveReloadTest {
                 JSONAssert.assertEquals(STROKE, payload, JSONCompareMode.STRICT_ORDER);
             }
         }
+    }
+
+    @Test
+    @Timeout(20)
+    void catchUpPagesAreOrderedAndRequireBoardMembership() throws Exception {
+        UUID boardId = createBoard();
+        UUID otherBoard = createBoard();
+        addMember(boardId, "lee", "VIEWER");
+
+        try (HttpClient viewer = HttpClient.newHttpClient()) {
+            assertThat(catchUpPage(viewer, boardId, "0").path("events").size()).isZero();
+
+            TransactionStatus write = transactions.getTransaction(new DefaultTransactionDefinition());
+            try {
+                for (int sequence = 1; sequence <= 103; sequence++) {
+                    if (sequence == 100) {
+                        assertThat(events.appendClear(boardId, "maya", UUID.randomUUID())).hasValue(sequence);
+                    } else {
+                        assertThat(events.appendStroke(boardId, "maya", STROKE)).hasValue(sequence);
+                    }
+                }
+                // The independent HTTP read must see neither the pending head nor any pending events.
+                JsonNode duringWrite = catchUpPage(viewer, boardId, "0");
+                assertThat(duringWrite.path("headSequence").asLong()).isZero();
+                assertThat(eventSequences(duringWrite)).isEmpty();
+                transactions.commit(write);
+            } finally {
+                if (!write.isCompleted()) {
+                    transactions.rollback(write);
+                }
+            }
+
+            JsonNode first = catchUpPage(viewer, boardId, "0");
+            assertThat(first.path("headSequence").asLong()).isEqualTo(103);
+            assertThat(eventSequences(first)).containsExactlyElementsOf(
+                    LongStream.rangeClosed(1, 100).boxed().toList());
+            assertThat(first.at("/events/0/payload")).isEqualTo(JsonMapper.builder().build().readTree(STROKE));
+            assertThat(first.at("/events/99/type").asString()).isEqualTo("BoardCleared");
+            assertThat(first.at("/events/99/payload").isObject()).isTrue();
+            assertThat(first.at("/events/99/payload").size()).isZero();
+
+            JsonNode second = catchUpPage(viewer, boardId, "100");
+            assertThat(second.path("headSequence").asLong()).isEqualTo(103);
+            assertThat(eventSequences(second)).containsExactly(101L, 102L, 103L);
+            JsonNode atHead = catchUpPage(viewer, boardId, "103");
+            assertThat(atHead.path("headSequence").asLong()).isEqualTo(103);
+            assertThat(eventSequences(atHead)).isEmpty();
+
+            for (String invalid : List.of("", "-1", "1.5", "abc", "9223372036854775808")) {
+                assertCatchUpStatus(viewer, boardId, invalid, 400);
+            }
+            assertCatchUpStatus(viewer, boardId, null, 400);
+            assertCatchUpStatus(viewer, boardId, "104", 404);
+            assertCatchUpStatus(viewer, otherBoard, "104", 403);
+            assertCatchUpStatus(viewer, UUID.randomUUID(), "0", 404);
+            assertThat(viewer.send(catchUpRequest(boardId, "0").build(),
+                    HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(401);
+        }
+    }
+
+    private JsonNode catchUpPage(HttpClient viewer, UUID boardId, String afterSequence) throws Exception {
+        HttpResponse<String> response = viewer.send(catchUpRequest(boardId, afterSequence)
+                .header("Authorization", basicAuthorization("lee", LEE_PASSWORD)).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).as("catch-up after %s", afterSequence).isEqualTo(200);
+        return JsonMapper.builder().build().readTree(response.body());
+    }
+
+    private List<Long> eventSequences(JsonNode page) {
+        List<Long> sequences = new ArrayList<>();
+        assertThat(page.path("events").isArray()).isTrue();
+        for (JsonNode event : page.path("events")) {
+            sequences.add(event.path("sequence").asLong());
+        }
+        return sequences;
+    }
+
+    private void assertCatchUpStatus(HttpClient viewer, UUID boardId, String afterSequence, int expected)
+            throws Exception {
+        HttpRequest request = catchUpRequest(boardId, afterSequence)
+                .header("Authorization", basicAuthorization("lee", LEE_PASSWORD)).build();
+        assertThat(viewer.send(request, HttpResponse.BodyHandlers.discarding()).statusCode())
+                .as("catch-up after %s for %s", afterSequence, boardId).isEqualTo(expected);
+    }
+
+    private HttpRequest.Builder catchUpRequest(UUID boardId, String afterSequence) {
+        String query = afterSequence == null ? "" : "?afterSequence=" + afterSequence;
+        return HttpRequest.newBuilder(URI.create(boardUrl(boardId) + "/catch-up" + query))
+                .timeout(Duration.ofSeconds(5)).GET();
+    }
+
+    @Test
+    @Timeout(25)
+    void watcherReadsAllPagesAndKeepsItsCursorWhenACheckFails() throws Exception {
+        UUID boardId = createBoard();
+        addMember(boardId, "lee", "VIEWER");
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            for (int sequence = 1; sequence <= 100; sequence++) {
+                events.appendStroke(boardId, "maya", STROKE);
+            }
+            assertThat(events.appendClear(boardId, "maya", UUID.randomUUID())).hasValue(101L);
+            assertThat(events.appendStroke(boardId, "maya", RED_LINE)).hasValue(102L);
+        });
+        AtomicReference<SseEmitter> emitter = captureSubscription(boardId);
+        BlockingQueue<String> comments = new LinkedBlockingQueue<>();
+
+        try (HttpClient editor = clientWithCookies(); HttpClient viewer = HttpClient.newHttpClient();
+                BoardWatcher watcher = watcher(viewer, boardId);
+                BoardWatcher.Subscription stream = watcher.connect(comments::add)) {
+            stream.ready().get(5, TimeUnit.SECONDS);
+            assertWatcherState(watcher, 102, RED_LINE);
+
+            jdbc.update("DELETE FROM whiteboard.board_memberships WHERE board_id = ? AND username = 'lee'", boardId);
+            assertThatThrownBy(() -> watcher.periodicCheck().get(5, TimeUnit.SECONDS))
+                    .hasCauseInstanceOf(IOException.class).hasRootCauseMessage("Board catch-up returned HTTP 403");
+            assertWatcherState(watcher, 102, RED_LINE);
+            addMember(boardId, "lee", "VIEWER");
+
+            HttpResponse<String> saved = saveWithKey(editor, boardId, GREEN_LOOP, UUID.randomUUID().toString());
+            assertThat(saved.statusCode()).isEqualTo(201);
+            JSONAssert.assertEquals("{\"sequence\":103}", saved.body(), JSONCompareMode.STRICT);
+            assertStreamComment(emitter.get(), comments, "after-notice");
+            assertWatcherState(watcher, 103, RED_LINE, GREEN_LOOP);
+        }
+    }
+
+    @Test
+    @Timeout(25)
+    void watcherRecoversASubscriptionRaceAndReopensAtItsAppliedCursor() throws Exception {
+        UUID boardId = createBoard();
+        addMember(boardId, "lee", "VIEWER");
+        AtomicBoolean firstSubscription = new AtomicBoolean(true);
+        AtomicReference<SseEmitter> emitter = new AtomicReference<>();
+        doAnswer(call -> {
+            SseEmitter stream = (SseEmitter) call.callRealMethod();
+            emitter.set(stream);
+            if (firstSubscription.getAndSet(false)) {
+                // Register the stream, then commit before the viewer can read its ready frame.
+                assertThat(events.appendStroke(boardId, "maya", STROKE)).hasValue(1L);
+            }
+            return stream;
+        }).when(boardUpdates).subscribe(boardId);
+        doNothing().when(boardUpdates).publishCommittedEvent(argThat(event -> event.boardId().equals(boardId)));
+        BlockingQueue<String> comments = new LinkedBlockingQueue<>();
+
+        try (HttpClient viewer = HttpClient.newHttpClient(); BoardWatcher watcher = watcher(viewer, boardId)) {
+            try (BoardWatcher.Subscription stream = watcher.connect(comments::add)) {
+                stream.ready().get(5, TimeUnit.SECONDS);
+                assertWatcherState(watcher, 1, STROKE);
+                assertThat(events.appendStroke(boardId, "maya", RED_LINE)).hasValue(2L);
+                assertThat(events.appendStroke(boardId, "maya", GREEN_LOOP)).hasValue(3L);
+                // The stream tells the watcher that work exists, even when notice order differs from commit order.
+                for (long sequence : List.of(3L, 2L, 3L)) {
+                    emitter.get().send(SseEmitter.event().id(Long.toString(sequence))
+                            .name(BoardEvent.STROKE_ADDED).data("{}"));
+                }
+                assertStreamComment(emitter.get(), comments, "after-duplicate-notices");
+                assertWatcherState(watcher, 3, STROKE, RED_LINE, GREEN_LOOP);
+                emitter.get().complete();
+                stream.ended().get(5, TimeUnit.SECONDS);
+            }
+
+            assertThat(events.appendStroke(boardId, "maya", GREEN_LOOP)).hasValue(4L);
+            assertThat(events.appendStroke(boardId, "maya", RED_LINE)).hasValue(5L);
+            assertWatcherState(watcher, 3, STROKE, RED_LINE, GREEN_LOOP);
+            clearInvocations(events);
+            try (BoardWatcher.Subscription stream = watcher.connect()) {
+                stream.ready().get(5, TimeUnit.SECONDS);
+                assertWatcherState(watcher, 5, STROKE, RED_LINE, GREEN_LOOP, GREEN_LOOP, RED_LINE);
+                verify(events).findEventsAfter(boardId, "lee", 3L);
+                assertBoardStrokes(viewer, loadBoardRequest(boardId, "lee", LEE_PASSWORD),
+                        String.join(",", STROKE, RED_LINE, GREEN_LOOP, GREEN_LOOP, RED_LINE));
+            }
+        }
+    }
+
+    @Test
+    @Timeout(20)
+    void periodicCheckRecoversTheMissingFinalStrokeOnceWhileSseStaysOpen() throws Exception {
+        UUID boardId = createBoard();
+        addMember(boardId, "lee", "VIEWER");
+        AtomicReference<SseEmitter> emitter = captureSubscription(boardId);
+        ArgumentMatcher<BoardEvent> finalNotice = event -> event.boardId().equals(boardId)
+                && event.sequence() == 1 && event.type().equals(BoardEvent.STROKE_ADDED);
+        doNothing().when(boardUpdates).publishCommittedEvent(argThat(finalNotice));
+        BlockingQueue<String> comments = new LinkedBlockingQueue<>();
+
+        try (HttpClient editor = clientWithCookies(); HttpClient viewer = HttpClient.newHttpClient();
+                BoardWatcher watcher = watcher(viewer, boardId);
+                BoardWatcher.Subscription stream = watcher.connect(comments::add)) {
+            stream.ready().get(5, TimeUnit.SECONDS);
+            SseEmitter originalStream = emitter.get();
+            HttpResponse<String> saved = saveWithKey(editor, boardId, STROKE, UUID.randomUUID().toString());
+            assertThat(saved.statusCode()).isEqualTo(201);
+            JSONAssert.assertEquals("{\"sequence\":1}", saved.body(), JSONCompareMode.STRICT);
+            verify(boardUpdates).publishCommittedEvent(argThat(finalNotice));
+            assertBoardStrokes(viewer, loadBoardRequest(boardId, "lee", LEE_PASSWORD), STROKE);
+
+            assertStreamComment(originalStream, comments, "after-save");
+            assertWatcherState(watcher, 0);
+            verify(events).findEventsAfter(boardId, "lee", 0L);
+            watcher.periodicCheck().get(5, TimeUnit.SECONDS);
+            assertWatcherState(watcher, 1, STROKE);
+            watcher.periodicCheck().get(5, TimeUnit.SECONDS);
+            assertWatcherState(watcher, 1, STROKE);
+            verify(events, times(2)).findEventsAfter(boardId, "lee", 0L);
+            verify(events).findEventsAfter(boardId, "lee", 1L);
+            assertStreamComment(originalStream, comments, "after-checks");
+            assertThat(stream.ended()).isNotDone();
+        }
+    }
+
+    @Test
+    @Timeout(20)
+    void scheduledCheckRecoversWithoutAnyNotice() throws Exception {
+        UUID boardId = createBoard();
+        addMember(boardId, "lee", "VIEWER");
+        doNothing().when(boardUpdates).publishCommittedEvent(argThat(event -> event.boardId().equals(boardId)));
+
+        try (HttpClient viewer = HttpClient.newHttpClient();
+                BoardWatcher watcher = new BoardWatcher(viewer, URI.create(boardUrl(boardId)),
+                        basicAuthorization("lee", LEE_PASSWORD));
+                BoardWatcher.Subscription stream = watcher.connect()) {
+            stream.ready().get(5, TimeUnit.SECONDS);
+            assertThat(events.appendStroke(boardId, "maya", STROKE)).hasValue(1L);
+
+            await().atMost(Duration.ofSeconds(8)).untilAsserted(() -> assertWatcherState(watcher, 1, STROKE));
+        }
+    }
+
+    private BoardWatcher watcher(HttpClient client, UUID boardId) {
+        return new BoardWatcher(client, URI.create(boardUrl(boardId)), basicAuthorization("lee", LEE_PASSWORD), false);
+    }
+
+    private AtomicReference<SseEmitter> captureSubscription(UUID boardId) throws IOException {
+        AtomicReference<SseEmitter> emitter = new AtomicReference<>();
+        doAnswer(call -> {
+            SseEmitter stream = (SseEmitter) call.callRealMethod();
+            emitter.set(stream);
+            return stream;
+        }).when(boardUpdates).subscribe(boardId);
+        return emitter;
+    }
+
+    private void assertStreamComment(SseEmitter emitter, BlockingQueue<String> comments, String marker)
+            throws IOException, InterruptedException {
+        // The reader sees all earlier SSE frames before receiving this comment.
+        emitter.send(SseEmitter.event().comment(marker));
+        assertThat(comments.poll(5, TimeUnit.SECONDS)).isEqualTo(marker);
+    }
+
+    private void assertWatcherState(BoardWatcher watcher, long cursor, String... strokes) throws Exception {
+        BoardWatcher.State state = watcher.state().get(5, TimeUnit.SECONDS);
+        assertThat(state.cursor()).isEqualTo(cursor);
+        JSONAssert.assertEquals("[" + String.join(",", strokes) + "]", state.strokes().toString(),
+                JSONCompareMode.STRICT);
     }
 
     @Test

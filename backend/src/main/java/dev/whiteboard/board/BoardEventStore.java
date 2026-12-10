@@ -15,6 +15,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 class BoardEventStore {
 
+    static final int CATCH_UP_PAGE_SIZE = 100;
+
     private final JdbcTemplate jdbc;
     private final ApplicationEventPublisher publisher;
 
@@ -117,6 +119,43 @@ class BoardEventStore {
                 )
                 FROM whiteboard.boards board WHERE board.id = ?
                 """, Boolean.class, username, boardId).stream().findFirst();
+    }
+
+    Optional<EventPage> findEventsAfter(UUID boardId, String username, long afterSequence) {
+        // The membership, head, and events all come from one PostgreSQL statement snapshot.
+        return jdbc.query("""
+                SELECT membership.role, board.last_sequence AS head_sequence,
+                    page.sequence, page.event_type, page.payload::text AS payload
+                FROM whiteboard.boards board
+                LEFT JOIN whiteboard.board_memberships membership
+                    ON membership.board_id = board.id AND membership.username = ?
+                LEFT JOIN LATERAL (
+                    SELECT sequence, event_type, payload
+                    FROM whiteboard.board_events
+                    WHERE board_id = membership.board_id AND sequence > ? AND sequence <= board.last_sequence
+                    ORDER BY sequence
+                    LIMIT ?
+                ) page ON true
+                WHERE board.id = ?
+                ORDER BY page.sequence
+                """, rows -> {
+            if (!rows.next()) {
+                return Optional.empty();
+            }
+            boolean member = rows.getString("role") != null;
+            long head = rows.getLong("head_sequence");
+            List<BoardEvent> page = new ArrayList<>();
+            do {
+                Long sequence = rows.getObject("sequence", Long.class);
+                if (sequence != null) {
+                    page.add(new BoardEvent(boardId, sequence, rows.getString("event_type"), rows.getString("payload")));
+                }
+            } while (rows.next());
+            return Optional.of(new EventPage(member, head, List.copyOf(page)));
+        }, username, afterSequence, CATCH_UP_PAGE_SIZE, boardId);
+    }
+
+    record EventPage(boolean member, long headSequence, List<BoardEvent> events) {
     }
 
     public Optional<BoardRead> findBoardStrokes(UUID boardId, String username, Long atSequence) {

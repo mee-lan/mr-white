@@ -20,14 +20,40 @@ Dependencies — P02-M04, P03-M03.
 
 | Task | State | Work and deliverable |
 | --- | --- | --- |
-| P05-M01-T01 | backlog | Review the carried-forward cursor contract with the owner, then create the missing-final-notice regression harness. |
-| P05-M01-T02 | backlog | Implement the authenticated catch-up read, consistent head/page view, cursor application, and periodic recovery in a Java HTTP/SSE client. |
+| P05-M01-T01 | review | Review the carried-forward cursor contract with the owner, then create the missing-final-notice regression harness. |
+| P05-M01-T02 | review | Implement the authenticated catch-up read, consistent head/page view, cursor application, and periodic recovery in a Java HTTP/SSE client. |
 
 **Technical approach and trade-offs.** Use the detailed P5-C1..C4 contract below. PostgreSQL supplies ordered durable events. SSE prompts a read. The client advances only after contiguous application and serializes catch-up work.
 
 **Acceptance and validation.** P5-C1..C4 pass including page boundaries, duplicate/out-of-order notices, subscription race, failed reads, and suppressed final notice with the stream still open.
 
 **Evidence or first check.** Reproduce P5-C4 first and trigger polling deterministically. Use real PostgreSQL and Java HTTP/SSE, then Maven verify and an IntelliJ test entry point.
+
+**Refinement on 8 December 2026.** The backend prerequisites are integrated at `58c0e90`. The PostgreSQL event log already contains both `StrokeAdded` and `BoardCleared`. The proposed page includes both event types, so a client that misses a clear can replay it in sequence and remove earlier ink. Recommend `headSequence` for the page's committed head, consistent with the existing board-read response.
+
+**Owner decision on 10 December 2026.** The owner approved the cursor contract, including `headSequence`, contiguous application, and reading both `StrokeAdded` and `BoardCleared` in sequence. Phase 04 integration was verified at the PR #15 merge, `d35d51b`.
+
+The first regression scenario opens an authenticated SSE stream and observes its ready event. A real stroke save then commits while the test suppresses that stroke's final notice. An SSE comment confirms the original stream is still open after the save. Before the test invokes a periodic check, the client cursor stays at the last applied version. One check must recover the stroke, and a second check must leave the cursor and drawing unchanged.
+
+**T01 evidence on 10 December 2026.** The PR #15 baseline passed Maven verify with 34 tests and zero Checkstyle violations. Run `StrokeSaveReloadTest.periodicCheckRecoversTheMissingFinalStrokeOnceWhileSseStaysOpen` in IntelliJ with JDK 21 and Docker running, or use the Maven Wrapper from the repository root:
+
+```sh
+./backend/mvnw -f backend/pom.xml -B \
+  '-Dtest=StrokeSaveReloadTest#periodicCheckRecoversTheMissingFinalStrokeOnceWhileSseStaysOpen' test
+```
+
+The focused test confirmed the sequence-1 save receipt, a fresh board read containing the stroke, and an SSE comment on the original stream after the suppressed notice. The first manual check expected HTTP `200` and received `404` from `/catch-up?afterSequence=0`. With the harness added, 34 backend tests passed and P5-C4 was the only failure. A separate Checkstyle run reported zero violations. T02 will add the endpoint and run this scenario through the real Java recovery client to reach the first-apply and second-check assertions.
+
+**T02 evidence on 10 December 2026.** `./backend/mvnw -f backend/pom.xml -B verify` passed all 39 tests with zero Checkstyle violations. [StrokeSaveReloadTest](../../backend/src/test/java/dev/whiteboard/board/StrokeSaveReloadTest.java) exercises the actual Spring HTTP/SSE server with Java HTTP and PostgreSQL 17.12 through Testcontainers. Run the class in IntelliJ with JDK 21 and Docker running, or run `./backend/mvnw -f backend/pom.xml -B -Dtest=StrokeSaveReloadTest test`.
+
+| Check | Evidence |
+| --- | --- |
+| P5-C1 | An independent read during an open write transaction saw head zero and an empty page. After commit, pages returned 1–100, 101–103, and an empty page at 103. An event at the page boundary was a clear. Invalid cursors and denied reads returned their documented statuses. |
+| P5-C2 | The watcher applied two pages on SSE ready, including a clear, and retained its cursor and drawing after an HTTP 403. A later live notice resumed application. A separate test recovered a stroke with the actual two-second scheduler. |
+| P5-C3 | A stroke committed during subscription appeared once. Duplicate and reordered notices recovered events in commit order. Reopening read from the existing cursor and the watcher matched a fresh board read. |
+| P5-C4 | On the original SSE stream, a comment confirmed delivery after the save with its stroke notice suppressed. The first manual check read after 0 and applied the stroke once. The next read used cursor 1 and left the drawing unchanged. A final comment confirmed the connection stayed open. |
+
+[Design decision](../adr/0007-recover-from-the-board-event-log.md) · [API reference](../api.md#catch-up-on-committed-events)
 
 <a id="p05-m02"></a>
 
@@ -88,13 +114,14 @@ Excluded — Hosting-provider selection, public onboarding, permanent event-stre
 
 ## Decisions and next action
 
-Refine P05-M01 before execution. The existing contract is carried forward as a proposal for owner review of correctness invariants. Preserve its acceptance IDs. Redis implementation follows durable recovery so lost Pub/Sub notices have a proven recovery path.
+Review and integrate P05-M01. The next browser task is P05-M02-T01, which uses the durable event page to recover the live cursor while historical views stay pinned. P05-M03 owns Redis fan-out.
 
 ## Change record
 
 | Date | Change | Reason and evidence |
 | --- | --- | --- |
 | 2026-12-07 | Establish P05 milestone IDs and this phase ledger. | Owner-approved consolidation. See [migration record](../devlog/documentation-consolidation.md). |
+| 2026-12-10 | Implement the approved P05-M01 cursor contract and verify it locally. | See [ADR 0007](../adr/0007-recover-from-the-board-event-log.md) and the evidence above. |
 
 ## Legacy acceptance cross-reference
 
@@ -114,6 +141,6 @@ These requirement IDs retain their original meaning after phase reorganization.
 | P5-D3 | On the same seeded history, compare full replay with snapshot replay. Record board size, snapshot cutoff, event rows read, and median elapsed time over repeated warm runs. Report the observed difference even if latency barely changes. |
 | P5-D4 | Record separate elapsed times from stopping A to recovering the missed stroke on B and from suppressing the final notice to applying its event through polling. Record the local setup, polling interval, and steps to reproduce both scenarios. |
 
-## Proposed catch-up interface
+## Approved catch-up interface
 
-`GET /boards/{boardId}/catch-up?afterSequence=N` returns the committed head and up to 100 events in ascending sequence, each carrying sequence, type, and payload. Events are strictly after N and no later than the reported head. Head and page come from one consistent database view. `/boards/{boardId}/events` remains SSE. The Java client starts at zero, checks on ready/notices and every two seconds, and applies only contiguous events. Final JSON field names and the browser initialization/reconciliation details are resolved in P05-M01/P05-M02 before implementation. Update the API reference only when the contract is implemented.
+`GET /boards/{boardId}/catch-up?afterSequence=N` returns `headSequence` and up to 100 `events` in ascending sequence, each carrying `sequence`, `type`, and `payload`. Events are strictly after N and no later than the reported head. Head and page come from one consistent database view. `/boards/{boardId}/events` remains SSE. The Java client starts at zero, checks on ready/notices and every two seconds, and advances its cursor only after applying the next contiguous event. P05-M02 resolves browser initialization and reconciliation. Update the API reference when T02 implements the contract.
