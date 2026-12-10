@@ -125,6 +125,8 @@ For P5-R3, the disposable Redis instance denied `PUBLISH` through its ACL while 
 
 The final local Maven verify passed all 43 tests with zero Checkstyle violations. The SSE integration test contexts use immediate shutdown for clean teardown after their streaming assertions.
 
+The first Chromium run on [PR #18](https://github.com/mee-lan/mr-white/pull/18) exposed a timing dependency in the browser access-loss test. The test now waits for the authorized History load before revoking membership, then awaits the specific catch-up response at cursor 1 and asserts HTTP 403. All 13 local Chromium tests passed after the change. [First CI run](https://github.com/mee-lan/mr-white/actions/runs/48528161034)
+
 <a id="p05-m04"></a>
 
 ## P05-M04 — Failover and initial measurements

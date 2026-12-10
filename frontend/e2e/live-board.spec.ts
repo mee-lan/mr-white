@@ -348,13 +348,14 @@ test('a failed catch-up keeps the cursor and lost access clears the pinned board
     await lee.goto(`/workspace/${accessBoardId}`);
     await expect(lee.getByRole('button', { name: 'Live, version 0' })).toBeVisible();
     const drawing = lee.getByRole('img', { name: /Whiteboard drawing/ });
-    const attempts: { cursor: string | null; status: number }[] = [];
-    lee.on('response', response => {
-      const url = new URL(response.url());
-      if (url.pathname === `${boardURL}/catch-up`) {
-        attempts.push({ cursor: url.searchParams.get('afterSequence'), status: response.status() });
-      }
-    });
+    const tickAndExpect = async (cursor: string, status: number) => {
+      const reply = lee.waitForResponse(response => {
+        const url = new URL(response.url());
+        return url.pathname === `${boardURL}/catch-up` && url.searchParams.get('afterSequence') === cursor;
+      });
+      await lee.clock.runFor(2000);
+      expect((await reply).status()).toBe(status);
+    };
     runFixtureSql(`
       BEGIN;
       INSERT INTO whiteboard.board_events (board_id, sequence, event_type, payload)
@@ -365,24 +366,27 @@ test('a failed catch-up keeps the cursor and lost access clears the pinned board
 
     await lee.route(url => url.pathname === `${boardURL}/catch-up`,
       route => route.fulfill({ status: 503 }), { times: 1 });
-    await lee.clock.runFor(2000);
+    await tickAndExpect('0', 503);
     await expect(lee.getByText('Board may be out of date')).toBeVisible();
     await expect(drawing).toHaveAccessibleName('Whiteboard drawing, 0 strokes');
-    expect(attempts).toEqual([{ cursor: '0', status: 503 }]);
-    await lee.clock.runFor(2000);
+    await tickAndExpect('0', 200);
     await expect(lee.getByRole('button', { name: 'Live, version 1' })).toBeVisible();
     await expect(drawing).toHaveAccessibleName('Whiteboard drawing, 1 stroke');
-    expect(attempts.at(-1)).toEqual({ cursor: '0', status: 200 });
 
     await lee.getByRole('button', { name: 'Open History' }).press('Enter');
+    const historyReply = lee.waitForResponse(response => {
+      const url = new URL(response.url());
+      return url.pathname === boardURL && url.searchParams.get('atSequence') === '1';
+    });
     await lee.getByRole('button', { name: /^Version 1,/ }).press('Enter');
+    expect((await historyReply).status()).toBe(200);
     await expect(lee.getByRole('button', { name: 'Viewing version 1, latest version 1' })).toBeVisible();
+    await expect(lee.getByText('Loading version 1…', { exact: true })).toHaveCount(0);
     runFixtureSql(`DELETE FROM whiteboard.board_memberships WHERE board_id = '${accessBoardId}' AND username = 'lee';`);
-    await lee.clock.runFor(2000);
+    await tickAndExpect('1', 403);
     await expect(lee.getByText('Access denied', { exact: true })).toBeVisible();
     await expect(drawing).toHaveCount(0);
     await expect(lee.getByRole('region', { name: 'History' })).toHaveCount(0);
-    expect(attempts.at(-1)).toEqual({ cursor: '1', status: 403 });
   } finally {
     await viewer.close();
   }
