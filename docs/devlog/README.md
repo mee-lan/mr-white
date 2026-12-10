@@ -17,3 +17,4 @@ Use the [Build in Public strategy](../build-in-public/strategy.md) at handoff an
 - [Full-viewport drawing and panning](2026-12-08-viewport-panning.md) records the coordinate transform and browser evidence for P04-M02.
 - [Browser forks and lineage](2026-12-08-browser-forks.md) records fork isolation, lineage permissions, and lost-response evidence for P04-M03.
 - [Browser quality and continuous integration](2026-12-08-browser-quality-ci.md) records the two-editor test and browser workflow for P04-M04.
+- [Durable catch-up after a missed notice](2026-12-10-durable-catch-up.md) records the cursor design and recovery checks for P05-M01.

@@ -135,6 +135,35 @@ A repeated fork request can create a second child, including when the first resp
 | `403` | The CSRF check fails, or the caller lacks the editor role on an existing board. |
 | `404` | The board is unknown, or the requested sequence is above the head of a board the caller can fork. |
 
+## Catch up on committed events
+
+`GET /boards/{boardId}/catch-up?afterSequence=N`
+
+Editors and viewers can read up to 100 events strictly after the required cursor `N`. Start at zero to read from the beginning. PostgreSQL supplies the committed head and the page from the same database view.
+
+```sh
+curl --user lee 'http://localhost:8080/boards/<board-id>/catch-up?afterSequence=0'
+```
+
+```json
+{
+  "headSequence": 2,
+  "events": [
+    {"sequence": 1, "type": "StrokeAdded", "payload": {"points": [{"x": 10, "y": 10}], "color": "#0000ff", "width": 4}},
+    {"sequence": 2, "type": "BoardCleared", "payload": {}}
+  ]
+}
+```
+
+Events arrive in ascending sequence. Apply them in order and send the last successfully applied sequence as the next cursor. A request at the committed head returns `200` with that head and an empty `events` array. An SSE frame can prompt a catch-up read. A periodic check also recovers events when a final frame is missed and the stream stays open.
+
+| Status | Condition |
+| --- | --- |
+| `400` | The board ID is malformed, or the cursor is missing, malformed, negative, or outside the signed 64-bit integer range. |
+| `401` | Basic credentials are missing or invalid. |
+| `403` | The caller lacks membership on an existing board. |
+| `404` | The board is unknown, or the cursor exceeds the head of an accessible board. |
+
 ## Subscribe to live updates
 
 `GET /boards/{boardId}/events`
@@ -161,7 +190,7 @@ event:BoardCleared
 data:{}
 ```
 
-The stream delivers new events on the connected application instance and lasts up to five minutes. After reconnecting, read the latest board to recover its current state.
+The stream delivers new events on the connected application instance and lasts up to five minutes. After reconnecting, the Java watcher uses the catch-up endpoint from its last applied cursor. The browser refreshes the board view.
 
 | Status | Condition |
 | --- | --- |
@@ -170,4 +199,4 @@ The stream delivers new events on the connected application instance and lasts u
 | `403` | The caller lacks membership on an existing board. |
 | `404` | The board is unknown. |
 
-The [board API integration tests](../backend/src/test/java/dev/whiteboard/board/StrokeSaveReloadTest.java) exercise the HTTP contract, including fork lineage permissions. The [recovery phase](phases/05-durable-recovery.md) tracks the proposed durable catch-up endpoint.
+The [board API integration tests](../backend/src/test/java/dev/whiteboard/board/StrokeSaveReloadTest.java) exercise the HTTP contract, including durable catch-up and fork lineage permissions.

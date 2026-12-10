@@ -1,0 +1,257 @@
+package dev.whiteboard.board;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Follows one board through HTTP and SSE. Keep the watcher when reopening a subscription to retain its cursor.
+ */
+public final class BoardWatcher implements AutoCloseable {
+
+    private static final System.Logger LOG = System.getLogger(BoardWatcher.class.getName());
+    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(5);
+
+    private final HttpClient client;
+    private final URI boardUri;
+    private final String authorization;
+    private final JsonMapper json = JsonMapper.builder().build();
+    private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
+    private final List<JsonNode> strokes = new ArrayList<>();
+    private long cursor;
+    private CompletableFuture<Void> queuedCheck;
+
+    public BoardWatcher(HttpClient client, URI boardUri, String authorization) {
+        this(client, boardUri, authorization, true);
+    }
+
+    BoardWatcher(HttpClient client, URI boardUri, String authorization, boolean scheduleChecks) {
+        this.client = client;
+        this.boardUri = boardUri;
+        this.authorization = authorization;
+        if (scheduleChecks) {
+            worker.scheduleWithFixedDelay(this::periodicCheck, 2, 2, TimeUnit.SECONDS);
+        }
+    }
+
+    /** Open the stream and close the returned subscription before reopening it or closing the watcher. */
+    public Subscription connect() throws IOException, InterruptedException {
+        return connect(comment -> { });
+    }
+
+    Subscription connect(Consumer<String> onComment) throws IOException, InterruptedException {
+        HttpResponse<InputStream> response = client.send(request("/events")
+                .header("Accept", "text/event-stream").build(), HttpResponse.BodyHandlers.ofInputStream());
+        if (response.statusCode() != 200) {
+            response.body().close();
+            throw new IOException("Board subscription returned HTTP " + response.statusCode());
+        }
+        return new Subscription(response.body(), onComment);
+    }
+
+    /** Runs the same check as the periodic timer. The future completes when the check finishes. */
+    public synchronized CompletableFuture<Void> periodicCheck() {
+        if (worker.isShutdown()) {
+            return CompletableFuture.failedFuture(new IllegalStateException("Board watcher is closed"));
+        }
+        if (queuedCheck == null) {
+            CompletableFuture<Void> check = new CompletableFuture<>();
+            queuedCheck = check;
+            worker.execute(() -> runCheck(check));
+        }
+        return queuedCheck;
+    }
+
+    private void runCheck(CompletableFuture<Void> check) {
+        synchronized (this) {
+            // A trigger during this read can schedule one more pass.
+            queuedCheck = null;
+        }
+        try {
+            catchUp();
+            check.complete(null);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            check.completeExceptionally(exception);
+        } catch (IOException | RuntimeException exception) {
+            LOG.log(System.Logger.Level.WARNING, "Board catch-up failed after sequence {0}: {1}",
+                    cursor, exception.getMessage());
+            check.completeExceptionally(exception);
+        }
+    }
+
+    public CompletableFuture<State> state() {
+        return CompletableFuture.supplyAsync(() -> {
+            List<JsonNode> copy = new ArrayList<>(strokes.size());
+            strokes.forEach(stroke -> copy.add(stroke.deepCopy()));
+            return new State(cursor, List.copyOf(copy));
+        }, worker);
+    }
+
+    private void catchUp() throws IOException, InterruptedException {
+        JsonNode page = fetchPage();
+        // A busy board can advance between pages. Finish this pass at the head first observed.
+        long target = readSequence(page.path("headSequence"));
+        while (true) {
+            applyPage(page, target);
+            if (cursor == target) {
+                return;
+            }
+            page = fetchPage();
+        }
+    }
+
+    private JsonNode fetchPage() throws IOException, InterruptedException {
+        HttpResponse<String> response = client.send(request("/catch-up?afterSequence=" + cursor)
+                .header("Accept", "application/json").build(), HttpResponse.BodyHandlers.ofString());
+        if (response.statusCode() != 200) {
+            throw new IOException("Board catch-up returned HTTP " + response.statusCode());
+        }
+        return json.readTree(response.body());
+    }
+
+    private void applyPage(JsonNode page, long target) throws IOException {
+        long pageHead = readSequence(page.path("headSequence"));
+        JsonNode events = page.path("events");
+        if (pageHead < target || target < cursor || !events.isArray()) {
+            throw new IOException("Invalid board catch-up page");
+        }
+        long start = cursor;
+        for (JsonNode event : events) {
+            long sequence = readSequence(event.path("sequence"));
+            if (sequence > pageHead || sequence - 1 != cursor) {
+                throw new IOException("Expected the next board event after sequence " + cursor);
+            }
+            if (sequence > target) {
+                break;
+            }
+            applyEvent(event);
+            cursor = sequence;
+        }
+        if (start == cursor && cursor < target) {
+            throw new IOException("Empty board catch-up page before head " + target);
+        }
+    }
+
+    private void applyEvent(JsonNode event) throws IOException {
+        JsonNode payload = event.path("payload");
+        if (!payload.isObject()) {
+            throw new IOException("Invalid board event payload");
+        }
+        switch (event.path("type").asString()) {
+            case BoardEvent.STROKE_ADDED -> strokes.add(payload);
+            case BoardEvent.BOARD_CLEARED -> strokes.clear();
+            default -> throw new IOException("Unknown board event type");
+        }
+    }
+
+    private long readSequence(JsonNode value) throws IOException {
+        if (!value.isIntegralNumber() || !value.canConvertToLong() || value.asLong() < 0) {
+            throw new IOException("Invalid board sequence");
+        }
+        return value.asLong();
+    }
+
+    private HttpRequest.Builder request(String path) {
+        return HttpRequest.newBuilder(URI.create(boardUri.toString() + path))
+                .header("Authorization", authorization).timeout(REQUEST_TIMEOUT).GET();
+    }
+
+    @Override
+    public void close() {
+        synchronized (this) {
+            worker.shutdown();
+        }
+        worker.close();
+    }
+
+    public record State(long cursor, List<JsonNode> strokes) {
+    }
+
+    public final class Subscription implements AutoCloseable {
+
+        private final InputStream body;
+        private final CompletableFuture<Void> ready = new CompletableFuture<>();
+        private final CompletableFuture<Void> ended = new CompletableFuture<>();
+
+        private Subscription(InputStream body, Consumer<String> onComment) {
+            this.body = body;
+            Thread.startVirtualThread(() -> readStream(onComment));
+        }
+
+        /** Completes after the catch-up triggered by the SSE ready frame. */
+        public CompletableFuture<Void> ready() {
+            return ready;
+        }
+
+        public CompletableFuture<Void> ended() {
+            return ended;
+        }
+
+        private void readStream(Consumer<String> onComment) {
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8))) {
+                String event = "";
+                boolean hasData = false;
+                for (String line; (line = reader.readLine()) != null;) {
+                    if (line.isEmpty()) {
+                        if (hasData) {
+                            onEvent(event);
+                        }
+                        event = "";
+                        hasData = false;
+                    } else if (line.startsWith("event:")) {
+                        event = line.substring("event:".length()).stripLeading();
+                    } else if (line.equals("data") || line.startsWith("data:")) {
+                        hasData = true;
+                    } else if (line.startsWith(":")) {
+                        onComment.accept(line.substring(1));
+                    }
+                }
+                ended.complete(null);
+            } catch (IOException | RuntimeException exception) {
+                ready.completeExceptionally(exception);
+                ended.completeExceptionally(exception);
+            } finally {
+                ready.completeExceptionally(new IOException("Board stream ended before becoming ready"));
+            }
+        }
+
+        private void onEvent(String event) {
+            switch (event) {
+                case "ready" -> periodicCheck().whenComplete((unused, failure) -> {
+                    if (failure == null) {
+                        ready.complete(null);
+                    } else {
+                        ready.completeExceptionally(failure);
+                    }
+                });
+                case BoardEvent.STROKE_ADDED, BoardEvent.BOARD_CLEARED -> periodicCheck();
+                default -> {
+                    // Unknown stream frames do not trigger catch-up.
+                }
+            }
+        }
+
+        @Override
+        public void close() throws IOException {
+            body.close();
+        }
+    }
+}
