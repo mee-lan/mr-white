@@ -66,7 +66,7 @@ Dependencies — P05-M01 and P04-M04.
 | Task | State | Work and deliverable |
 | --- | --- | --- |
 | P05-M02-T01 | review | Connect browser live recovery to verified catch-up while retaining independent pinned history and the local save queue. |
-| P05-M02-T02 | backlog | Test reconnect, missed final notices, paged recovery, optimistic-save reconciliation, and access loss. |
+| P05-M02-T02 | review | Test reconnect, missed final notices, paged recovery, optimistic-save reconciliation, and access loss. |
 
 **Technical approach and trade-offs.** Reuse one durable apply path. A known authoritative board read can establish its represented cursor. Define sequence-based reconciliation before implementation so POST receipts and caught-up events do not draw twice.
 
@@ -87,6 +87,10 @@ From `frontend/`, run `npm run test:e2e -- --grep 'periodic catch-up recovers a 
 **T01 verification on 10 December 2026.** The missed-notice regression passed. The first tick applied the stroke, and the second read from cursor 1 left exactly one stroke on the original stream. The History scenario kept the previous drawing pinned. The lost-receipt scenario hid the uncertain preview while another queued stroke remained visible, and retry reused the original key. The full Chromium suite passed 11 tests. Maven verify passed 40 tests with zero Checkstyle violations.
 
 The first browser run after wiring catch-up returned HTTP 403 on editor saves. Catch-up now returns a refreshed CSRF token for an existing session. A backend integration check verifies that the token permits a write and that a request without a session receives no session cookie. [CSRF contract](../api.md#catch-up-on-committed-events)
+
+**T02 verification on 10 December 2026.** The focused recovery checks and all 13 tests in the full browser suite passed with Chromium, Spring, and real PostgreSQL. The reconnect test closes the original SSE connection, commits a two-page backlog with a clear while disconnected, and opens a new stream. The browser reads from cursors 1 and 101, keeps version 1 pinned, and shows the two post-clear strokes on Return to live. A separate test injects a transient HTTP 503 and confirms the next check uses the same cursor. Revoking the viewer's actual membership returns HTTP 403 and removes both live and pinned board data from view.
+
+The regression suite also verifies that the missed final notice recovers exactly once and that Retry save reuses the lost receipt's key and allows the remaining queue to settle. [Browser tests](../../frontend/e2e/live-board.spec.ts) · [Browser devlog](../devlog/2026-12-10-browser-durable-recovery.md)
 
 <a id="p05-m03"></a>
 
@@ -130,7 +134,7 @@ Excluded — Hosting-provider selection, public onboarding, permanent event-stre
 
 ## Decisions and next action
 
-P05-M02-T02 extends browser verification to reconnect, paged recovery, optimistic-save reconciliation, and access loss. P05-M03 owns Redis fan-out.
+Review and integrate P05-M02. The next implementation task is P05-M03-T01, which adds Redis notices across two app instances using the same PostgreSQL database.
 
 ## Change record
 
@@ -139,6 +143,7 @@ P05-M02-T02 extends browser verification to reconnect, paged recovery, optimisti
 | 2026-12-07 | Establish P05 milestone IDs and this phase ledger. | Owner-approved consolidation. See [migration record](../devlog/documentation-consolidation.md). |
 | 2026-12-10 | Implement the approved P05-M01 cursor contract and verify it locally. | See [ADR 0007](../adr/0007-recover-from-the-board-event-log.md) and the evidence above. |
 | 2026-12-10 | Verify the P05-M01 merge and start the browser recovery regression. | [PR #16](https://github.com/mee-lan/mr-white/pull/16) merged at `a01c8ec`. |
+| 2026-12-10 | Implement browser durable catch-up and validate missed notices, reconnect, and access loss. | [Browser recovery evidence](#p05-m02) |
 
 ## Legacy acceptance cross-reference
 
