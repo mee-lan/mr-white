@@ -33,9 +33,9 @@ Fork creation copies parent events through the selected sequence into a new boar
 
 ## Live delivery and browser history
 
-An AFTER_COMMIT listener forwards `StrokeAdded` and `BoardCleared` notices to local SSE subscribers. The stream sends ready on subscription and has a five-minute lifetime. The browser refreshes board state on ready or notices, coalescing reads. Historical rendering stays separate from the live cache and ignores obsolete selections.
+An AFTER_COMMIT listener forwards `StrokeAdded` and `BoardCleared` notices to local SSE subscribers. The stream sends ready on subscription and has a five-minute lifetime. Historical rendering stays separate from the live cache and ignores obsolete selections.
 
-The catch-up endpoint reads membership, the committed head, and up to 100 ordered events from one PostgreSQL statement snapshot. The Java watcher uses SSE readiness, notices, and a two-second periodic check to request catch-up. One worker applies contiguous events and advances the cursor after each application. Reopening the stream on the same watcher retains that cursor. P05-M02 owns browser cursor integration and P05-M03 owns Redis fan-out. [Durable catch-up decision](adr/0007-recover-from-the-board-event-log.md)
+The catch-up endpoint reads membership, the committed head, and up to 100 ordered events from one PostgreSQL statement snapshot. The Java watcher and browser request catch-up on SSE readiness, notices, and a two-second periodic check. The browser starts at the sequence represented by its initial full board read. It shares one read/write order for CSRF and reconciliation, applies each contiguous page to the live cache, and retains the cursor when the stream reconnects. A catch-up read refreshes the CSRF token for an existing session. P05-M03 owns Redis fan-out. [Durable catch-up decision](adr/0007-recover-from-the-board-event-log.md)
 
 ## Build and operation boundaries
 

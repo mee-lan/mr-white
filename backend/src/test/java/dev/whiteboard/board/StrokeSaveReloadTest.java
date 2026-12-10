@@ -136,6 +136,7 @@ class StrokeSaveReloadTest {
                     .isEqualTo("integer");
             assertThat(stream.at("/responses/200/content").has("text/event-stream")).isTrue();
             assertThat(Stream.of("200", "400", "401", "403", "404")).allMatch(catchUp.path("responses")::has);
+            assertThat(catchUp.at("/responses/200/headers").has(CSRF_HEADER)).isTrue();
             assertThat(catchUp.path("parameters").toString()).contains("afterSequence");
             assertThat(document.at("/components/schemas/CatchUpPage/properties/headSequence/type").asString())
                     .isEqualTo("integer");
@@ -636,6 +637,30 @@ class StrokeSaveReloadTest {
                         .findFirst().orElseThrow().substring("data:".length());
                 JSONAssert.assertEquals(STROKE, payload, JSONCompareMode.STRICT_ORDER);
             }
+        }
+    }
+
+    @Test
+    @Timeout(20)
+    void catchUpRefreshesCsrfForAnExistingSession() throws Exception {
+        UUID boardId = createBoard();
+        HttpRequest request = catchUpRequest(boardId, "0")
+                .header("Authorization", basicAuthorization("maya", MAYA_PASSWORD)).build();
+
+        try (HttpClient editor = clientWithCookies(); HttpClient stateless = HttpClient.newHttpClient()) {
+            HttpResponse<Void> withoutSession = stateless.send(request, HttpResponse.BodyHandlers.discarding());
+            assertThat(withoutSession.statusCode()).isEqualTo(200);
+            assertThat(withoutSession.headers().firstValue(CSRF_HEADER)).isEmpty();
+            assertThat(withoutSession.headers().firstValue("Set-Cookie")).isEmpty();
+
+            loadCsrfToken(editor, boardId, "maya", MAYA_PASSWORD);
+            HttpResponse<Void> page = editor.send(request, HttpResponse.BodyHandlers.discarding());
+            assertThat(page.statusCode()).isEqualTo(200);
+            String token = page.headers().firstValue(CSRF_HEADER).orElseThrow();
+            HttpResponse<String> saved = editor.send(saveStrokeRequest(boardId, STROKE, token),
+                    HttpResponse.BodyHandlers.ofString());
+            assertThat(saved.statusCode()).isEqualTo(201);
+            JSONAssert.assertEquals("{\"sequence\":1}", saved.body(), JSONCompareMode.STRICT);
         }
     }
 

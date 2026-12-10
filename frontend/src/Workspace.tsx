@@ -101,7 +101,7 @@ export function Workspace({ boardId }: { boardId: string }) {
   const replayArt = newerVersion ? (dark ? replayNewerDark : replayNewerLight) : (dark ? replayDark : replayLight);
   const editor = board?.role === 'EDITOR';
   const canClear = editor && !history && !!board.strokes.length && !pending.length;
-  const clearSequences = history && history.displayed.headSequence > (board?.headSequence ?? 0)
+  const clearSequences = history && history.displayed.headSequence > (board?.displayedSequence ?? 0)
     ? history.displayed.clearSequences : board?.clearSequences;
   const unavailable = readError === 401 ? 'Sign in to open the board'
     : readError === 403 ? 'Access denied'
@@ -210,7 +210,7 @@ export function Workspace({ boardId }: { boardId: string }) {
       </header>
 
       {displayed && <BoardCanvas key={boardId} strokes={displayed.strokes}
-        pending={pending.filter(entry => entry.kind === 'stroke')}
+        pending={history ? [] : pending.filter(entry => entry.kind === 'stroke').filter(entry => !entry.hidePreview)}
         editable={editor && !history && !clearPending && !clearOpen} dark={dark} emptyHint={emptyHint}
         onStroke={stroke => session.current?.save(stroke)} />}
 

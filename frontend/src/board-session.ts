@@ -1,8 +1,8 @@
-import { boardApi, BoardHttpError, type Board, type Stroke } from './board-api';
+import { boardApi, BoardHttpError, type Board, type CatchUpPage, type Stroke } from './board-api';
 
 type BoardAction = { kind: 'stroke'; stroke: Stroke } | { kind: 'clear' };
 
-type PendingAction = BoardAction & { key: string } & (
+type PendingAction = BoardAction & { key: string; hidePreview?: boolean } & (
   | { phase: 'queued' | 'saving' | 'failed' | 'unconfirmed' }
   | { phase: 'accepted'; sequence: number }
 );
@@ -35,6 +35,53 @@ export function forkableSequence(state: BoardSessionState) {
   if (state.board?.role === 'EDITOR' && !state.pending.length && state.history?.phase === 'ready') {
     return state.history.displayed.displayedSequence;
   }
+}
+
+function reconcile(pending: PendingAction[], cursor: number) {
+  return pending.filter(entry => entry.phase !== 'accepted' || entry.sequence > cursor);
+}
+
+function applyPage(board: Board, page: CatchUpPage, target: number): Board {
+  const start = board.displayedSequence;
+  if (!Number.isSafeInteger(page.headSequence) || page.headSequence < target
+    || target < start || !Array.isArray(page.events)) {
+    throw new Error('Invalid catch-up page');
+  }
+  let cursor = start;
+  let strokes = board.strokes;
+  let newClears: number[] | undefined;
+  for (const event of page.events) {
+    if (!Number.isSafeInteger(event.sequence) || event.sequence !== cursor + 1
+      || event.sequence > page.headSequence) {
+      throw new Error('Noncontiguous catch-up page');
+    }
+    if (event.sequence > target) break;
+
+    switch (event.type) {
+      case 'StrokeAdded': {
+        const stroke = event.payload;
+        if (!stroke || !Array.isArray(stroke.points) || !stroke.points.length
+          || !stroke.points.every(point => point && Number.isFinite(point.x) && Number.isFinite(point.y))
+          || typeof stroke.color !== 'string' || !Number.isFinite(stroke.width) || stroke.width <= 0) {
+          throw new Error('Invalid stroke in catch-up page');
+        }
+        if (strokes === board.strokes) strokes = [...strokes];
+        strokes.push(stroke);
+        break;
+      }
+      case 'BoardCleared':
+        strokes = [];
+        (newClears ??= [...(board.clearSequences ?? [])]).push(event.sequence);
+        break;
+      default:
+        throw new Error('Unknown event in catch-up page');
+    }
+    cursor = event.sequence;
+  }
+  if (cursor === start && cursor < target) throw new Error('Empty catch-up page before head');
+  if (cursor === start && page.headSequence <= board.headSequence) return board;
+  return { ...board, strokes, clearSequences: newClears ?? board.clearSequences, displayedSequence: cursor,
+    headSequence: Math.max(board.headSequence, page.headSequence) };
 }
 
 export function startBoardSession(boardId: string, publish: (state: BoardSessionState) => void) {
@@ -71,17 +118,30 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
     };
   }
 
-  async function read() {
-    const returning = state.history?.phase === 'returning' ? state.history : null;
+  function applyLiveBoard(board: Board) {
+    if (board === state.board) return;
+    update({ board, pending: reconcile(state.pending, board.displayedSequence) });
+  }
+
+  async function readBoard() {
     const response = await api.read();
     if (controller.signal.aborted) return;
     csrf = response.csrf;
-    const pending = state.pending.filter(entry =>
-      entry.phase !== 'accepted' || entry.sequence > response.value.headSequence);
-    update({
-      board: response.value, readError: null, pending,
-      history: returning && returning === state.history ? null : state.history,
-    });
+    applyLiveBoard(response.value);
+    connect();
+  }
+
+  async function catchUp(board: Board) {
+    let target: number | undefined;
+    do {
+      const { value: page, csrf: token } = await api.catchUp(board.displayedSequence);
+      if (controller.signal.aborted) return;
+      csrf = token;
+      // Finish the observed prefix even if more events arrive while paging.
+      target ??= page.headSequence;
+      board = applyPage(board, page, target);
+      applyLiveBoard(board);
+    } while (board.displayedSequence < target);
     connect();
   }
 
@@ -90,6 +150,7 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
     stream = null;
     streamReady = false;
     csrf = null;
+    wantsRead = false;
     historyToRead = null;
     update({ board: null, history: null, pending: [], readError: status, connection: 'reconnecting' });
   }
@@ -101,7 +162,7 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
       csrf = response.csrf;
       if (selection !== state.history) return;
       update({ history: { ...selection, phase: 'ready', displayed: response.value } });
-      if (response.value.headSequence > (state.board?.headSequence ?? 0)) wantsRead = true;
+      if (response.value.headSequence > (state.board?.displayedSequence ?? 0)) wantsRead = true;
     } catch (error) {
       if (selection !== state.history || controller.signal.aborted) return;
       if (error instanceof BoardHttpError && (error.status === 401 || error.status === 403)) {
@@ -121,11 +182,21 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
         continue;
       }
       wantsRead = false;
+      const returning = state.history?.phase === 'returning' ? state.history : null;
       try {
-        await read();
-        if (streamReady && !wantsRead) update({ connection: 'live' });
+        if (state.board) {
+          await catchUp(state.board);
+        } else {
+          await readBoard();
+        }
+        const history = returning && returning === state.history ? null : state.history;
+        const connection = streamReady && !wantsRead ? 'live' : state.connection;
+        if (state.readError !== null || history !== state.history || connection !== state.connection) {
+          update({ readError: null, history, connection });
+        }
       } catch (error) {
         if (controller.signal.aborted) return;
+        csrf = null;
         const status = error instanceof BoardHttpError ? error.status : 503;
         if (status === 401 || status === 403 || status === 404) {
           loseAccess(status);
@@ -157,24 +228,26 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
   }
 
   function updatePending(entry: PendingAction) {
-    update({ pending: state.pending.map(item => item.key === entry.key ? entry : item) });
+    const pending = state.pending.map(item => item.key === entry.key ? entry : item);
+    update({ pending: reconcile(pending, state.board?.displayedSequence ?? 0) });
   }
 
   async function submit(action: PendingAction, isRetry: boolean) {
     updatePending({ ...action, phase: 'saving' });
     let sent = false;
     try {
-      if (isRetry || !csrf) await read();
+      if (isRetry || !csrf) await readBoard();
       if (!csrf || state.board?.role !== 'EDITOR') throw new Error('The board cannot accept this action.');
       sent = true;
       const receipt = action.kind === 'clear' ? await api.clear(action.key, csrf) : await api.save(action.stroke, action.key, csrf);
       csrf = receipt.csrf;
-      updatePending({ ...action, phase: 'accepted', sequence: receipt.value.sequence });
+      updatePending({ ...action, phase: 'accepted', sequence: receipt.value.sequence, hidePreview: false });
       wantsRead = true;
       return true;
     } catch (error) {
       const rejected = error instanceof BoardHttpError && error.status >= 400 && error.status < 500;
-      updatePending({ ...action, phase: !sent || rejected ? 'failed' : 'unconfirmed' });
+      const phase = !sent || rejected ? 'failed' : 'unconfirmed';
+      updatePending({ ...action, phase, hidePreview: action.hidePreview || phase === 'unconfirmed' });
       return false;
     }
   }
@@ -210,7 +283,7 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
     let sent = false;
     try {
       await reading;
-      if (!csrf) await read();
+      if (!csrf) await readBoard();
       if (!csrf || forkableSequence(state) !== sequence) return { kind: 'rejected' };
       sent = true;
       const created = await api.fork(sequence, csrf);
@@ -228,6 +301,9 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
   }
 
   refresh();
+  const periodic = window.setInterval(() => {
+    if (state.board) refresh();
+  }, 2000);
   return {
     refresh,
     fork,
@@ -264,6 +340,7 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
     },
     close() {
       controller.abort();
+      window.clearInterval(periodic);
       stream?.close();
     },
   };

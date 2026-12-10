@@ -14,7 +14,7 @@ The [generated OpenAPI JSON](http://localhost:8080/v3/api-docs) comes from the S
 
 Use HTTP Basic credentials on every request. An `EDITOR` can read, subscribe, save strokes, clear the live board, and fork. A `VIEWER` can read and subscribe. Roles are assigned per board.
 
-For writes, get a token from a successful board read. Keep its session cookie and send it with the `X-CSRF-TOKEN` header and Basic credentials. Use the token from a successful write for the next write, or load the board again to get a fresh token. In the examples, `board.cookies` holds the session and `$CSRF_TOKEN` is the token value copied from the preceding response.
+For writes, get a token from a successful board read. Keep its session cookie and send it with the `X-CSRF-TOKEN` header and Basic credentials. Use the fresh token from a successful write or a later catch-up read in the same session. In the examples, `board.cookies` holds the session and `$CSRF_TOKEN` is the token value copied from the preceding response.
 
 ## Read a board
 
@@ -157,6 +157,8 @@ curl --user lee 'http://localhost:8080/boards/<board-id>/catch-up?afterSequence=
 
 Events arrive in ascending sequence. Apply them in order and send the last successfully applied sequence as the next cursor. A request at the committed head returns `200` with that head and an empty `events` array. An SSE frame can prompt a catch-up read. A periodic check also recovers events when a final frame is missed and the stream stays open.
 
+A successful catch-up read returns `X-CSRF-TOKEN` when the caller supplies an existing session cookie. A client can start a session and obtain its first token with a full board read.
+
 | Status | Condition |
 | --- | --- |
 | `400` | The board ID is malformed, or the cursor is missing, malformed, negative, or outside the signed 64-bit integer range. |
@@ -190,7 +192,7 @@ event:BoardCleared
 data:{}
 ```
 
-The stream delivers new events on the connected application instance and lasts up to five minutes. After reconnecting, the Java watcher uses the catch-up endpoint from its last applied cursor. The browser refreshes the board view.
+The stream delivers new events on the connected application instance and lasts up to five minutes. After reconnecting, the Java watcher and browser use the catch-up endpoint from their last applied cursor.
 
 | Status | Condition |
 | --- | --- |

@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { Stroke } from '../src/board-api';
+import { interruptibleStream } from './recovery-stream';
 
 const boardId = '11111111-1111-4111-8111-111111111111';
 const touchBoardId = '22222222-2222-4222-8222-222222222222';
@@ -12,16 +13,22 @@ const touchPanBoardId = '77777777-7777-4777-8777-777777777777';
 const clearBoardId = '88888888-8888-4888-8888-888888888888';
 const forkBoardId = '99999999-9999-4999-8999-999999999999';
 const sharedBoardId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const recoveryBoardId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const reconnectBoardId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const accessBoardId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 
-test.beforeAll(() => {
+function runFixtureSql(sql: string) {
   const database = process.env.WHITEBOARD_E2E_DB;
   if (!database) throw new Error('Run this test with npm run test:e2e.');
   execFileSync('docker', ['exec', '-i', database, 'psql', '-v', 'ON_ERROR_STOP=1',
-    '-U', 'whiteboard', '-d', 'whiteboard'], {
-    input: `
+    '-U', 'whiteboard', '-d', 'whiteboard'], { input: sql });
+}
+
+test.beforeAll(() => {
+  runFixtureSql(`
       INSERT INTO whiteboard.boards (id) VALUES ('${boardId}'), ('${touchBoardId}'), ('${historyBoardId}'),
         ('${queueBoardId}'), ('${edgeBoardId}'), ('${panBoardId}'), ('${touchPanBoardId}'), ('${clearBoardId}'),
-        ('${forkBoardId}'), ('${sharedBoardId}')
+        ('${forkBoardId}'), ('${sharedBoardId}'), ('${recoveryBoardId}'), ('${reconnectBoardId}'), ('${accessBoardId}')
       ON CONFLICT DO NOTHING;
       INSERT INTO whiteboard.board_memberships (board_id, username, role)
       VALUES ('${boardId}', 'maya', 'EDITOR'), ('${boardId}', 'lee', 'VIEWER'),
@@ -31,9 +38,10 @@ test.beforeAll(() => {
              ('${panBoardId}', 'lee', 'VIEWER'), ('${touchPanBoardId}', 'maya', 'EDITOR'),
              ('${clearBoardId}', 'maya', 'EDITOR'), ('${clearBoardId}', 'lee', 'VIEWER'),
              ('${forkBoardId}', 'maya', 'EDITOR'), ('${forkBoardId}', 'lee', 'VIEWER'),
-             ('${sharedBoardId}', 'maya', 'EDITOR'), ('${sharedBoardId}', 'lee', 'EDITOR') ON CONFLICT DO NOTHING;
-    `,
-  });
+             ('${sharedBoardId}', 'maya', 'EDITOR'), ('${sharedBoardId}', 'lee', 'EDITOR'),
+             ('${recoveryBoardId}', 'maya', 'EDITOR'), ('${recoveryBoardId}', 'lee', 'VIEWER'),
+             ('${reconnectBoardId}', 'lee', 'VIEWER'), ('${accessBoardId}', 'lee', 'VIEWER') ON CONFLICT DO NOTHING;
+  `);
 });
 
 test('history stays pinned as live advances and Return to live restores the latest board', async ({ browser, baseURL }, testInfo) => {
@@ -159,6 +167,226 @@ async function drag(page: Page, from: [number, number], to: [number, number]) {
   await page.mouse.move(...to, { steps: 5 });
   await page.mouse.up();
 }
+
+test('periodic catch-up recovers a missed final stroke on the same browser stream', async ({ browser, baseURL }) => {
+  const editor = await browser.newContext({ baseURL,
+    httpCredentials: { username: 'maya', password: process.env.WHITEBOARD_MAYA_PASSWORD! },
+  });
+  const viewer = await browser.newContext({ baseURL,
+    httpCredentials: { username: 'lee', password: process.env.WHITEBOARD_LEE_PASSWORD! },
+  });
+  const boardURL = `/boards/${recoveryBoardId}`;
+  const workspace = `/workspace/${recoveryBoardId}`;
+  type ObservedStream = {
+    source: EventSource | null;
+    subscriptions: number;
+    ready: number;
+    errors: number;
+    suppressed: string[];
+  };
+  try {
+    const maya = await editor.newPage();
+    const lee = await viewer.newPage();
+    await lee.addInitScript(eventsPath => {
+      const observed: ObservedStream = { source: null, subscriptions: 0, ready: 0, errors: 0, suppressed: [] };
+      Object.assign(window, { recoveryStream: observed });
+      window.EventSource = class extends EventSource {
+        constructor(url: string | URL, init?: EventSourceInit) {
+          super(url, init);
+          if (new URL(this.url).pathname !== eventsPath) return;
+          observed.source = this;
+          observed.subscriptions++;
+          this.addEventListener('ready', () => { observed.ready++; });
+          this.addEventListener('error', () => { observed.errors++; });
+          this.addEventListener('StrokeAdded', event => {
+            const sequence = (event as MessageEvent).lastEventId;
+            if (sequence !== '1') return;
+            // Drop this notice before the app sees it while leaving the native stream open.
+            observed.suppressed.push(sequence);
+            event.stopImmediatePropagation();
+          });
+        }
+      };
+    }, `${boardURL}/events`);
+    await freezeBrowserClock(lee);
+    await Promise.all([maya.goto(workspace), lee.goto(workspace)]);
+    await expect(maya.getByRole('button', { name: 'Live, version 0' })).toBeVisible();
+    await expect(lee.getByRole('button', { name: 'Live, version 0' })).toBeVisible();
+
+    const streamState = () => lee.evaluate(() => {
+      const { source, ...observed } = (window as typeof window & { recoveryStream: ObservedStream }).recoveryStream;
+      return { ...observed, open: source?.readyState === EventSource.OPEN };
+    });
+    const catchUpCursors: string[] = [];
+    lee.on('response', response => {
+      const url = new URL(response.url());
+      if (url.pathname === `${boardURL}/catch-up` && response.ok()) {
+        catchUpCursors.push(url.searchParams.get('afterSequence') ?? '');
+      }
+    });
+
+    const save = maya.waitForResponse(response =>
+      response.request().method() === 'POST' && new URL(response.url()).pathname === `${boardURL}/strokes`);
+    await drag(maya, [500, 405], [500, 490]);
+    const receipt = await save;
+    expect(receipt.status()).toBe(201);
+    expect(await receipt.json()).toEqual({ sequence: 1 });
+    const committed = await editor.request.get(boardURL);
+    expect(committed.ok()).toBe(true);
+    expect(await committed.json()).toMatchObject({ headSequence: 1, strokes: [receipt.request().postDataJSON()] });
+
+    const connection = { subscriptions: 1, ready: 1, errors: 0, suppressed: ['1'], open: true };
+    await expect.poll(streamState).toEqual(connection);
+    const drawing = lee.getByRole('img', { name: /Whiteboard drawing/ });
+    await expect(drawing).toHaveAccessibleName('Whiteboard drawing, 0 strokes');
+    expect(catchUpCursors).toEqual([]);
+
+    await lee.clock.runFor(2000);
+    await expect(lee.getByRole('button', { name: 'Live, version 1' }),
+      'the first periodic check applies the stroke whose SSE notice was dropped').toBeVisible();
+    await expect(drawing).toHaveAccessibleName('Whiteboard drawing, 1 stroke');
+    expect(catchUpCursors).toEqual(['0']);
+
+    await lee.clock.runFor(2000);
+    await expect.poll(() => catchUpCursors).toEqual(['0', '1']);
+    await expect(drawing).toHaveAccessibleName('Whiteboard drawing, 1 stroke');
+    expect(await streamState()).toEqual(connection);
+  } finally {
+    await Promise.all([editor.close(), viewer.close()]);
+  }
+});
+
+test('reopening SSE recovers two committed pages and leaves History pinned', async ({ browser, baseURL }) => {
+  const boardURL = `/boards/${reconnectBoardId}`;
+  const fixtureStroke = { points: [{ x: 410, y: 350 }, { x: 410, y: 460 }], color: '#0000ff', width: 4 };
+  runFixtureSql(`
+    BEGIN;
+    INSERT INTO whiteboard.board_events (board_id, sequence, event_type, payload)
+      VALUES ('${reconnectBoardId}', 1, 'StrokeAdded', '${JSON.stringify(fixtureStroke)}'::jsonb);
+    UPDATE whiteboard.boards SET last_sequence = 1 WHERE id = '${reconnectBoardId}';
+    COMMIT;
+  `);
+  const proxy = await interruptibleStream(baseURL!, `${boardURL}/events`);
+  const viewer = await browser.newContext({ baseURL: proxy.url,
+    httpCredentials: { username: 'lee', password: process.env.WHITEBOARD_LEE_PASSWORD! },
+  });
+  try {
+    const lee = await viewer.newPage();
+    await freezeBrowserClock(lee);
+    await lee.goto(`/workspace/${reconnectBoardId}`);
+    await expect(lee.getByRole('button', { name: 'Live, version 1' })).toBeVisible();
+    await lee.getByRole('button', { name: 'Open History' }).press('Enter');
+    await lee.getByRole('button', { name: /^Version 1,/ }).press('Enter');
+    await expect(lee.getByRole('button', { name: 'Viewing version 1, latest version 1' })).toBeVisible();
+    const drawing = lee.getByRole('img', { name: /Whiteboard drawing/ });
+    await expect(drawing).toHaveAccessibleName('Whiteboard drawing, 1 stroke');
+
+    const cursors: string[] = [];
+    lee.on('response', response => {
+      const url = new URL(response.url());
+      const cursor = url.searchParams.get('afterSequence');
+      if (response.ok() && url.pathname === `${boardURL}/catch-up` && cursor !== null) cursors.push(cursor);
+    });
+    proxy.disconnect();
+    await expect(lee.getByRole('status').getByText('Reconnecting', { exact: true })).toBeVisible();
+    // Populate the real event log atomically while the viewer is disconnected.
+    runFixtureSql(`
+      BEGIN;
+      INSERT INTO whiteboard.board_events (board_id, sequence, event_type, payload)
+      SELECT '${reconnectBoardId}', seq, CASE WHEN seq = 103 THEN 'BoardCleared' ELSE 'StrokeAdded' END,
+        CASE WHEN seq = 103 THEN '{}'::jsonb
+          ELSE jsonb_build_object(
+            'points', jsonb_build_array(jsonb_build_object('x', 10 * seq - 430, 'y', 410),
+                                        jsonb_build_object('x', 10 * seq - 430, 'y', 480)),
+            'color', '#990000', 'width', 4)
+        END
+      FROM generate_series(2, 105) AS seq;
+      UPDATE whiteboard.boards SET last_sequence = 105 WHERE id = '${reconnectBoardId}';
+      COMMIT;
+    `);
+    expect(cursors).toEqual([]);
+    proxy.resume();
+    await expect.poll(() => cursors, { timeout: 10000 }).toEqual(['1', '101']);
+    expect(proxy.streamCount()).toBe(2);
+    await expect(lee.getByRole('button', { name: 'Viewing version 1, latest version 105' })).toBeVisible();
+    await expect(drawing).toHaveAccessibleName('Whiteboard drawing, 1 stroke');
+    await expect(lee.getByRole('button', { name: /^Version 103, Board cleared/ })).toBeVisible();
+
+    const fresh = await viewer.request.get(boardURL);
+    expect(fresh.ok()).toBe(true);
+    expect(await fresh.json()).toMatchObject({ headSequence: 105, displayedSequence: 105,
+      strokes: [610, 620].map(x => ({ points: [{ x, y: 410 }, { x, y: 480 }], color: '#990000', width: 4 })),
+    });
+    await lee.getByRole('button', { name: 'Return to live' }).press('Enter');
+    await expect(lee.getByRole('button', { name: 'Live, version 105' })).toBeVisible();
+    await expect(drawing).toHaveAccessibleName('Whiteboard drawing, 2 strokes');
+    await lee.clock.runFor(50);
+    for (const x of [610, 620]) {
+      await expect.poll(() => inkAt(drawing, x, 450)).toBeGreaterThan(0);
+    }
+    expect(await inkAt(drawing, 410, 425)).toBe(0);
+  } finally {
+    proxy.resume();
+    await viewer.close();
+    await proxy.close();
+  }
+});
+
+async function freezeBrowserClock(page: Page) {
+  await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+  await page.clock.pauseAt(new Date('2026-01-01T00:01:00Z'));
+}
+
+test('a failed catch-up keeps the cursor and lost access clears the pinned board', async ({ browser, baseURL }) => {
+  const viewer = await browser.newContext({ baseURL,
+    httpCredentials: { username: 'lee', password: process.env.WHITEBOARD_LEE_PASSWORD! },
+  });
+  const boardURL = `/boards/${accessBoardId}`;
+  try {
+    const lee = await viewer.newPage();
+    await freezeBrowserClock(lee);
+    await lee.goto(`/workspace/${accessBoardId}`);
+    await expect(lee.getByRole('button', { name: 'Live, version 0' })).toBeVisible();
+    const drawing = lee.getByRole('img', { name: /Whiteboard drawing/ });
+    const attempts: { cursor: string | null; status: number }[] = [];
+    lee.on('response', response => {
+      const url = new URL(response.url());
+      if (url.pathname === `${boardURL}/catch-up`) {
+        attempts.push({ cursor: url.searchParams.get('afterSequence'), status: response.status() });
+      }
+    });
+    runFixtureSql(`
+      BEGIN;
+      INSERT INTO whiteboard.board_events (board_id, sequence, event_type, payload)
+        VALUES ('${accessBoardId}', 1, 'StrokeAdded', '{"points":[{"x":500,"y":420}],"color":"#0000ff","width":4}');
+      UPDATE whiteboard.boards SET last_sequence = 1 WHERE id = '${accessBoardId}';
+      COMMIT;
+    `);
+
+    await lee.route(url => url.pathname === `${boardURL}/catch-up`,
+      route => route.fulfill({ status: 503 }), { times: 1 });
+    await lee.clock.runFor(2000);
+    await expect(lee.getByText('Board may be out of date')).toBeVisible();
+    await expect(drawing).toHaveAccessibleName('Whiteboard drawing, 0 strokes');
+    expect(attempts).toEqual([{ cursor: '0', status: 503 }]);
+    await lee.clock.runFor(2000);
+    await expect(lee.getByRole('button', { name: 'Live, version 1' })).toBeVisible();
+    await expect(drawing).toHaveAccessibleName('Whiteboard drawing, 1 stroke');
+    expect(attempts.at(-1)).toEqual({ cursor: '0', status: 200 });
+
+    await lee.getByRole('button', { name: 'Open History' }).press('Enter');
+    await lee.getByRole('button', { name: /^Version 1,/ }).press('Enter');
+    await expect(lee.getByRole('button', { name: 'Viewing version 1, latest version 1' })).toBeVisible();
+    runFixtureSql(`DELETE FROM whiteboard.board_memberships WHERE board_id = '${accessBoardId}' AND username = 'lee';`);
+    await lee.clock.runFor(2000);
+    await expect(lee.getByText('Access denied', { exact: true })).toBeVisible();
+    await expect(drawing).toHaveCount(0);
+    await expect(lee.getByRole('region', { name: 'History' })).toHaveCount(0);
+    expect(attempts.at(-1)).toEqual({ cursor: '1', status: 403 });
+  } finally {
+    await viewer.close();
+  }
+});
 
 test('two editors converge on both strokes after overlapping saves', async ({ browser, baseURL }) => {
   const editors = await Promise.all(['maya', 'lee'].map(username => browser.newContext({
@@ -659,6 +887,9 @@ test('retry after a lost touch save response preserves queued stroke order', asy
   });
   const saves: { key: string; body: string | null }[] = [];
   const boardURL = `/boards/${touchBoardId}`;
+  let holdCatchUp = false;
+  let releaseCatchUp!: () => void;
+  const catchUpGate = new Promise<void>(resolve => { releaseCatchUp = resolve; });
 
   try {
     const maya = await editor.newPage();
@@ -672,6 +903,10 @@ test('retry after a lost touch save response preserves queued stroke order', asy
     await expect(maya.getByRole('button', { name: 'Pen', exact: true })).toBeEnabled();
     await maya.getByRole('button', { name: 'Switch to dark theme' }).tap();
     await expect(maya.getByRole('button', { name: 'Switch to light theme' })).toBeVisible();
+    await maya.route(url => url.pathname === `${boardURL}/catch-up`, async route => {
+      if (holdCatchUp) await catchUpGate;
+      await route.continue();
+    });
     const input = await editor.newCDPSession(maya);
     const firstReply = new Promise<{ requestId: string; responseStatusCode?: number }>(
       resolve => input.once('Fetch.requestPaused', resolve),
@@ -682,17 +917,24 @@ test('retry after a lost touch save response preserves queued stroke order', asy
     await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     const reply = await firstReply;
     expect(reply.responseStatusCode).toBe(201);
+    holdCatchUp = true;
     // Drop Spring's successful response after the stroke has committed.
     await input.send('Fetch.failRequest', { requestId: reply.requestId, errorReason: 'Failed' });
     await input.send('Fetch.disable');
 
     await expect(maya.getByRole('status').getByText('Save unconfirmed')).toBeVisible();
+    const drawing = maya.getByRole('img', { name: /Whiteboard drawing/ });
+    await expect.poll(() => inkAt(drawing, 129, 406)).toBe(0);
     await maya.screenshot({ path: testInfo.outputPath('narrow-save-unconfirmed.png') });
     await input.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 200, y: 400, id: 2 }] });
     await input.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 240, y: 400, id: 2 }] });
     await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await expect.poll(() => inkAt(maya.getByRole('img', { name: /Whiteboard drawing/ }), 220, 400)).toBeGreaterThan(0);
+    expect(await inkAt(drawing, 129, 406)).toBe(0);
     expect(saves).toHaveLength(1);
+    releaseCatchUp();
+    await expect(drawing).toHaveAccessibleName('Whiteboard drawing, 1 stroke');
+    await expect.poll(() => inkAt(drawing, 129, 406)).toBeGreaterThan(0);
     const retry = await maya.getByRole('button', { name: 'Retry save' }).boundingBox();
     expect(retry).toBeTruthy();
     const tap = { x: retry!.x + retry!.width / 2, y: retry!.y + retry!.height / 2, id: 3 };
@@ -701,6 +943,7 @@ test('retry after a lost touch save response preserves queued stroke order', asy
     await expect.poll(() => saves.length).toBe(3);
     await expect(maya.getByRole('button', { name: 'Pen', exact: true })).toBeEnabled();
     await expect(maya.getByRole('img', { name: 'Whiteboard drawing, 2 strokes' })).toBeVisible();
+    await expect(maya.getByRole('button', { name: 'Clear board', exact: true })).toBeEnabled();
     expect(saves).toHaveLength(3);
     expect(saves[0].key).toBeTruthy();
     expect(saves[1]).toEqual(saves[0]);
@@ -711,6 +954,7 @@ test('retry after a lost touch save response preserves queued stroke order', asy
     expect(saved).toMatchObject({ headSequence: 2, displayedSequence: 2 });
     expect(saved.strokes).toEqual([JSON.parse(saves[0].body!), JSON.parse(saves[2].body!)]);
   } finally {
+    releaseCatchUp();
     await editor.close();
   }
 });

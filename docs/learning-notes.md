@@ -48,6 +48,12 @@ SSE keeps one HTTP response open so the server can send new strokes to board mem
 
 The stream's event ID is the board sequence. The PostgreSQL log still holds the history, which matters when a client misses an update or needs to inspect an earlier board state.
 
+## Recover a stroke when the stream stays open
+
+If the watcher has applied through sequence 7 and stroke 8 commits without an SSE notice, its periodic check asks for events after 7. It applies stroke 8 and advances the cursor. The next check asks after 8 and receives an empty page. The P5-C4 test proves the same SSE connection stayed open through both checks. [Recovery test](../backend/src/test/java/dev/whiteboard/board/StrokeSaveReloadTest.java)
+
+The committed head and each page come from one PostgreSQL statement. The write transaction also updates the head and appends the event together. Interview question: why use one read statement when writes are already atomic? PostgreSQL's default isolation can give two successive reads different snapshots if a save commits between them. One statement gives the head and page the same view. [Catch-up query](../backend/src/main/java/dev/whiteboard/board/BoardEventStore.java)
+
 ## Test the boundary that can fail
 
 The web startup test checks that Spring can start an HTTP server. The PostgreSQL startup test uses Testcontainers to start a fresh database, then checks that Flyway applied `V1` and created the `whiteboard` schema. Use the second test when the question is whether the app starts against an empty PostgreSQL database.
