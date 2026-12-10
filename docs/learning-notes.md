@@ -48,6 +48,12 @@ SSE keeps one HTTP response open so the server can send new strokes to board mem
 
 The stream's event ID is the board sequence. The PostgreSQL log still holds the history, which matters when a client misses an update or needs to inspect an earlier board state.
 
+## Fan out the notice after commit
+
+If Maya saves through A and Lee is connected to B, both instances receive the committed Redis notice and forward it to their own SSE subscribers for that board. A also uses the Redis subscriber path. A direct local send in Redis mode would give A's subscribers a second notice. [Commit listener](../backend/src/main/java/dev/whiteboard/board/CommittedBoardEvents.java) · [Redis fan-out decision](adr/0008-publish-committed-board-notices-with-redis.md)
+
+If Redis rejects the publication after PostgreSQL commits sequence 1, the save still returns sequence 1 and B can read the stroke from the shared log. When Maya retries that key through B, the existing event supplies the receipt and the board head stays at 1. [Two-instance integration checks](../backend/src/test/java/dev/whiteboard/board/CrossInstanceBoardUpdatesTest.java)
+
 ## Recover a stroke when the stream stays open
 
 If the watcher has applied through sequence 7 and stroke 8 commits without an SSE notice, its periodic check asks for events after 7. It applies stroke 8 and advances the cursor. The next check asks after 8 and receives an empty page. The P5-C4 test proves the same SSE connection stayed open through both checks. [Recovery test](../backend/src/test/java/dev/whiteboard/board/StrokeSaveReloadTest.java)

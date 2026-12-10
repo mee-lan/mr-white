@@ -115,6 +115,13 @@ For the automated check, run `CrossInstanceBoardUpdatesTest` in IntelliJ with JD
 ./backend/mvnw -f backend/pom.xml -B -Dtest=CrossInstanceBoardUpdatesTest test
 ```
 
+Run the P5-D1 and P5-D2 failover scenario by itself with the command below, or run the same test method from IntelliJ. It shuts down A, resumes the same Java watcher on B, and retries the first stroke through B using its original idempotency key.
+
+```sh
+./backend/mvnw -f backend/pom.xml -B \
+  '-Dtest=CrossInstanceBoardUpdatesTest#watcherRetainsItsCursorAfterInstanceLossAndRetryKeepsTheOriginalSequence' test
+```
+
 ## Generate a local board snapshot
 
 With the local PostgreSQL service running, use an existing board with at least two committed strokes. Replace `<board-id>` with its UUID. The `snapshot` profile generates one snapshot and runs without an HTTP server.
@@ -131,6 +138,18 @@ In IntelliJ IDEA, use a separate `WhiteboardApplication.main()` run configuratio
 ```
 
 Expect a log message that the snapshot at sequence `2` is available. A repeat leaves one snapshot for that board and cutoff. The command rejects nonpositive cutoffs, cutoffs that aren't multiples of the interval, and cutoffs above the committed head. With the normal app running, read versions `2` and `3` after the third stroke is saved. Both return the ordinary board response. In IntelliJ, run `BoardEventStoreTest.reconstructsHistoryFromSnapshotAndOnlyTheRequiredTail` to see the selected snapshot and verify that the event tail is empty at `2` and contains only event `3` at `3`.
+
+## Measure recovery and replay locally
+
+With JDK 21 and Docker available, run the opt-in measurement tests from the repository root. Testcontainers starts the PostgreSQL and Redis instances. The tests print the recovery samples and replay results with `P5-D3` or `P5-D4` at the start of each output line.
+
+```sh
+./backend/mvnw -f backend/pom.xml -B -Dwhiteboard.measureRecovery=true \
+  '-Dtest=StrokeSaveReloadTest#measuresMissedNoticeRecovery,CrossInstanceBoardUpdatesTest#measuresInstanceFailoverRecovery,BoardEventStoreTest#measuresFullAndSnapshotReplay' \
+  verify
+```
+
+In IntelliJ, run any of the selected methods as a JUnit test and add `-Dwhiteboard.measureRecovery=true` to its VM options. The [phase plan](docs/phases/05-durable-recovery.md#p05-m04) defines what each timing includes.
 
 ## Project direction and workflow
 

@@ -14,35 +14,51 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 import dev.whiteboard.WhiteboardApplication;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.skyscreamer.jsonassert.JSONAssert;
 import org.skyscreamer.jsonassert.JSONCompareMode;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.filter.OncePerRequestFilter;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
+import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 @Timeout(120)
 class CrossInstanceBoardUpdatesTest {
 
     private static final String STROKE = """
             {"points":[{"x":10,"y":20},{"x":30,"y":40}],"color":"#123456","width":4}
+            """;
+    private static final String SECOND_STROKE = """
+            {"points":[{"x":50,"y":60},{"x":70,"y":80}],"color":"#cc2222","width":3}
             """;
 
     @Test
@@ -147,6 +163,87 @@ class CrossInstanceBoardUpdatesTest {
         });
     }
 
+    @Test
+    void watcherRetainsItsCursorAfterInstanceLossAndRetryKeepsTheOriginalSequence() throws Exception {
+        verifyFailoverAndRetry(false);
+    }
+
+    @Test
+    @EnabledIfSystemProperty(named = "whiteboard.measureRecovery", matches = "true")
+    void measuresInstanceFailoverRecovery() throws Exception {
+        for (int run = 0; run < 5; run++) {
+            verifyFailoverAndRetry(true);
+        }
+    }
+
+    private void verifyFailoverAndRetry(boolean reportTiming) throws Exception {
+        withCluster(cluster -> {
+            JdbcTemplate jdbc = cluster.b().getBean(JdbcTemplate.class);
+            UUID board = createBoard(jdbc);
+            URI boardA = boardUri(cluster.a(), board);
+            URI boardB = boardUri(cluster.b(), board);
+            UUID originalKey = UUID.randomUUID();
+            long stoppedAt;
+
+            try (HttpClient editorA = editor(); HttpClient editorB = editor(); HttpClient viewer = HttpClient.newHttpClient();
+                    BoardWatcher watcher = new BoardWatcher(viewer, boardA,
+                            authorization("lee", StrokeSaveReloadTest.LEE_PASSWORD), false)) {
+                try (BoardWatcher.Subscription onA = watcher.connect()) {
+                    onA.ready().get(5, TimeUnit.SECONDS);
+                    assertSaveReceipt(saveStroke(editorA, boardA, originalKey));
+                    await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> assertDrawing(watcher, 1, STROKE));
+
+                    stoppedAt = System.nanoTime();
+                    cluster.a().close();
+                    onA.ended().handle((unused, failure) -> null).get(5, TimeUnit.SECONDS);
+                    assertThat(cluster.a().isActive()).isFalse();
+                }
+
+                assertSaveReceipt(saveStroke(editorB, boardB, UUID.randomUUID(), SECOND_STROKE), 2);
+                assertDrawing(watcher, 1, STROKE);
+
+                CatchUpRequests requestsOnB = cluster.b().getBean(CatchUpRequests.class);
+                assertThatThrownBy(() -> watcher.reconnectTo(boardUri(cluster.b(), UUID.randomUUID())))
+                        .isInstanceOf(IllegalArgumentException.class);
+                long reconnectAt = System.nanoTime();
+                try (BoardWatcher.Subscription onB = watcher.reconnectTo(boardB).get(5, TimeUnit.SECONDS)) {
+                    onB.ready().get(5, TimeUnit.SECONDS);
+                    long recoveredAt = System.nanoTime();
+                    assertThat(requestsOnB.cursors).as("first catch-up on B").startsWith("1");
+                    assertDrawing(watcher, 2, STROKE, SECOND_STROKE);
+                    assertCommittedCount(jdbc, board, 2L);
+
+                    HttpResponse<String> fresh = viewer.send(
+                            request(boardB, "lee", StrokeSaveReloadTest.LEE_PASSWORD).GET().build(),
+                            HttpResponse.BodyHandlers.ofString());
+                    assertThat(fresh.statusCode()).isEqualTo(200);
+                    var freshBoard = cluster.b().getBean(JsonMapper.class).readTree(fresh.body());
+                    BoardWatcher.State recovered = watcher.state().get(5, TimeUnit.SECONDS);
+                    assertThat(freshBoard.path("headSequence").asLong()).isEqualTo(recovered.cursor());
+                    JSONAssert.assertEquals(freshBoard.path("strokes").toString(), recovered.strokes().toString(),
+                            JSONCompareMode.STRICT);
+
+                    assertSaveReceipt(saveStroke(editorB, boardB, originalKey));
+                    assertCommittedCount(jdbc, board, 2L);
+                    watcher.periodicCheck().get(5, TimeUnit.SECONDS);
+                    assertThat(requestsOnB.cursors).as("catch-up after retry").endsWith("2");
+                    assertThat(watcher.state().get(5, TimeUnit.SECONDS)).isEqualTo(recovered);
+                    if (reportTiming) {
+                        System.out.printf(Locale.ROOT, "P5-D4 failover recovery_ms=%.3f reconnect_ms=%.3f%n",
+                                (recoveredAt - stoppedAt) / 1_000_000.0, (recoveredAt - reconnectAt) / 1_000_000.0);
+                    }
+                }
+            }
+        });
+    }
+
+    private void assertDrawing(BoardWatcher watcher, long cursor, String... strokes) throws Exception {
+        BoardWatcher.State state = watcher.state().get(5, TimeUnit.SECONDS);
+        assertThat(state.cursor()).isEqualTo(cursor);
+        JSONAssert.assertEquals("[" + String.join(",", strokes) + "]", state.strokes().toString(),
+                JSONCompareMode.STRICT);
+    }
+
     private void withCluster(ClusterScenario scenario) throws Exception {
         String channel = "whiteboard:test:" + UUID.randomUUID();
         try (PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17");
@@ -175,7 +272,7 @@ class CrossInstanceBoardUpdatesTest {
 
     private ConfigurableApplicationContext startInstance(PostgreSQLContainer postgres, GenericContainer<?> redis,
             String channel) {
-        return new SpringApplicationBuilder(WhiteboardApplication.class).run(
+        return new SpringApplicationBuilder(WhiteboardApplication.class, CatchUpTestConfiguration.class).run(
                 "--server.port=0", "--server.shutdown=immediate", "--spring.profiles.active=redis",
                 "--spring.datasource.url=" + postgres.getJdbcUrl(),
                 "--spring.datasource.username=" + postgres.getUsername(),
@@ -220,19 +317,28 @@ class CrossInstanceBoardUpdatesTest {
     }
 
     private HttpResponse<String> saveStroke(HttpClient editor, URI board, UUID key) throws IOException, InterruptedException {
+        return saveStroke(editor, board, key, STROKE);
+    }
+
+    private HttpResponse<String> saveStroke(HttpClient editor, URI board, UUID key, String stroke)
+            throws IOException, InterruptedException {
         HttpResponse<Void> read = editor.send(request(board, "maya", StrokeSaveReloadTest.MAYA_PASSWORD).GET().build(),
                 HttpResponse.BodyHandlers.discarding());
         assertThat(read.statusCode()).as("load board for CSRF token").isEqualTo(200);
         HttpRequest save = request(URI.create(board + "/strokes"), "maya", StrokeSaveReloadTest.MAYA_PASSWORD)
                 .header("Content-Type", "application/json").header("Idempotency-Key", key.toString())
                 .header("X-CSRF-TOKEN", read.headers().firstValue("X-CSRF-TOKEN").orElseThrow())
-                .POST(HttpRequest.BodyPublishers.ofString(STROKE)).build();
+                .POST(HttpRequest.BodyPublishers.ofString(stroke)).build();
         return editor.send(save, HttpResponse.BodyHandlers.ofString());
     }
 
     private void assertSaveReceipt(HttpResponse<String> saved) throws Exception {
+        assertSaveReceipt(saved, 1);
+    }
+
+    private void assertSaveReceipt(HttpResponse<String> saved, long sequence) throws Exception {
         assertThat(saved.statusCode()).isEqualTo(201);
-        JSONAssert.assertEquals("{\"sequence\":1}", saved.body(), JSONCompareMode.STRICT);
+        JSONAssert.assertEquals("{\"sequence\":%d}".formatted(sequence), saved.body(), JSONCompareMode.STRICT);
     }
 
     private void assertCommittedCount(JdbcTemplate jdbc, UUID board, long expected) {
@@ -248,16 +354,42 @@ class CrossInstanceBoardUpdatesTest {
     }
 
     private HttpRequest.Builder request(URI uri, String username, String password) {
+        return HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(5))
+                .header("Authorization", authorization(username, password));
+    }
+
+    private String authorization(String username, String password) {
         String credentials = Base64.getEncoder()
                 .encodeToString((username + ":" + password).getBytes(StandardCharsets.UTF_8));
-        return HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(5))
-                .header("Authorization", "Basic " + credentials);
+        return "Basic " + credentials;
     }
 
     private void assertStrokeNotice(List<String> frame) throws Exception {
         assertThat(frame).hasSize(3).startsWith("id:1", "event:StrokeAdded");
         assertThat(frame.getLast()).startsWith("data:");
         JSONAssert.assertEquals(STROKE, frame.getLast().substring("data:".length()), JSONCompareMode.STRICT);
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class CatchUpTestConfiguration {
+
+        @Bean
+        CatchUpRequests catchUpRequests() {
+            return new CatchUpRequests();
+        }
+    }
+
+    private static final class CatchUpRequests extends OncePerRequestFilter {
+        private final List<String> cursors = new CopyOnWriteArrayList<>();
+
+        @Override
+        protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+                throws ServletException, IOException {
+            if (request.getRequestURI().endsWith("/catch-up")) {
+                cursors.add(request.getParameter("afterSequence"));
+            }
+            chain.doFilter(request, response);
+        }
     }
 
     private static final class EventStream implements AutoCloseable {
