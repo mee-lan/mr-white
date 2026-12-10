@@ -54,6 +54,12 @@ If the watcher has applied through sequence 7 and stroke 8 commits without an SS
 
 The committed head and each page come from one PostgreSQL statement. The write transaction also updates the head and appends the event together. Interview question: why use one read statement when writes are already atomic? PostgreSQL's default isolation can give two successive reads different snapshots if a save commits between them. One statement gives the head and page the same view. [Catch-up query](../backend/src/main/java/dev/whiteboard/board/BoardEventStore.java)
 
+## Keep the live cursor independent from History
+
+If Lee views version 1 while live catch-up reaches version 105, History still shows version 1. The browser keeps that view separately and uses the last sequence applied to the live drawing as the next cursor. A failed fetch leaves the cursor at its last applied sequence. [Browser session](../frontend/src/board-session.ts) · [Reconnect test](../frontend/e2e/live-board.spec.ts)
+
+A save receipt tells Maya which committed sequence belongs to her queued stroke. Applying that event and removing its optimistic copy in the same state update prevents double drawing. If the receipt is lost, the browser hides the uncertain preview until a retry with the original key returns the sequence. Identical stroke geometry can belong to two independent saves. [Browser recovery decision](adr/0007-recover-from-the-board-event-log.md#browser-integration)
+
 ## Test the boundary that can fail
 
 The web startup test checks that Spring can start an HTTP server. The PostgreSQL startup test uses Testcontainers to start a fresh database, then checks that Flyway applied `V1` and created the `whiteboard` schema. Use the second test when the question is whether the app starts against an empty PostgreSQL database.

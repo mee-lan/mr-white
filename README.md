@@ -10,7 +10,7 @@ With the backend running, open [Swagger UI](http://localhost:8080/swagger-ui/ind
 
 - [`backend/`](backend) contains the Spring Boot API, Java tests, Flyway migrations, and Maven Wrapper.
 - [`frontend/`](frontend/README.md) contains the React workspace and its browser tests.
-- [`compose.yaml`](compose.yaml) runs local PostgreSQL from the repository root. Shared project documentation lives in [`docs/`](docs).
+- [`compose.yaml`](compose.yaml) runs local PostgreSQL and offers an optional Redis profile. Shared project documentation lives in [`docs/`](docs).
 
 ## Verify locally
 
@@ -87,7 +87,33 @@ To watch live strokes as a board member, open `GET /boards/<board-id>/events` in
 curl -N --user lee 'http://localhost:8080/boards/<board-id>/events'
 ```
 
-The stream emits `ready` on connection and `StrokeAdded` after each committed save. The event ID is the board sequence. The stream lasts up to five minutes and delivers new strokes on this app instance.
+The stream emits `ready` on connection and `StrokeAdded` after each committed save. The event ID is the board sequence. The stream lasts up to five minutes.
+
+## Run two instances with Redis notices
+
+Start the shared services from the repository root.
+
+```sh
+docker compose --profile redis up -d --wait postgres redis
+```
+
+Set the same demo account passwords in both terminals, then start each instance with the `local,redis` profiles and a distinct HTTP port.
+
+```sh
+./backend/mvnw -f backend/pom.xml spring-boot:run -Dspring-boot.run.profiles=local,redis -Dspring-boot.run.arguments=--server.port=8080
+```
+
+```sh
+./backend/mvnw -f backend/pom.xml spring-boot:run -Dspring-boot.run.profiles=local,redis -Dspring-boot.run.arguments=--server.port=8081
+```
+
+Connect an authorized SSE client to each port and wait for both `ready` frames. Save on port 8080. Both streams should receive one matching `StrokeAdded` frame. Both instances must use the same PostgreSQL database, Redis server, and channel. The default local Redis endpoint is `127.0.0.1:6379`, and the default channel is `whiteboard:local:board-notices`. Set `whiteboard.notices.redis-channel` to an environment-specific name for each deployment. The app's health endpoint continues to report database availability, and Redis publication failures are logged.
+
+For the automated check, run `CrossInstanceBoardUpdatesTest` in IntelliJ with JDK 21 and Docker. The test starts its own Redis, PostgreSQL, and app instances. In IntelliJ, the equivalent manual launch uses two `WhiteboardApplication.main()` configurations with `--spring.profiles.active=local,redis` and distinct `--server.port` values.
+
+```sh
+./backend/mvnw -f backend/pom.xml -B -Dtest=CrossInstanceBoardUpdatesTest test
+```
 
 ## Generate a local board snapshot
 

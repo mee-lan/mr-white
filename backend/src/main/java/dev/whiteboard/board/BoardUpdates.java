@@ -8,8 +8,6 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.event.TransactionPhase;
-import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -47,7 +45,6 @@ class BoardUpdates {
         return subscriber;
     }
 
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     void publishCommittedEvent(BoardEvent event) {
         Set<SseEmitter> boardSubscribers = subscribers.get(event.boardId());
         if (boardSubscribers == null) {

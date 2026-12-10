@@ -192,7 +192,7 @@ event:BoardCleared
 data:{}
 ```
 
-The stream delivers new events on the connected application instance and lasts up to five minutes. After reconnecting, the Java watcher and browser use the catch-up endpoint from their last applied cursor.
+The stream lasts up to five minutes. Local mode delivers notices committed on the connected instance. In Redis mode, the connected instance forwards notices for the board from all instances sharing the Redis channel. After reconnecting, the Java watcher and browser use the catch-up endpoint from their last applied cursor.
 
 | Status | Condition |
 | --- | --- |
