@@ -28,5 +28,6 @@ Open with the project announcement and the durable-stroke demo. Follow with the 
 | — | P04-M04 two-editor verification and browser CI | Testing and infrastructure | [Browser CI devlog](../devlog/2026-12-08-browser-quality-ci.md) | Devlog only | — | — |
 | — | P05-M01 recovery after a missed SSE notice | System design | [Durable catch-up devlog](../devlog/2026-12-10-durable-catch-up.md) | Devlog only | — | — |
 | — | P05-M02 browser recovery and pinned History | System design | [Browser recovery devlog](../devlog/2026-12-10-browser-durable-recovery.md) | Devlog only | — | — |
+| — | P05-M03 Redis fan-out across two instances | System design | [Redis fan-out devlog](../devlog/2026-12-10-redis-fan-out.md) | Devlog only | — | — |
 
 Documentation consolidation is recorded in the [devlog](../devlog/documentation-consolidation.md). Sharing decision is Devlog only.

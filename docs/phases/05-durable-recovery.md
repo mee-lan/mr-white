@@ -103,7 +103,7 @@ Dependencies — P05-M01.
 | Task | State | Work and deliverable |
 | --- | --- | --- |
 | P05-M03-T01 | review | Add Redis mode and two application instances sharing PostgreSQL, with post-commit publication and local SSE forwarding. |
-| P05-M03-T02 | backlog | Exercise cross-instance notices, board isolation, retries, rollback, and Redis publication failure. |
+| P05-M03-T02 | review | Exercise cross-instance notices, board isolation, retries, rollback, and Redis publication failure. |
 
 **Technical approach and trade-offs.** Redis carries transient notices. In Redis mode each instance receives through the same forwarding path, preventing duplicate local delivery. Keep a single-instance mode.
 
@@ -118,6 +118,12 @@ For the first P5-R1 regression, start two Spring instances against one real Post
 **P5-R1 evidence on 10 December 2026.** Before fan-out, the save committed and A received sequence 1, but the test timed out waiting for a notice on B. With Redis mode enabled, the test confirmed two Redis subscriptions, committed one stroke through A, and received the same sequence, type, and payload on both instances. There were no duplicate frames or frames on the other board during the bounded observation. [Integration test](../../backend/src/test/java/dev/whiteboard/board/CrossInstanceBoardUpdatesTest.java) · [Redis decision](../adr/0008-publish-committed-board-notices-with-redis.md) · [Local run instructions](../../README.md#run-two-instances-with-redis-notices)
 
 Maven verify passed all 41 tests with zero Checkstyle violations. The default-mode browser suite passed all 13 Chromium tests. Both runs used real PostgreSQL, and the P5-R1 test included real Redis. The optional Compose profile passed configuration validation.
+
+**P5-R2 and P5-R3 evidence on 10 December 2026.** The three focused cases passed with two Spring instances, Redis 7, and PostgreSQL 17. The rollback left the board head and event count at zero, and both SSE streams stayed quiet. The next POST through A committed at sequence 1. Retrying the same user, board, key, and payload through B returned sequence 1 and left one committed event with no additional SSE frames during the bounded observation.
+
+For P5-R3, the disposable Redis instance denied `PUBLISH` through its ACL while both subscriptions stayed open. A logged the actual `NOPERM` response and returned HTTP 201 with sequence 1. B's authorized catch-up after 0 returned the committed stroke, and reading after 1 returned an empty page at head 1. Both SSE streams stayed quiet during the bounded observation. This check models an explicit message rejection while Redis remains reachable. [Integration test](../../backend/src/test/java/dev/whiteboard/board/CrossInstanceBoardUpdatesTest.java) · [Milestone devlog](../devlog/2026-12-10-redis-fan-out.md)
+
+The final local Maven verify passed all 43 tests with zero Checkstyle violations. The SSE integration test contexts use immediate shutdown for clean teardown after their streaming assertions.
 
 <a id="p05-m04"></a>
 
@@ -144,7 +150,7 @@ Excluded — Hosting-provider selection, public onboarding, permanent event-stre
 
 ## Decisions and next action
 
-Review P05-M03-T01 and its P5-R1 evidence. P05-M03-T02 covers rollback, keyed retries, and Redis publication failure.
+Review and integrate P05-M03. The next implementation task is P05-M04-T01, which stops A and verifies ordered recovery through B using the existing cursor.
 
 ## Change record
 
@@ -156,6 +162,7 @@ Review P05-M03-T01 and its P5-R1 evidence. P05-M03-T02 covers rollback, keyed re
 | 2026-12-10 | Implement browser durable catch-up and validate missed notices, reconnect, and access loss. | [Browser recovery evidence](#p05-m02) |
 | 2026-12-10 | Verify P05-M02 integration and prepare Redis fan-out. | [PR #17](https://github.com/mee-lan/mr-white/pull/17) merged at `2970832`. |
 | 2026-12-10 | Implement Redis fan-out and verify P5-R1 across two app instances. | [Redis fan-out evidence](#p05-m03) |
+| 2026-12-10 | Verify rollback, keyed retries, and catch-up after a Redis publication failure. | [P5-R2 and P5-R3 evidence](#p05-m03) |
 
 ## Legacy acceptance cross-reference
 

@@ -22,17 +22,23 @@ import java.util.concurrent.TimeUnit;
 import dev.whiteboard.WhiteboardApplication;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.skyscreamer.jsonassert.JSONAssert;
 import org.skyscreamer.jsonassert.JSONCompareMode;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+@Timeout(120)
 class CrossInstanceBoardUpdatesTest {
 
     private static final String STROKE = """
@@ -40,42 +46,25 @@ class CrossInstanceBoardUpdatesTest {
             """;
 
     @Test
-    @Timeout(120)
     void aSaveThroughAReachesBothInstancesOnceAndStaysOnItsBoard() throws Exception {
-        String channel = "whiteboard:test:" + UUID.randomUUID();
-        try (PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17");
-                GenericContainer<?> redis = new GenericContainer<>(DockerImageName.parse("redis:7-alpine"))
-                        .withExposedPorts(6379)) {
-            postgres.start();
-            redis.start();
-            try (ConfigurableApplicationContext a = startInstance(postgres, redis, channel);
-                    ConfigurableApplicationContext b = startInstance(postgres, redis, channel);
-                    HttpClient editor = HttpClient.newBuilder().cookieHandler(new CookieManager()).build();
-                    HttpClient viewer = HttpClient.newHttpClient()) {
-                JdbcTemplate jdbc = a.getBean(JdbcTemplate.class);
+        withCluster(cluster -> {
+            try (HttpClient editor = editor(); HttpClient viewer = HttpClient.newHttpClient()) {
+                JdbcTemplate jdbc = cluster.a().getBean(JdbcTemplate.class);
                 UUID board = createBoard(jdbc);
                 UUID otherBoard = createBoard(jdbc);
-                URI boardA = boardUri(a, board);
-                URI boardB = boardUri(b, board);
+                URI boardA = boardUri(cluster.a(), board);
+                URI boardB = boardUri(cluster.b(), board);
                 assertThat(boardA.getPort()).isNotEqualTo(boardB.getPort());
 
                 try (EventStream onA = subscribe(viewer, boardA);
                         EventStream onB = subscribe(viewer, boardB);
-                        EventStream other = subscribe(viewer, boardUri(b, otherBoard))) {
+                        EventStream other = subscribe(viewer, boardUri(cluster.b(), otherBoard))) {
                     onA.expectReady("A");
                     onB.expectReady("B");
                     other.expectReady("other board");
-                    var subscriptions = redis.execInContainer("redis-cli", "--raw", "PUBSUB", "NUMSUB", channel);
-                    assertThat(subscriptions.getExitCode()).isZero();
-                    assertThat(subscriptions.getStdout().lines().toList())
-                            .as("one Redis subscription per instance").containsExactly(channel, "2");
 
-                    HttpResponse<String> saved = saveStroke(editor, boardA);
-                    assertThat(saved.statusCode()).isEqualTo(201);
-                    JSONAssert.assertEquals("{\"sequence\":1}", saved.body(), JSONCompareMode.STRICT);
-                    assertThat(jdbc.queryForObject("""
-                            SELECT sequence FROM whiteboard.board_events WHERE board_id = ?
-                            """, Long.class, board)).isEqualTo(1L);
+                    assertSaveReceipt(saveStroke(editor, boardA, UUID.randomUUID()));
+                    assertCommittedCount(jdbc, board, 1L);
 
                     assertStrokeNotice(onA.next("notice on A"));
                     assertStrokeNotice(onB.next("notice on B"));
@@ -84,7 +73,104 @@ class CrossInstanceBoardUpdatesTest {
                     assertThat(other.poll(500)).as("notice for the other board").isNull();
                 }
             }
+        });
+    }
+
+    @Test
+    void rollbackAndSameKeyRetrySendNoAdditionalNotices() throws Exception {
+        withCluster(cluster -> {
+            JdbcTemplate jdbc = cluster.a().getBean(JdbcTemplate.class);
+            UUID board = createBoard(jdbc);
+            URI boardA = boardUri(cluster.a(), board);
+            URI boardB = boardUri(cluster.b(), board);
+            UUID key = UUID.randomUUID();
+
+            try (HttpClient editorA = editor(); HttpClient editorB = editor(); HttpClient viewer = HttpClient.newHttpClient();
+                    EventStream onA = subscribe(viewer, boardA); EventStream onB = subscribe(viewer, boardB)) {
+                onA.expectReady("A");
+                onB.expectReady("B");
+                BoardEventStore store = cluster.a().getBean(BoardEventStore.class);
+                new TransactionTemplate(cluster.a().getBean(PlatformTransactionManager.class))
+                        .executeWithoutResult(transaction -> {
+                            assertThat(store.appendStroke(board, "maya", STROKE, key)).hasValue(1L);
+                            transaction.setRollbackOnly();
+                        });
+                assertCommittedCount(jdbc, board, 0L);
+                assertThat(onA.poll(500)).as("notice on A after rollback").isNull();
+                assertThat(onB.poll(500)).as("notice on B after rollback").isNull();
+
+                assertSaveReceipt(saveStroke(editorA, boardA, key));
+                assertStrokeNotice(onA.next("committed notice on A"));
+                assertStrokeNotice(onB.next("committed notice on B"));
+                assertSaveReceipt(saveStroke(editorB, boardB, key));
+                assertCommittedCount(jdbc, board, 1L);
+                assertThat(onA.poll(500)).as("additional notice on A after retry").isNull();
+                assertThat(onB.poll(500)).as("additional notice on B after retry").isNull();
+            }
+        });
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void aRedisPublishRejectionLeavesTheSaveAvailableThroughCatchUp(CapturedOutput output) throws Exception {
+        withCluster(cluster -> {
+            JdbcTemplate jdbc = cluster.a().getBean(JdbcTemplate.class);
+            UUID board = createBoard(jdbc);
+            URI boardA = boardUri(cluster.a(), board);
+            URI boardB = boardUri(cluster.b(), board);
+
+            try (HttpClient editor = editor(); HttpClient viewer = HttpClient.newHttpClient();
+                    EventStream onA = subscribe(viewer, boardA); EventStream onB = subscribe(viewer, boardB)) {
+                onA.expectReady("A");
+                onB.expectReady("B");
+
+                // Redis remains available to subscribers but refuses the real PUBLISH command.
+                var acl = cluster.redis().execInContainer("redis-cli", "--raw", "ACL", "SETUSER", "default", "-publish");
+                assertThat(acl.getExitCode()).isZero();
+                assertThat(acl.getStdout().strip()).isEqualTo("OK");
+                assertSaveReceipt(saveStroke(editor, boardA, UUID.randomUUID()));
+                assertCommittedCount(jdbc, board, 1L);
+                assertThat(output.getAll()).contains("Could not publish committed board notice for board "
+                        + board + " at sequence 1", "NOPERM");
+
+                HttpResponse<String> page = catchUp(viewer, boardB, 0);
+                assertThat(page.statusCode()).isEqualTo(200);
+                JSONAssert.assertEquals("""
+                        {"headSequence":1,"events":[{"sequence":1,"type":"StrokeAdded","payload":%s}]}
+                        """.formatted(STROKE), page.body(), JSONCompareMode.STRICT);
+                HttpResponse<String> atHead = catchUp(viewer, boardB, 1);
+                assertThat(atHead.statusCode()).isEqualTo(200);
+                JSONAssert.assertEquals("{\"headSequence\":1,\"events\":[]}", atHead.body(), JSONCompareMode.STRICT);
+                assertThat(onA.poll(500)).as("notice on A after Redis rejected the publish").isNull();
+                assertThat(onB.poll(500)).as("notice on B after Redis rejected the publish").isNull();
+            }
+        });
+    }
+
+    private void withCluster(ClusterScenario scenario) throws Exception {
+        String channel = "whiteboard:test:" + UUID.randomUUID();
+        try (PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17");
+                GenericContainer<?> redis = new GenericContainer<>(DockerImageName.parse("redis:7-alpine"))
+                        .withExposedPorts(6379)) {
+            postgres.start();
+            redis.start();
+            try (ConfigurableApplicationContext a = startInstance(postgres, redis, channel);
+                    ConfigurableApplicationContext b = startInstance(postgres, redis, channel)) {
+                var subscriptions = redis.execInContainer("redis-cli", "--raw", "PUBSUB", "NUMSUB", channel);
+                assertThat(subscriptions.getExitCode()).isZero();
+                assertThat(subscriptions.getStdout().lines().toList())
+                        .as("one Redis subscription per instance").containsExactly(channel, "2");
+                scenario.run(new Cluster(a, b, redis));
+            }
         }
+    }
+
+    private record Cluster(ConfigurableApplicationContext a, ConfigurableApplicationContext b, GenericContainer<?> redis) {
+    }
+
+    @FunctionalInterface
+    private interface ClusterScenario {
+        void run(Cluster cluster) throws Exception;
     }
 
     private ConfigurableApplicationContext startInstance(PostgreSQLContainer postgres, GenericContainer<?> redis,
@@ -129,15 +215,36 @@ class CrossInstanceBoardUpdatesTest {
         return new EventStream(body);
     }
 
-    private HttpResponse<String> saveStroke(HttpClient editor, URI board) throws IOException, InterruptedException {
+    private HttpClient editor() {
+        return HttpClient.newBuilder().cookieHandler(new CookieManager()).build();
+    }
+
+    private HttpResponse<String> saveStroke(HttpClient editor, URI board, UUID key) throws IOException, InterruptedException {
         HttpResponse<Void> read = editor.send(request(board, "maya", StrokeSaveReloadTest.MAYA_PASSWORD).GET().build(),
                 HttpResponse.BodyHandlers.discarding());
         assertThat(read.statusCode()).as("load board for CSRF token").isEqualTo(200);
         HttpRequest save = request(URI.create(board + "/strokes"), "maya", StrokeSaveReloadTest.MAYA_PASSWORD)
-                .header("Content-Type", "application/json").header("Idempotency-Key", UUID.randomUUID().toString())
+                .header("Content-Type", "application/json").header("Idempotency-Key", key.toString())
                 .header("X-CSRF-TOKEN", read.headers().firstValue("X-CSRF-TOKEN").orElseThrow())
                 .POST(HttpRequest.BodyPublishers.ofString(STROKE)).build();
         return editor.send(save, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private void assertSaveReceipt(HttpResponse<String> saved) throws Exception {
+        assertThat(saved.statusCode()).isEqualTo(201);
+        JSONAssert.assertEquals("{\"sequence\":1}", saved.body(), JSONCompareMode.STRICT);
+    }
+
+    private void assertCommittedCount(JdbcTemplate jdbc, UUID board, long expected) {
+        assertThat(jdbc.queryForObject("SELECT last_sequence FROM whiteboard.boards WHERE id = ?", Long.class, board))
+                .as("committed board head").isEqualTo(expected);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM whiteboard.board_events WHERE board_id = ?", Long.class, board))
+                .as("committed event count").isEqualTo(expected);
+    }
+
+    private HttpResponse<String> catchUp(HttpClient viewer, URI board, long cursor) throws IOException, InterruptedException {
+        return viewer.send(request(URI.create(board + "/catch-up?afterSequence=" + cursor),
+                "lee", StrokeSaveReloadTest.LEE_PASSWORD).GET().build(), HttpResponse.BodyHandlers.ofString());
     }
 
     private HttpRequest.Builder request(URI uri, String username, String password) {
