@@ -12,11 +12,13 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
@@ -25,6 +27,7 @@ import dev.whiteboard.support.PostgreSqlTestConfiguration;
 import org.json.JSONException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.mockito.ArgumentMatcher;
 import org.skyscreamer.jsonassert.JSONAssert;
 import org.skyscreamer.jsonassert.JSONCompareMode;
@@ -890,6 +893,46 @@ class StrokeSaveReloadTest {
             assertThat(events.appendStroke(boardId, "maya", STROKE)).hasValue(1L);
 
             await().atMost(Duration.ofSeconds(8)).untilAsserted(() -> assertWatcherState(watcher, 1, STROKE));
+        }
+    }
+
+    @Test
+    @Timeout(30)
+    @EnabledIfSystemProperty(named = "whiteboard.measureRecovery", matches = "true")
+    void measuresMissedNoticeRecovery() throws Exception {
+        try (HttpClient editor = clientWithCookies(); HttpClient viewer = HttpClient.newHttpClient()) {
+            for (int offsetMillis : List.of(0, 400, 800, 1200, 1600)) {
+                UUID boardId = createBoard();
+                addMember(boardId, "lee", "VIEWER");
+                AtomicReference<SseEmitter> emitter = captureSubscription(boardId);
+                AtomicLong suppressedAt = new AtomicLong();
+                doAnswer(call -> {
+                    suppressedAt.set(System.nanoTime());
+                    return null;
+                }).when(boardUpdates).publishCommittedEvent(argThat(event -> event.boardId().equals(boardId)
+                        && event.sequence() == 1 && event.type().equals(BoardEvent.STROKE_ADDED)));
+                BlockingQueue<String> comments = new LinkedBlockingQueue<>();
+
+                try (BoardWatcher watcher = new BoardWatcher(viewer, URI.create(boardUrl(boardId)),
+                        basicAuthorization("lee", LEE_PASSWORD));
+                        BoardWatcher.Subscription stream = watcher.connect(comments::add)) {
+                    stream.ready().get(5, TimeUnit.SECONDS);
+                    SseEmitter originalStream = emitter.get();
+                    TimeUnit.MILLISECONDS.sleep(offsetMillis);
+                    var saved = saveWithKey(editor, boardId, STROKE, UUID.randomUUID().toString());
+                    assertThat(saved.statusCode()).isEqualTo(201);
+                    assertThat(suppressedAt.get()).isNotZero();
+
+                    await().pollInterval(Duration.ofMillis(5)).atMost(Duration.ofSeconds(5)).until(
+                            () -> watcher.state().get(5, TimeUnit.SECONDS).cursor() == 1);
+                    long elapsed = System.nanoTime() - suppressedAt.get();
+                    assertWatcherState(watcher, 1, STROKE);
+                    assertStreamComment(originalStream, comments, "after-recovery");
+                    assertThat(stream.ended()).isNotDone();
+                    System.out.printf(Locale.ROOT, "P5-D4 missed notice offset_ms=%d recovery_ms=%.3f%n",
+                            offsetMillis, elapsed / 1_000_000.0);
+                }
+            }
         }
     }
 

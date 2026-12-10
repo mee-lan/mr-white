@@ -138,7 +138,7 @@ Dependencies — P05-M02..M03.
 | Task        | State       | Work and deliverable                                                                                                |
 | ----------- | ----------- | ------------------------------------------------------------------------------------------------------------------- |
 | P05-M04-T01 | review      | Stop A, continue through B, retry a previously committed stroke, and compare final ordered state with a fresh read. |
-| P05-M04-T02 | backlog     | Record replay work/timing and separate lost-notice and instance-failure recovery measurements.                      |
+| P05-M04-T02 | review      | Record replay work/timing and separate lost-notice and instance-failure recovery measurements.                      |
 
 **Technical approach and trade-offs.** Keep the Java client cursor across a switch between explicit local URLs. Use the same seeded dataset for snapshot/full replay comparisons.
 
@@ -152,6 +152,42 @@ Dependencies — P05-M02..M03.
 
 The full Maven verification passed all 44 backend tests with zero Checkstyle violations.
 
+**T02 measurement setup.** Run the [opt-in tests](../../README.md#measure-recovery-and-replay-locally) with JDK 21 and Docker. The local run used Java 21.0.13.1, Linux x86-64, a Ryzen 7 4800H with 16 GB RAM, Docker 29.10.0, and PostgreSQL 17.12. Failover also used `redis:7-alpine`. All elapsed times use the JVM's monotonic clock.
+
+**P5-D3 replay.** Seed two boards with the same 1,000 ordered `StrokeAdded` events. Generate a snapshot on one board at 900 with interval 100. Read version 1,000 on both boards through `BoardEventStore` and verify that all 1,000 returned strokes match in order. After five warm-up pairs, collect 21 samples per path, alternating which path runs first in each pair. Timings include the query and Java assembly. The row count is the number of events fetched for replay, excluding snapshot strokes.
+
+| Read path | Event rows fetched | Median | Min–max |
+| --- | ---: | ---: | ---: |
+| Full replay | 1,000 | 2.735 ms | 2.530–9.542 ms |
+| Snapshot at 900 plus tail | 100 | 2.628 ms | 2.353–3.948 ms |
+
+The snapshot path fetched 90% fewer replay event rows. The median difference was 0.107 ms in this run. Both paths still assembled 1,000 stroke payloads. The sample covers warm reads on one machine and excludes snapshot creation and HTTP serialization.
+
+**P5-D4 missed notice.** Keep the Java watcher's original HTTP/SSE connection open. Suppress the one stroke notice at its post-commit handoff and use the watcher's normal two-second scheduler. Time from suppression to observing cursor 1. Five runs use different save offsets measured from SSE ready. The harness samples state about every 5 ms and confirms the original stream can still deliver an SSE comment.
+
+| Save offset from ready | Suppression to recovery |
+| ---: | ---: |
+| 0 ms | 1,326.298 ms |
+| 400 ms | 1,367.749 ms |
+| 800 ms | 969.884 ms |
+| 1,200 ms | 509.245 ms |
+| 1,600 ms | 145.633 ms |
+
+The configured offset delays the start of the save. The actual suppression point also depends on how long that save takes. The reported recovery time includes the wait for a poll and the time to read and observe the applied event.
+
+**P5-D4 A-to-B failover.** Start each run with A and B ready. Start timing immediately before closing A's Spring context. Wait for A's SSE stream to end, save stroke 2 through B, then reconnect the same Java watcher at cursor 1. The completed ready check marks recovery. A second timestamp at reconnect isolates the time to open B's stream and finish catch-up. The test also verifies the final drawing against a fresh read and checks the same-key retry. Periodic checks are disabled in this scenario so the new stream triggers recovery.
+
+| Run | A shutdown start to recovery | B reconnect start to recovery |
+| ---: | ---: | ---: |
+| 1 | 552.233 ms | 192.347 ms |
+| 2 | 353.223 ms | 133.269 ms |
+| 3 | 508.449 ms | 194.285 ms |
+| 4 | 357.236 ms | 130.019 ms |
+| 5 | 354.316 ms | 133.546 ms |
+| Median | 357.236 ms | 133.546 ms |
+
+The shutdown-to-recovery samples include the test's save through B. The test explicitly selects B, which was already running. The samples cover local application-context shutdown and loopback HTTP with a two-stroke board. All three opt-in measurement tests passed. Default Maven verification passed 44 backend tests and skipped the three opt-in tests. Both runs reported zero Checkstyle violations. Elapsed times are reported as observations and have no pass/fail thresholds.
+
 ## Phase completion and exclusions
 
 Complete when all required tasks meet their milestone acceptance and the [shared Definition of Done](../README.md#definition-of-done). Deliverables are the working increments above, regression evidence, updated API/setup/design references where affected, and recorded decisions.
@@ -160,7 +196,7 @@ Excluded — Hosting-provider selection, public onboarding, permanent event-stre
 
 ## Decisions and next action
 
-Review P05-M04-T01 and agree on the P05-M04-T02 measurement setup for lost notices, instance failover, and snapshot replay.
+Review and integrate P05-M04. Verify the merge before marking the milestone complete.
 
 ## Change record
 
@@ -175,6 +211,7 @@ Review P05-M04-T01 and agree on the P05-M04-T02 measurement setup for lost notic
 | 2026-12-10 | Verify rollback, keyed retries, and catch-up after a Redis publication failure. | [P5-R2 and P5-R3 evidence](#p05-m03) |
 | 2026-12-10 | Verify P05-M03 integration and prepare the two-instance failover check. | [PR #18](https://github.com/mee-lan/mr-white/pull/18) merged at `cb081e9`. |
 | 2026-12-10 | Verify Java watcher failover and same-key retry across instances. | [P5-D1 and P5-D2 evidence](#p05-m04) |
+| 2026-12-10 | Measure warm replay, missed-notice recovery, and instance failover. | [P5-D3 and P5-D4 evidence](#p05-m04) |
 
 ## Legacy acceptance cross-reference
 

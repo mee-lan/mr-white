@@ -1,7 +1,9 @@
 package dev.whiteboard.board;
 
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.OptionalLong;
 import java.util.UUID;
@@ -11,9 +13,11 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
+import java.util.stream.LongStream;
 
 import dev.whiteboard.support.PostgreSqlTestConfiguration;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -97,6 +101,59 @@ class BoardEventStoreTest {
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("unknown");
         assertThat(jdbc.queryForList("SELECT sequence FROM whiteboard.board_snapshots WHERE board_id = ?",
                 Long.class, boardId)).containsExactly(2L);
+    }
+
+    @Test
+    @EnabledIfSystemProperty(named = "whiteboard.measureRecovery", matches = "true")
+    void measuresFullAndSnapshotReplay() {
+        int boardSize = 1_000;
+        int cutoff = 900;
+        UUID fullBoard = createBoardWithEditors();
+        UUID snapshotBoard = createBoardWithEditors();
+        appendStrokes(fullBoard, boardSize);
+        appendStrokes(snapshotBoard, boardSize);
+        snapshots.generate(snapshotBoard, cutoff, 100);
+
+        BoardEventStore.BoardRead full = read(fullBoard, (long) boardSize);
+        BoardEventStore.BoardRead fromSnapshot = read(snapshotBoard, (long) boardSize);
+        assertThat(full.strokePayloads()).hasSize(boardSize);
+        assertReplay(full, full, 0, LongStream.rangeClosed(1, boardSize).boxed().toArray(Long[]::new));
+        assertReplay(fromSnapshot, full, cutoff,
+                LongStream.rangeClosed(cutoff + 1L, boardSize).boxed().toArray(Long[]::new));
+        assertThat(full.displayedSequence()).isEqualTo(boardSize);
+        assertThat(fromSnapshot.displayedSequence()).isEqualTo(boardSize);
+
+        for (int warmup = 0; warmup < 5; warmup++) {
+            read(fullBoard, (long) boardSize);
+            read(snapshotBoard, (long) boardSize);
+        }
+        long[] fullTimes = new long[21];
+        long[] snapshotTimes = new long[21];
+        for (int sample = 0; sample < fullTimes.length; sample++) {
+            if (sample % 2 == 0) {
+                fullTimes[sample] = timeReplay(fullBoard, boardSize);
+                snapshotTimes[sample] = timeReplay(snapshotBoard, boardSize);
+            } else {
+                snapshotTimes[sample] = timeReplay(snapshotBoard, boardSize);
+                fullTimes[sample] = timeReplay(fullBoard, boardSize);
+            }
+        }
+        reportReplay(full, fullTimes);
+        reportReplay(fromSnapshot, snapshotTimes);
+    }
+
+    private long timeReplay(UUID boardId, long version) {
+        long start = System.nanoTime();
+        read(boardId, version);
+        return System.nanoTime() - start;
+    }
+
+    private void reportReplay(BoardEventStore.BoardRead result, long[] times) {
+        Arrays.sort(times);
+        System.out.printf(Locale.ROOT,
+                "P5-D3 version=%d snapshot=%d event_rows=%d runs=%d median_ms=%.3f min_ms=%.3f max_ms=%.3f%n",
+                result.displayedSequence(), result.snapshotSequence(), result.eventSequences().size(), times.length,
+                times[times.length / 2] / 1_000_000.0, times[0] / 1_000_000.0, times[times.length - 1] / 1_000_000.0);
     }
 
     private void appendStrokes(UUID boardId, int count) {

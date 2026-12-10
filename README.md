@@ -139,6 +139,18 @@ In IntelliJ IDEA, use a separate `WhiteboardApplication.main()` run configuratio
 
 Expect a log message that the snapshot at sequence `2` is available. A repeat leaves one snapshot for that board and cutoff. The command rejects nonpositive cutoffs, cutoffs that aren't multiples of the interval, and cutoffs above the committed head. With the normal app running, read versions `2` and `3` after the third stroke is saved. Both return the ordinary board response. In IntelliJ, run `BoardEventStoreTest.reconstructsHistoryFromSnapshotAndOnlyTheRequiredTail` to see the selected snapshot and verify that the event tail is empty at `2` and contains only event `3` at `3`.
 
+## Measure recovery and replay locally
+
+With JDK 21 and Docker available, run the opt-in measurement tests from the repository root. Testcontainers starts the PostgreSQL and Redis instances. The tests print the recovery samples and replay results with `P5-D3` or `P5-D4` at the start of each output line.
+
+```sh
+./backend/mvnw -f backend/pom.xml -B -Dwhiteboard.measureRecovery=true \
+  '-Dtest=StrokeSaveReloadTest#measuresMissedNoticeRecovery,CrossInstanceBoardUpdatesTest#measuresInstanceFailoverRecovery,BoardEventStoreTest#measuresFullAndSnapshotReplay' \
+  verify
+```
+
+In IntelliJ, run any of the selected methods as a JUnit test and add `-Dwhiteboard.measureRecovery=true` to its VM options. The [phase plan](docs/phases/05-durable-recovery.md#p05-m04) defines what each timing includes.
+
 ## Project direction and workflow
 
 Use [PLAN.md](PLAN.md) for requirements and the roadmap, [documentation governance](docs/README.md) for the workflow, and [architecture](docs/architecture.md) for implemented behavior. The phase plans own task progress.

@@ -14,6 +14,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -27,6 +28,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.skyscreamer.jsonassert.JSONAssert;
 import org.skyscreamer.jsonassert.JSONCompareMode;
@@ -163,12 +165,25 @@ class CrossInstanceBoardUpdatesTest {
 
     @Test
     void watcherRetainsItsCursorAfterInstanceLossAndRetryKeepsTheOriginalSequence() throws Exception {
+        verifyFailoverAndRetry(false);
+    }
+
+    @Test
+    @EnabledIfSystemProperty(named = "whiteboard.measureRecovery", matches = "true")
+    void measuresInstanceFailoverRecovery() throws Exception {
+        for (int run = 0; run < 5; run++) {
+            verifyFailoverAndRetry(true);
+        }
+    }
+
+    private void verifyFailoverAndRetry(boolean reportTiming) throws Exception {
         withCluster(cluster -> {
             JdbcTemplate jdbc = cluster.b().getBean(JdbcTemplate.class);
             UUID board = createBoard(jdbc);
             URI boardA = boardUri(cluster.a(), board);
             URI boardB = boardUri(cluster.b(), board);
             UUID originalKey = UUID.randomUUID();
+            long stoppedAt;
 
             try (HttpClient editorA = editor(); HttpClient editorB = editor(); HttpClient viewer = HttpClient.newHttpClient();
                     BoardWatcher watcher = new BoardWatcher(viewer, boardA,
@@ -177,6 +192,8 @@ class CrossInstanceBoardUpdatesTest {
                     onA.ready().get(5, TimeUnit.SECONDS);
                     assertSaveReceipt(saveStroke(editorA, boardA, originalKey));
                     await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> assertDrawing(watcher, 1, STROKE));
+
+                    stoppedAt = System.nanoTime();
                     cluster.a().close();
                     onA.ended().handle((unused, failure) -> null).get(5, TimeUnit.SECONDS);
                     assertThat(cluster.a().isActive()).isFalse();
@@ -188,8 +205,10 @@ class CrossInstanceBoardUpdatesTest {
                 CatchUpRequests requestsOnB = cluster.b().getBean(CatchUpRequests.class);
                 assertThatThrownBy(() -> watcher.reconnectTo(boardUri(cluster.b(), UUID.randomUUID())))
                         .isInstanceOf(IllegalArgumentException.class);
+                long reconnectAt = System.nanoTime();
                 try (BoardWatcher.Subscription onB = watcher.reconnectTo(boardB).get(5, TimeUnit.SECONDS)) {
                     onB.ready().get(5, TimeUnit.SECONDS);
+                    long recoveredAt = System.nanoTime();
                     assertThat(requestsOnB.cursors).as("first catch-up on B").startsWith("1");
                     assertDrawing(watcher, 2, STROKE, SECOND_STROKE);
                     assertCommittedCount(jdbc, board, 2L);
@@ -209,6 +228,10 @@ class CrossInstanceBoardUpdatesTest {
                     watcher.periodicCheck().get(5, TimeUnit.SECONDS);
                     assertThat(requestsOnB.cursors).as("catch-up after retry").endsWith("2");
                     assertThat(watcher.state().get(5, TimeUnit.SECONDS)).isEqualTo(recovered);
+                    if (reportTiming) {
+                        System.out.printf(Locale.ROOT, "P5-D4 failover recovery_ms=%.3f reconnect_ms=%.3f%n",
+                                (recoveredAt - stoppedAt) / 1_000_000.0, (recoveredAt - reconnectAt) / 1_000_000.0);
+                    }
                 }
             }
         });
