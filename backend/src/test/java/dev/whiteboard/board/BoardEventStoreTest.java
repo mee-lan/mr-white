@@ -16,6 +16,7 @@ import java.util.function.Supplier;
 import java.util.stream.LongStream;
 
 import dev.whiteboard.support.PostgreSqlTestConfiguration;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,8 +24,11 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.containers.PostgreSQLContainer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -45,6 +49,42 @@ class BoardEventStoreTest {
 
     @Autowired
     private PlatformTransactionManager transactions;
+
+    @Test
+    void migratesLegacyMembershipsAndPreservesPreviouslyCommittedSaveKeys() {
+        try (PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17")) {
+            postgres.start();
+            var dataSource = new DriverManagerDataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+            Flyway.configure().dataSource(dataSource).target("7").load().migrate();
+            JdbcTemplate legacy = new JdbcTemplate(dataSource);
+            UUID board = UUID.randomUUID();
+            UUID key = UUID.randomUUID();
+            String payload = """
+                    {"points":[{"x":1,"y":2},{"x":3,"y":4}],"color":"#123456","width":3}
+                    """;
+            legacy.update("INSERT INTO whiteboard.boards (id, last_sequence) VALUES (?, 1)", board);
+            legacy.update("""
+                    INSERT INTO whiteboard.board_memberships (board_id, username, role)
+                    VALUES (?, 'maya', 'EDITOR'), (?, 'legacy-reader', 'VIEWER')
+                    """, board, board);
+            legacy.update("""
+                    INSERT INTO whiteboard.board_events (board_id, sequence, event_type, payload, request_username, request_key)
+                    VALUES (?, 1, 'StrokeAdded', CAST(? AS jsonb), 'maya', ?)
+                    """, board, payload, key);
+
+            Flyway.configure().dataSource(dataSource).load().migrate();
+
+            assertThat(legacy.queryForObject("SELECT password_hash FROM whiteboard.accounts WHERE username = 'legacy-reader'",
+                    String.class)).isNull();
+            BoardEventStore migrated = new BoardEventStore(legacy, ignored -> { });
+            assertThat(migrated.findBoardStrokes(board, "legacy-reader", null).orElseThrow().role()).isEqualTo("VIEWER");
+            var transaction = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+            OptionalLong retried = transaction.execute(status -> migrated.appendStroke(board, "maya", payload, key));
+            assertThat(retried).hasValue(1L);
+            assertThat(legacy.queryForObject("SELECT count(*) FROM whiteboard.board_events WHERE board_id = ?",
+                    Long.class, board)).isEqualTo(1L);
+        }
+    }
 
     @Test
     void reconstructsHistoryFromSnapshotAndOnlyTheRequiredTail() {
@@ -238,7 +278,7 @@ class BoardEventStoreTest {
         assertThat(events.appendStroke(firstBoard, "lee", stroke, requestKey)).hasValue(2L);
         assertThat(events.appendStroke(secondBoard, "maya", stroke, requestKey)).hasValue(1L);
 
-        jdbc.update("UPDATE whiteboard.board_memberships SET role = 'VIEWER' WHERE board_id = ? AND username = 'maya'",
+        jdbc.update("UPDATE whiteboard.board_memberships SET role = 'VIEWER' WHERE board_id = ? AND account_id = (SELECT id FROM whiteboard.accounts WHERE username = 'maya')",
                 firstBoard);
         assertThat(events.appendStroke(firstBoard, "maya", stroke, requestKey)).isEmpty();
     }
@@ -277,9 +317,9 @@ class BoardEventStoreTest {
         UUID boardId = UUID.randomUUID();
         jdbc.update("INSERT INTO whiteboard.boards (id) VALUES (?)", boardId);
         jdbc.update("""
-                INSERT INTO whiteboard.board_memberships (board_id, username, role)
-                VALUES (?, 'maya', 'EDITOR'), (?, 'lee', 'EDITOR')
-                """, boardId, boardId);
+                INSERT INTO whiteboard.board_memberships (board_id, account_id, role)
+                SELECT ?, id, 'EDITOR' FROM whiteboard.accounts WHERE username IN ('maya', 'lee')
+                """, boardId);
         return boardId;
     }
 
@@ -291,8 +331,10 @@ class BoardEventStoreTest {
     void reusesTheSequenceAfterAnAppendRollsBack() {
         UUID boardId = UUID.randomUUID();
         jdbc.update("INSERT INTO whiteboard.boards (id) VALUES (?)", boardId);
-        jdbc.update("INSERT INTO whiteboard.board_memberships (board_id, username, role) VALUES (?, 'maya', 'EDITOR')",
-                boardId);
+        jdbc.update("""
+                INSERT INTO whiteboard.board_memberships (board_id, account_id, role)
+                SELECT ?, id, 'EDITOR' FROM whiteboard.accounts WHERE username = 'maya'
+                """, boardId);
 
         // Malformed JSON makes the insert fail after the counter update.
         assertThatThrownBy(() -> events.appendStroke(boardId, "maya", "{"))
@@ -320,8 +362,10 @@ class BoardEventStoreTest {
     void leavesTheCounterUntouchedWhenTheCallerIsAViewer() {
         UUID boardId = UUID.randomUUID();
         jdbc.update("INSERT INTO whiteboard.boards (id) VALUES (?)", boardId);
-        jdbc.update("INSERT INTO whiteboard.board_memberships (board_id, username, role) VALUES (?, 'lee', 'VIEWER')",
-                boardId);
+        jdbc.update("""
+                INSERT INTO whiteboard.board_memberships (board_id, account_id, role)
+                SELECT ?, id, 'VIEWER' FROM whiteboard.accounts WHERE username = 'lee'
+                """, boardId);
 
         assertThat(events.appendStroke(boardId, "lee", "{}")).isEmpty();
         assertThat(jdbc.queryForObject("SELECT last_sequence FROM whiteboard.boards WHERE id = ?",

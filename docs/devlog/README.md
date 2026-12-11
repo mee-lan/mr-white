@@ -21,3 +21,4 @@ Use the [Build in Public strategy](../build-in-public/strategy.md) at handoff an
 - [Browser durable catch-up](2026-12-10-browser-durable-recovery.md) records the missed-notice, reconnect, and access-loss checks for P05-M02.
 - [Committed board notices across two instances](2026-12-10-redis-fan-out.md) records Redis fan-out and recovery after publication failure.
 - [Board failover and replay measurements](2026-12-10-failover-and-replay.md) records recovery across instances and the cost of warm replay.
+- [Persistent accounts and revocable JWT sessions](2026-12-11-jwt-sessions.md) records refresh rotation and logout across instances.

@@ -41,7 +41,9 @@ function Detail({ label, text, children }: { label: string; text: string; childr
   );
 }
 
-export function Workspace({ boardId }: { boardId: string }) {
+export function Workspace({ boardId, accountActions, accountError }: {
+  boardId: string; accountActions: ReactNode; accountError: string;
+}) {
   const [theme, setTheme] = useState(() => localStorage.getItem('whiteboard-theme') === 'dark' ? 'dark' : 'light');
   const [state, setState] = useState(initialBoardState);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -206,8 +208,10 @@ export function Workspace({ boardId }: { boardId: string }) {
             aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'}>
             <span className="icon-surface"><img src={dark ? sun : moon} alt="" /></span>
           </button>
+          {accountActions}
         </div>
       </header>
+      {accountError && <p className="board-hint" role="alert">{accountError}</p>}
 
       {displayed && <BoardCanvas key={boardId} strokes={displayed.strokes}
         pending={history ? [] : pending.filter(entry => entry.kind === 'stroke').filter(entry => !entry.hidePreview)}

@@ -4,7 +4,7 @@ The viewport and shared clear merged in [PR #13](https://github.com/mee-lan/mr-w
 
 ## Components and data flow
 
-The React/TypeScript workspace uses Konva for strokes and DOM controls for navigation, feedback, and focus. Vite builds the browser assets. Spring Boot 4.1.3 on Java 21 serves those assets and HTTP APIs. Maven copies an existing frontend build into the application. PostgreSQL 17 stores boards, memberships, ordered events, and snapshots through JdbcTemplate and Flyway migrations V1–V7.
+The React/TypeScript workspace uses Konva for strokes and DOM controls for navigation, feedback, and focus. Vite builds the browser assets. Spring Boot 4.1.3 on Java 21 serves those assets and HTTP APIs. Maven copies an existing frontend build into the application. PostgreSQL 17 stores accounts, sessions, boards, memberships, ordered events, and snapshots through JdbcTemplate and Flyway migrations V1–V8.
 
 ```mermaid
 flowchart LR
@@ -23,7 +23,7 @@ Saved points and widths use world coordinates. The viewport fits the original 14
 
 Each board has a counter. A transaction checks editor membership, allocates the next sequence, and inserts `StrokeAdded` with points, color, and width or `BoardCleared` with an empty payload. Rollback restores the counter. Keyed writes lock the board and inspect the prior board/user/key before allocating another sequence. The same event type and equivalent JSON return the original receipt. A different action returns 409. Stroke saves can still omit the key. [Clear decision](adr/0005-clear-board-as-an-event.md)
 
-Board memberships use usernames and EDITOR/VIEWER roles. Configured Maya and Lee accounts authenticate with HTTP Basic. Writes also use a session cookie and CSRF header, refreshed by board reads and successful writes. Persistent accounts, OWNER roles, and token lifecycle are Phase 06 work.
+Memberships and keyed board actions use stable account UUIDs. On login, Spring issues a short-lived JWT access cookie and an opaque refresh cookie. Access combines signature validation with a PostgreSQL session check. Refresh consumes one credential under a row lock and rotates it in the same transaction. Logout revokes the session across instances. Board writes use a CSRF cookie and matching header, and board membership still governs read and write access. [Identity and session decision](adr/0009-persist-accounts-and-rotate-browser-sessions.md)
 
 ## Replay, snapshots, and forks
 
@@ -35,7 +35,7 @@ Fork creation copies parent events through the selected sequence into a new boar
 
 An AFTER_COMMIT listener delivers `StrokeAdded` and `BoardCleared` notices. In local mode, the listener calls the local SSE broadcaster. In Redis mode, the listener publishes once and each instance forwards matching board notices from its Redis subscription through the same local broadcaster. The SSE stream sends ready on subscription and has a five-minute lifetime. Historical rendering stays separate from the live cache and ignores obsolete selections. [Redis fan-out decision](adr/0008-publish-committed-board-notices-with-redis.md)
 
-The catch-up endpoint reads membership, the committed head, and up to 100 ordered events from one PostgreSQL statement snapshot. The Java watcher and browser request catch-up on SSE readiness, notices, and a two-second periodic check. The browser starts at the sequence represented by its initial full board read. It shares one read/write order for CSRF and reconciliation, applies each contiguous page to the live cache, and retains the cursor when the stream reconnects. A catch-up read refreshes the CSRF token for an existing session. [Durable catch-up decision](adr/0007-recover-from-the-board-event-log.md)
+The catch-up endpoint reads membership, the committed head, and up to 100 ordered events from one PostgreSQL statement snapshot. The Java watcher and browser request catch-up on SSE readiness, notices, and a two-second periodic check. The browser starts at the sequence represented by its initial full board read. It shares one read/write order for CSRF and reconciliation, applies each contiguous page to the live cache, and retains the cursor when the stream reconnects. An open stream checks session validity and board membership before notices and periodically while idle. A catch-up read returns a header token when the caller already has a CSRF cookie. [Durable catch-up decision](adr/0007-recover-from-the-board-event-log.md)
 
 ## Build and operation boundaries
 
@@ -51,5 +51,6 @@ Compose starts PostgreSQL by default and offers an optional Redis profile. The P
 - [ADR 0006](adr/0006-protect-fork-lineage.md) records the access rule for source board information.
 - [ADR 0007](adr/0007-recover-from-the-board-event-log.md) records cursor paging and missed-notice recovery.
 - [ADR 0008](adr/0008-publish-committed-board-notices-with-redis.md) records the Redis fan-out path and commit boundary.
+- [ADR 0009](adr/0009-persist-accounts-and-rotate-browser-sessions.md) records persistent identities and browser token lifecycle.
 
 See the [API reference](api.md) for wire details and the [learning notes](learning-notes.md) for transaction, retry, and replay examples.

@@ -424,3 +424,45 @@ button:disabled { cursor: default; opacity: 0.55; }
   .history-panel { width: 248px; background: var(--history-dense); }
   .history-panel h2 { font-size: 1rem; line-height: 22px; }
 }
+
+.account-entry {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: 16px;
+}
+
+.account-panel {
+  display: grid;
+  gap: 16px;
+  width: min(100%, 400px);
+  padding: 24px;
+  border-radius: 16px;
+}
+
+.account-panel :is(h1, p) {
+  margin: 0;
+}
+
+.account-panel :is(form, label) {
+  display: grid;
+  gap: 8px;
+}
+
+.account-panel form {
+  gap: 16px;
+}
+
+.account-panel input {
+  min-height: 44px;
+  padding: 8px;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.account-sign-out {
+  white-space: nowrap;
+}

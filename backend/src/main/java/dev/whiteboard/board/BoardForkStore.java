@@ -25,7 +25,7 @@ class BoardForkStore {
                     SELECT board.id, board.last_sequence, COALESCE(membership.role = 'EDITOR', false) AS editor
                     FROM whiteboard.boards board
                     LEFT JOIN whiteboard.board_memberships membership
-                        ON membership.board_id = board.id AND membership.username = ?
+                        ON membership.board_id = board.id AND membership.account_id = (SELECT id FROM whiteboard.accounts WHERE username = ?)
                     WHERE board.id = ?
                 ), created AS (
                     INSERT INTO whiteboard.boards (id, last_sequence, parent_board_id, forked_at_sequence)
@@ -52,8 +52,8 @@ class BoardForkStore {
                 WHERE board_id = ? AND sequence <= ?
                 """, forkId, parentId, atSequence);
         jdbc.update("""
-                INSERT INTO whiteboard.board_memberships (board_id, username, role)
-                VALUES (?, ?, 'EDITOR')
+                INSERT INTO whiteboard.board_memberships (board_id, account_id, role)
+                SELECT ?, id, 'EDITOR' FROM whiteboard.accounts WHERE username = ?
                 """, forkId, username);
         return Optional.of(forkId);
     }

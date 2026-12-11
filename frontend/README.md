@@ -58,14 +58,15 @@ Once Spring has run the migrations, add the demo board and its members from the 
 docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U whiteboard -d whiteboard <<'SQL'
 INSERT INTO whiteboard.boards (id) VALUES ('11111111-1111-4111-8111-111111111111')
 ON CONFLICT DO NOTHING;
-INSERT INTO whiteboard.board_memberships (board_id, username, role)
-VALUES ('11111111-1111-4111-8111-111111111111', 'maya', 'EDITOR'),
-       ('11111111-1111-4111-8111-111111111111', 'lee', 'VIEWER')
+INSERT INTO whiteboard.board_memberships (board_id, account_id, role)
+SELECT '11111111-1111-4111-8111-111111111111'::uuid, id,
+       CASE username WHEN 'maya' THEN 'EDITOR' ELSE 'VIEWER' END
+FROM whiteboard.accounts WHERE username IN ('maya', 'lee')
 ON CONFLICT DO NOTHING;
 SQL
 ```
 
-Open [Workshop board](http://localhost:8080/workspace/11111111-1111-4111-8111-111111111111) in separate browser profiles so each can sign in with its own Basic credentials. Draw in Maya’s editor, confirm the stroke appears in Lee’s viewer without a reload, then reload Lee’s view. The viewer can follow updates and inspect the board version, and the pen is available to the editor.
+Open [Workshop board](http://localhost:8080/workspace/11111111-1111-4111-8111-111111111111) in separate browser profiles so each can sign in with its own account. Draw in Maya’s editor, confirm the stroke appears in Lee’s viewer without a reload, then reload Lee’s view. The viewer can follow updates and inspect the board version, and the pen is available to the editor.
 
 Draw several strokes quickly as Maya. Each stroke should stay solid after release, the pen should stay available, and normal saves should pass quietly. With network throttling enabled, a sustained save shows **Changes still saving**. If a save fails or its response is lost, **Retry save** resolves that stroke before sending the later ones.
 
@@ -77,7 +78,7 @@ As Maya, select an earlier version in History, use **Fork this version**, and co
 
 Draw a second stroke as Maya. Open **History** as Lee and select the first stroke’s version. Maya can save a third stroke while Lee stays at the selected version. Check that the clock details and History show the latest version, then use **Return to live** to see all three strokes. In History, arrow keys move focus, Home and End jump to the latest and earliest rows, Enter selects a version, and Escape returns focus to the History button.
 
-For Vite development, keep Spring running and use `npm --prefix frontend run dev`. Open the same workspace path on Vite’s printed URL. The development server proxies `/boards/**` to Spring on port 8080. Set `WHITEBOARD_API_URL` before starting Vite if Spring uses another port.
+For Vite development, keep Spring running and use `npm --prefix frontend run dev`. Open the same workspace path on Vite’s printed URL. The development server proxies `/boards/**` and `/auth/**` to Spring on port 8080. Set `WHITEBOARD_API_URL` before starting Vite if Spring uses another port.
 
 ## Verify the browser flow
 

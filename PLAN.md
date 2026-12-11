@@ -8,7 +8,7 @@ The completion target is a versioned portfolio release deployed to a separate en
 
 ## Start here
 
-The active product phase is [05 — Durable recovery](docs/phases/05-durable-recovery.md). The active milestone is [P05-M04 — Failover and initial measurements](docs/phases/05-durable-recovery.md#p05-m04). Task status lives in phase plans. Read the [workflow and Definition of Done](docs/README.md) before execution and the [architecture](docs/architecture.md) for implemented behavior.
+[05 — Durable recovery](docs/phases/05-durable-recovery.md) is complete. The active product phase is [06 — Accounts and board management](docs/phases/06-accounts-and-board-management.md). The current milestone is [P06-M01 — Persistent identity and token lifecycle](docs/phases/06-accounts-and-board-management.md#p06-m01). Task status lives in phase plans. Read the [workflow and Definition of Done](docs/README.md) before execution and the [architecture](docs/architecture.md) for implemented behavior.
 
 ## Requirements and scope
 
@@ -16,7 +16,7 @@ The original baseline is the owner's local `Time-Travel Whiteboard Full Project 
 
 | ID | Required outcome and disposition | Owning milestones |
 | --- | --- | --- |
-| FR1 | Registration/login with access and refresh token lifecycle. Basic-auth demo accounts are the current baseline. | P06-M01 |
+| FR1 | Registration/login with access and refresh token lifecycle. | P06-M01 |
 | FR2 | Create/list boards, owner/editor/viewer roles, invite by username or role-bearing share link. | P06-M02 |
 | FR3 | Server-enforced viewer restrictions on every mutation and authorized subscription. | P02-M02, P06-M02, P07-M01 |
 | FR4 | Join a board, load state, and follow live changes. HTTP plus SSE supersedes the original WebSocket transport proposal. | P02-M03, P04-M01, P05-M02 |

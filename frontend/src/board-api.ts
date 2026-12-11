@@ -1,3 +1,5 @@
+import { authenticatedFetch } from './account-api';
+
 export type Point = { x: number; y: number };
 export type Stroke = { points: Point[]; color: string; width: number };
 
@@ -30,7 +32,7 @@ export function boardApi(boardId: string, signal: AbortSignal) {
   const csrfHeader = 'X-CSRF-TOKEN';
 
   async function request<T>(path = '', init: RequestInit = {}) {
-    const response = await fetch(url + path, { cache: 'no-store', credentials: 'same-origin', signal, ...init });
+    const response = await authenticatedFetch(url + path, { cache: 'no-store', credentials: 'same-origin', signal, ...init });
     if (!response.ok) throw new BoardHttpError(response.status);
 
     const value: T = await response.json();

@@ -32,7 +32,7 @@ public final class BoardWatcher implements AutoCloseable {
 
     private final HttpClient client;
     private final String boardPath;
-    private final String authorization;
+    private final String accessCookie;
     private final JsonMapper json = JsonMapper.builder().build();
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
     private final List<JsonNode> strokes = new ArrayList<>();
@@ -40,15 +40,15 @@ public final class BoardWatcher implements AutoCloseable {
     private long cursor;
     private CompletableFuture<Void> queuedCheck;
 
-    public BoardWatcher(HttpClient client, URI boardUri, String authorization) {
-        this(client, boardUri, authorization, true);
+    public BoardWatcher(HttpClient client, URI boardUri, String accessCookie) {
+        this(client, boardUri, accessCookie, true);
     }
 
-    BoardWatcher(HttpClient client, URI boardUri, String authorization, boolean scheduleChecks) {
+    BoardWatcher(HttpClient client, URI boardUri, String accessCookie, boolean scheduleChecks) {
         this.client = client;
         this.boardUri = boardUri;
         this.boardPath = boardUri.getRawPath();
-        this.authorization = authorization;
+        this.accessCookie = accessCookie;
         if (scheduleChecks) {
             worker.scheduleWithFixedDelay(this::periodicCheck, 2, 2, TimeUnit.SECONDS);
         }
@@ -223,7 +223,7 @@ public final class BoardWatcher implements AutoCloseable {
 
     private HttpRequest.Builder request(URI endpoint, String path) {
         return HttpRequest.newBuilder(URI.create(endpoint.toString() + path))
-                .header("Authorization", authorization).timeout(REQUEST_TIMEOUT).GET();
+                .header("Cookie", accessCookie).timeout(REQUEST_TIMEOUT).GET();
     }
 
     @Override

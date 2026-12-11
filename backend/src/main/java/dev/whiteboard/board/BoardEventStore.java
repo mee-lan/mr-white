@@ -46,7 +46,7 @@ class BoardEventStore {
             List<UUID> locked = jdbc.queryForList("""
                     SELECT board.id FROM whiteboard.boards board
                     JOIN whiteboard.board_memberships membership ON membership.board_id = board.id
-                    WHERE board.id = ? AND membership.username = ? AND membership.role = 'EDITOR'
+                    WHERE board.id = ? AND membership.account_id = (SELECT id FROM whiteboard.accounts WHERE username = ?) AND membership.role = 'EDITOR'
                     FOR UPDATE OF board
                     """, UUID.class, boardId, username);
             if (locked.isEmpty()) {
@@ -66,7 +66,7 @@ class BoardEventStore {
                 WHERE board.id = ? AND EXISTS (
                     SELECT 1 FROM whiteboard.board_memberships membership
                     WHERE membership.board_id = board.id
-                        AND membership.username = ? AND membership.role = 'EDITOR'
+                        AND membership.account_id = (SELECT id FROM whiteboard.accounts WHERE username = ?) AND membership.role = 'EDITOR'
                 )
                 RETURNING last_sequence
                 """, Long.class, boardId, username);
@@ -78,8 +78,8 @@ class BoardEventStore {
         long sequence = sequences.getFirst();
         jdbc.update("""
                 INSERT INTO whiteboard.board_events
-                    (board_id, sequence, event_type, payload, request_username, request_key)
-                VALUES (?, ?, ?, CAST(? AS jsonb), ?, ?)
+                    (board_id, sequence, event_type, payload, request_account_id, request_key)
+                VALUES (?, ?, ?, CAST(? AS jsonb), (SELECT id FROM whiteboard.accounts WHERE username = ?), ?)
                 """, boardId, sequence, type, payload, requestKey == null ? null : username, requestKey);
         publisher.publishEvent(new BoardEvent(boardId, sequence, type, payload));
         return OptionalLong.of(sequence);
@@ -99,7 +99,7 @@ class BoardEventStore {
         return jdbc.query("""
                 SELECT sequence, event_type = ? AND payload = CAST(? AS jsonb) AS same_event
                 FROM whiteboard.board_events
-                WHERE board_id = ? AND request_username = ? AND request_key = ?
+                WHERE board_id = ? AND request_account_id = (SELECT id FROM whiteboard.accounts WHERE username = ?) AND request_key = ?
                 """, rows -> {
             if (!rows.next()) {
                 return OptionalLong.empty();
@@ -115,7 +115,7 @@ class BoardEventStore {
         return jdbc.queryForList("""
                 SELECT EXISTS (
                     SELECT 1 FROM whiteboard.board_memberships membership
-                    WHERE membership.board_id = board.id AND membership.username = ?
+                    WHERE membership.board_id = board.id AND membership.account_id = (SELECT id FROM whiteboard.accounts WHERE username = ?)
                 )
                 FROM whiteboard.boards board WHERE board.id = ?
                 """, Boolean.class, username, boardId).stream().findFirst();
@@ -128,7 +128,7 @@ class BoardEventStore {
                     page.sequence, page.event_type, page.payload::text AS payload
                 FROM whiteboard.boards board
                 LEFT JOIN whiteboard.board_memberships membership
-                    ON membership.board_id = board.id AND membership.username = ?
+                    ON membership.board_id = board.id AND membership.account_id = (SELECT id FROM whiteboard.accounts WHERE username = ?)
                 LEFT JOIN LATERAL (
                     SELECT sequence, event_type, payload
                     FROM whiteboard.board_events
@@ -170,9 +170,9 @@ class BoardEventStore {
                     SELECT COALESCE(?, board.last_sequence) AS sequence
                 ) cutoff
                 LEFT JOIN whiteboard.board_memberships membership
-                    ON membership.board_id = board.id AND membership.username = ?
+                    ON membership.board_id = board.id AND membership.account_id = (SELECT id FROM whiteboard.accounts WHERE username = ?)
                 LEFT JOIN whiteboard.board_memberships parent_membership
-                    ON parent_membership.board_id = board.parent_board_id AND parent_membership.username = membership.username
+                    ON parent_membership.board_id = board.parent_board_id AND parent_membership.account_id = membership.account_id
                 LEFT JOIN LATERAL (
                     SELECT COALESCE(MAX(sequence) FILTER (WHERE sequence <= cutoff.sequence), 0) AS last_clear,
                         COALESCE(array_agg(sequence ORDER BY sequence), ARRAY[]::bigint[]) AS sequences

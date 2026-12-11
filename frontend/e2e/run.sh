@@ -22,6 +22,8 @@ database_address=$(docker port "$WHITEBOARD_E2E_DB" 5432/tcp)
 export SPRING_DATASOURCE_URL="jdbc:postgresql://$database_address/whiteboard"
 export SPRING_DATASOURCE_USERNAME=whiteboard
 export SPRING_DATASOURCE_PASSWORD=browser-test
+export WHITEBOARD_AUTH_SECURE_COOKIES=false
+export WHITEBOARD_AUTH_PROVISION_DEMO=true
 export WHITEBOARD_MAYA_PASSWORD=maya-browser-test
 export WHITEBOARD_LEE_PASSWORD=lee-browser-test
 ./node_modules/.bin/playwright test "$@"

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Browser, type BrowserContextOptions, type Locator, type Page } from '@playwright/test';
 import type { Stroke } from '../src/board-api';
 import { interruptibleStream } from './recovery-stream';
 
@@ -24,14 +24,32 @@ function runFixtureSql(sql: string) {
     '-U', 'whiteboard', '-d', 'whiteboard'], { input: sql });
 }
 
+async function accountContext(browser: Browser, username: string, options: BrowserContextOptions) {
+  const context = await browser.newContext(options);
+  try {
+    const token = await context.request.get('/auth/csrf');
+    expect(token.status()).toBe(204);
+    const login = await context.request.post('/auth/login', {
+      headers: { 'X-CSRF-TOKEN': token.headers()['x-csrf-token'] },
+      data: { username, password: process.env[`WHITEBOARD_${username.toUpperCase()}_PASSWORD`]! },
+    });
+    expect(login.status()).toBe(204);
+    return context;
+  } catch (error) {
+    await context.close();
+    throw error;
+  }
+}
+
 test.beforeAll(() => {
   runFixtureSql(`
       INSERT INTO whiteboard.boards (id) VALUES ('${boardId}'), ('${touchBoardId}'), ('${historyBoardId}'),
         ('${queueBoardId}'), ('${edgeBoardId}'), ('${panBoardId}'), ('${touchPanBoardId}'), ('${clearBoardId}'),
         ('${forkBoardId}'), ('${sharedBoardId}'), ('${recoveryBoardId}'), ('${reconnectBoardId}'), ('${accessBoardId}')
       ON CONFLICT DO NOTHING;
-      INSERT INTO whiteboard.board_memberships (board_id, username, role)
-      VALUES ('${boardId}', 'maya', 'EDITOR'), ('${boardId}', 'lee', 'VIEWER'),
+      INSERT INTO whiteboard.board_memberships (board_id, account_id, role)
+      SELECT fixture.board_id::uuid, account.id, fixture.role
+      FROM (VALUES ('${boardId}', 'maya', 'EDITOR'), ('${boardId}', 'lee', 'VIEWER'),
              ('${touchBoardId}', 'maya', 'EDITOR'), ('${historyBoardId}', 'maya', 'EDITOR'),
              ('${historyBoardId}', 'lee', 'VIEWER'), ('${queueBoardId}', 'maya', 'EDITOR'),
              ('${edgeBoardId}', 'maya', 'EDITOR'), ('${panBoardId}', 'maya', 'EDITOR'),
@@ -40,18 +58,18 @@ test.beforeAll(() => {
              ('${forkBoardId}', 'maya', 'EDITOR'), ('${forkBoardId}', 'lee', 'VIEWER'),
              ('${sharedBoardId}', 'maya', 'EDITOR'), ('${sharedBoardId}', 'lee', 'EDITOR'),
              ('${recoveryBoardId}', 'maya', 'EDITOR'), ('${recoveryBoardId}', 'lee', 'VIEWER'),
-             ('${reconnectBoardId}', 'lee', 'VIEWER'), ('${accessBoardId}', 'lee', 'VIEWER') ON CONFLICT DO NOTHING;
+             ('${reconnectBoardId}', 'lee', 'VIEWER'), ('${accessBoardId}', 'lee', 'VIEWER'))
+      AS fixture(board_id, username, role)
+      JOIN whiteboard.accounts account ON account.username = fixture.username ON CONFLICT DO NOTHING;
   `);
 });
 
 test('history stays pinned as live advances and Return to live restores the latest board', async ({ browser, baseURL }, testInfo) => {
-  const editor = await browser.newContext({
+  const editor = await accountContext(browser, 'maya', {
     baseURL, viewport: { width: 1440, height: 900 },
-    httpCredentials: { username: 'maya', password: process.env.WHITEBOARD_MAYA_PASSWORD! },
   });
-  const viewer = await browser.newContext({
+  const viewer = await accountContext(browser, 'lee', {
     baseURL, viewport: { width: 1440, height: 900 },
-    httpCredentials: { username: 'lee', password: process.env.WHITEBOARD_LEE_PASSWORD! },
   });
   try {
     const maya = await editor.newPage();
@@ -169,11 +187,9 @@ async function drag(page: Page, from: [number, number], to: [number, number]) {
 }
 
 test('periodic catch-up recovers a missed final stroke on the same browser stream', async ({ browser, baseURL }) => {
-  const editor = await browser.newContext({ baseURL,
-    httpCredentials: { username: 'maya', password: process.env.WHITEBOARD_MAYA_PASSWORD! },
+  const editor = await accountContext(browser, 'maya', { baseURL,
   });
-  const viewer = await browser.newContext({ baseURL,
-    httpCredentials: { username: 'lee', password: process.env.WHITEBOARD_LEE_PASSWORD! },
+  const viewer = await accountContext(browser, 'lee', { baseURL,
   });
   const boardURL = `/boards/${recoveryBoardId}`;
   const workspace = `/workspace/${recoveryBoardId}`;
@@ -267,8 +283,7 @@ test('reopening SSE recovers two committed pages and leaves History pinned', asy
     COMMIT;
   `);
   const proxy = await interruptibleStream(baseURL!, `${boardURL}/events`);
-  const viewer = await browser.newContext({ baseURL: proxy.url,
-    httpCredentials: { username: 'lee', password: process.env.WHITEBOARD_LEE_PASSWORD! },
+  const viewer = await accountContext(browser, 'lee', { baseURL: proxy.url,
   });
   try {
     const lee = await viewer.newPage();
@@ -338,8 +353,7 @@ async function freezeBrowserClock(page: Page) {
 }
 
 test('a failed catch-up keeps the cursor and lost access clears the pinned board', async ({ browser, baseURL }) => {
-  const viewer = await browser.newContext({ baseURL,
-    httpCredentials: { username: 'lee', password: process.env.WHITEBOARD_LEE_PASSWORD! },
+  const viewer = await accountContext(browser, 'lee', { baseURL,
   });
   const boardURL = `/boards/${accessBoardId}`;
   try {
@@ -382,7 +396,7 @@ test('a failed catch-up keeps the cursor and lost access clears the pinned board
     expect((await historyReply).status()).toBe(200);
     await expect(lee.getByRole('button', { name: 'Viewing version 1, latest version 1' })).toBeVisible();
     await expect(lee.getByText('Loading version 1…', { exact: true })).toHaveCount(0);
-    runFixtureSql(`DELETE FROM whiteboard.board_memberships WHERE board_id = '${accessBoardId}' AND username = 'lee';`);
+    runFixtureSql(`DELETE FROM whiteboard.board_memberships WHERE board_id = '${accessBoardId}' AND account_id = (SELECT id FROM whiteboard.accounts WHERE username = 'lee');`);
     await tickAndExpect('1', 403);
     await expect(lee.getByText('Access denied', { exact: true })).toBeVisible();
     await expect(drawing).toHaveCount(0);
@@ -393,10 +407,7 @@ test('a failed catch-up keeps the cursor and lost access clears the pinned board
 });
 
 test('two editors converge on both strokes after overlapping saves', async ({ browser, baseURL }) => {
-  const editors = await Promise.all(['maya', 'lee'].map(username => browser.newContext({
-    baseURL, viewport: { width: 1440, height: 900 },
-    httpCredentials: { username, password: process.env[`WHITEBOARD_${username.toUpperCase()}_PASSWORD`]! },
-  })));
+  const editors = await Promise.all(['maya', 'lee'].map(username => accountContext(browser, username, { baseURL, viewport: { width: 1440, height: 900 } })));
   let release!: () => void;
   const hold = new Promise<void>(resolve => { release = resolve; });
 
@@ -465,11 +476,9 @@ test('two editors converge on both strokes after overlapping saves', async ({ br
 });
 
 test('forks a selected version with independent ink and handles an uncertain response', async ({ browser, baseURL }, testInfo) => {
-  const editor = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 },
-    httpCredentials: { username: 'maya', password: process.env.WHITEBOARD_MAYA_PASSWORD! },
+  const editor = await accountContext(browser, 'maya', { baseURL, viewport: { width: 1440, height: 900 },
   });
-  const viewer = await browser.newContext({ baseURL,
-    httpCredentials: { username: 'lee', password: process.env.WHITEBOARD_LEE_PASSWORD! },
+  const viewer = await accountContext(browser, 'lee', { baseURL,
   });
   try {
     const maya = await editor.newPage();
@@ -553,11 +562,9 @@ test('forks a selected version with independent ink and handles an uncertain res
 });
 
 test('clear requires confirmation and empties the shared board while preserving History', async ({ browser, baseURL }, testInfo) => {
-  const editor = await browser.newContext({ baseURL,
-    httpCredentials: { username: 'maya', password: process.env.WHITEBOARD_MAYA_PASSWORD! },
+  const editor = await accountContext(browser, 'maya', { baseURL,
   });
-  const viewer = await browser.newContext({ baseURL,
-    httpCredentials: { username: 'lee', password: process.env.WHITEBOARD_LEE_PASSWORD! },
+  const viewer = await accountContext(browser, 'lee', { baseURL,
   });
   try {
     const maya = await editor.newPage();
@@ -602,9 +609,8 @@ test('clear requires confirmation and empties the shared board while preserving 
 });
 
 test('draws outside the original frame and reloads the saved world points', async ({ browser, baseURL }) => {
-  const editor = await browser.newContext({
+  const editor = await accountContext(browser, 'maya', {
     baseURL, viewport: { width: 390, height: 844 },
-    httpCredentials: { username: 'maya', password: process.env.WHITEBOARD_MAYA_PASSWORD! },
   });
   try {
     const page = await editor.newPage();
@@ -633,13 +639,11 @@ test('draws outside the original frame and reloads the saved world points', asyn
 });
 
 test('pans without saving, draws at the transformed coordinates, and carries the view through replay', async ({ browser, baseURL }) => {
-  const editor = await browser.newContext({
+  const editor = await accountContext(browser, 'maya', {
     baseURL, viewport: { width: 1440, height: 900 },
-    httpCredentials: { username: 'maya', password: process.env.WHITEBOARD_MAYA_PASSWORD! },
   });
-  const viewer = await browser.newContext({
+  const viewer = await accountContext(browser, 'lee', {
     baseURL, viewport: { width: 1440, height: 900 },
-    httpCredentials: { username: 'lee', password: process.env.WHITEBOARD_LEE_PASSWORD! },
   });
   try {
     const page = await editor.newPage();
@@ -707,9 +711,8 @@ test('pans without saving, draws at the transformed coordinates, and carries the
 });
 
 test('one finger pans in Hand and a cancelled Pen gesture leaves no ink', async ({ browser, baseURL }) => {
-  const editor = await browser.newContext({
+  const editor = await accountContext(browser, 'maya', {
     baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true,
-    httpCredentials: { username: 'maya', password: process.env.WHITEBOARD_MAYA_PASSWORD! },
   });
   try {
     const page = await editor.newPage();
@@ -752,13 +755,11 @@ test('one finger pans in Hand and a cancelled Pen gesture leaves no ink', async 
 });
 
 test('one saved stroke reaches a read-only viewer and survives reload', async ({ browser, baseURL }, testInfo) => {
-  const editor = await browser.newContext({
+  const editor = await accountContext(browser, 'maya', {
     baseURL, viewport: { width: 1440, height: 900 },
-    httpCredentials: { username: 'maya', password: process.env.WHITEBOARD_MAYA_PASSWORD! },
   });
-  const viewer = await browser.newContext({
+  const viewer = await accountContext(browser, 'lee', {
     baseURL, viewport: { width: 1440, height: 900 },
-    httpCredentials: { username: 'lee', password: process.env.WHITEBOARD_LEE_PASSWORD! },
   });
 
   try {
@@ -827,9 +828,8 @@ test('one saved stroke reaches a read-only viewer and survives reload', async ({
 });
 
 test('slow saves keep ink solid, allow drawing, and persist in order', async ({ browser, baseURL }) => {
-  const editor = await browser.newContext({
+  const editor = await accountContext(browser, 'maya', {
     baseURL, viewport: { width: 1440, height: 900 },
-    httpCredentials: { username: 'maya', password: process.env.WHITEBOARD_MAYA_PASSWORD! },
   });
   let release!: () => void;
   const hold = new Promise<void>(resolve => { release = resolve; });
@@ -885,9 +885,8 @@ test('slow saves keep ink solid, allow drawing, and persist in order', async ({ 
 });
 
 test('retry after a lost touch save response preserves queued stroke order', async ({ browser, baseURL }, testInfo) => {
-  const editor = await browser.newContext({
+  const editor = await accountContext(browser, 'maya', {
     baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true,
-    httpCredentials: { username: 'maya', password: process.env.WHITEBOARD_MAYA_PASSWORD! },
   });
   const saves: { key: string; body: string | null }[] = [];
   const boardURL = `/boards/${touchBoardId}`;
@@ -961,4 +960,34 @@ test('retry after a lost touch save response preserves queued stroke order', asy
     releaseCatchUp();
     await editor.close();
   }
+});
+
+test('registers an account, renews the access cookie, and signs out', async ({ page, context }) => {
+  await page.goto('/register');
+  const username = `learner-${Date.now()}`;
+  await page.getByLabel('Username').fill(username);
+  await page.getByLabel('Password').fill('winter mist over a painted mountain');
+  await page.getByRole('button', { name: 'Create account', exact: true }).click();
+  await expect(page.getByText(username, { exact: true })).toBeVisible();
+
+  const refresh = (await context.cookies()).find(cookie => cookie.name === 'WB_REFRESH');
+  expect(refresh?.httpOnly).toBe(true);
+  await context.clearCookies({ name: 'WB_ACCESS' });
+  await page.reload();
+  await expect(page.getByText(username, { exact: true })).toBeVisible();
+  expect((await context.cookies()).find(cookie => cookie.name === 'WB_REFRESH')?.value).not.toBe(refresh?.value);
+
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  expect((await context.request.get('/auth/me')).status()).toBe(401);
+});
+
+test('signs in on a workspace URL and returns there after authentication', async ({ page }) => {
+  await page.goto(`/workspace/${boardId}`);
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await page.getByLabel('Username').fill('maya');
+  await page.getByLabel('Password').fill(process.env.WHITEBOARD_MAYA_PASSWORD!);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Pen', exact: true })).toBeEnabled();
+  await expect(page).toHaveURL(new RegExp(`/workspace/${boardId}$`));
 });

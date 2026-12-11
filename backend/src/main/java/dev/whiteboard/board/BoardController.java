@@ -28,6 +28,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.util.WebUtils;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -117,7 +118,6 @@ class BoardController {
         try {
             long sequence = write.get()
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Editor role required"));
-            // Basic authentication can clear the token that arrived with the request.
             response.setHeader(csrfToken.getHeaderName(), csrfToken.getToken());
             return sequence;
         } catch (EmptyResultDataAccessException exception) {
@@ -133,7 +133,7 @@ class BoardController {
             description = "Returns strokes in sequence order. Both editors and viewers can read.",
             responses = {
                 @ApiResponse(responseCode = "200", description = "Board at the requested version",
-                        headers = @Header(name = "X-CSRF-TOKEN", description = "Token to use with the session cookie",
+                        headers = @Header(name = "X-CSRF-TOKEN", description = "Token to use with the CSRF cookie",
                                 schema = @Schema(type = "string")),
                         content = @Content(mediaType = "application/json",
                                 schema = @Schema(implementation = BoardView.class))),
@@ -172,7 +172,7 @@ class BoardController {
                     + "come from the same database view. A cursor at the head returns an empty page.",
             responses = {
                 @ApiResponse(responseCode = "200", description = "Committed head and event page",
-                        headers = @Header(name = "X-CSRF-TOKEN", description = "Token for an existing session",
+                        headers = @Header(name = "X-CSRF-TOKEN", description = "Token for an existing CSRF cookie",
                                 schema = @Schema(type = "string")),
                         content = @Content(mediaType = "application/json",
                                 schema = @Schema(implementation = CatchUpPage.class))),
@@ -197,8 +197,8 @@ class BoardController {
         if (cursor > page.headSequence()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Board version not found");
         }
-        // Refresh the browser's token without starting a session for a stateless reader.
-        if (request.getSession(false) != null) {
+        // A client that only reads events does not need a CSRF cookie.
+        if (WebUtils.getCookie(request, "WB_CSRF") != null) {
             response.setHeader(csrfToken.getHeaderName(), csrfToken.getToken());
         }
         return new CatchUpPage(page.headSequence(), page.events().stream()

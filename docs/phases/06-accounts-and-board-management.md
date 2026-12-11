@@ -20,14 +20,20 @@ Dependencies — P04-M04.
 
 | Task | State | Work and deliverable |
 | --- | --- | --- |
-| P06-M01-T01 | backlog | Approve identity migration, password policy, access/refresh token lifecycle, revocation, browser storage, CSRF, and SSE authentication design in an ADR. |
-| P06-M01-T02 | backlog | Implement persistence and registration/login/logout/refresh in small verified increments, including migration of existing memberships and idempotency identities. |
+| P06-M01-T01 | review | Approve identity migration, password policy, access/refresh token lifecycle, revocation, browser storage, CSRF, and SSE authentication design in an ADR. |
+| P06-M01-T02 | review | Implement persistence and registration/login/logout/refresh in small verified increments, including migration of existing memberships and idempotency identities. |
 
-**Technical approach and trade-offs.** FR1 retains the original token-based account goal. Choose the concrete design at refinement with current primary security documentation. Native EventSource authentication and existing username-scoped retry keys require explicit compatibility decisions.
+**Owner decision on 11 December 2026.** Use JWT access tokens and opaque rotating refresh tokens in HttpOnly cookies. Migrate the existing identities to account UUIDs, provision Maya and Lee through a trusted path, and reserve the remaining legacy names. [ADR 0009](../adr/0009-persist-accounts-and-rotate-browser-sessions.md) describes the approved design, including native EventSource and PostgreSQL-backed revocation.
 
 **Acceptance and validation.** Registration and login work. Invalid, expired, revoked, and replayed refresh credentials behave as specified. Existing board access and retry identity survive migration. Secrets do not enter logs.
 
-**Evidence or first check.** Start with migration fixtures for existing demo boards, memberships, and accepted save keys, plus account/token lifecycle tests.
+**Initial regression.** `AccountLifecycleTest.exposesCsrfBootstrapForSignedOutClients` expected HTTP 204 with a CSRF header and received 404 before the account routes were added.
+
+**Verification paths.** `AccountLifecycleTest` covers registration, cookie attributes, invalid credentials and signatures, access expiry, refresh rotation, concurrent reuse, and logout. `BoardEventStoreTest.migratesLegacyMembershipsAndPreservesPreviouslyCommittedSaveKeys` upgrades a V7 fixture to V8 and verifies the original receipt. `CrossInstanceBoardUpdatesTest.logoutOnARevokesAnAlreadyOpenSubscriptionAndAccessCookieOnB` logs out on A and verifies B rejects the old JWT and closes its SSE stream before the next stroke. Browser coverage exercises registration, refresh, sign-out, and direct workspace sign-in. Run the named classes or methods in IntelliJ with JDK 21 and Docker, or use `./backend/mvnw -f backend/pom.xml -B verify` and `npm --prefix frontend run test:e2e`.
+
+**Local results on 11 December 2026.** Maven verify passed 51 tests with zero Checkstyle violations. The three opt-in Phase 05 measurement tests were skipped in the default run. The browser suite passed all 15 tests with `WHITEBOARD_E2E_BROWSER=chrome`, using installed Chrome because the Playwright-managed Chromium binary was unavailable locally. The tests used disposable PostgreSQL, and the two-instance backend suite also used Redis.
+
+[Learning README on JWTs, refresh, and logout](../learning/p06-m01-jwt-sessions/README.md)
 
 <a id="p06-m02"></a>
 
@@ -54,10 +60,12 @@ Excluded — Enterprise SSO, payments, and a commercial service account-support 
 
 ## Decisions and next action
 
-P06-M01-T01 resolves token and migration decisions. P06-M02-T01 resolves ownership and invitation semantics. Implementation tasks remain backlog until those contracts are ready.
+Review P06-M01. P06-M02-T01 is the next design discussion and resolves ownership and invitation semantics before board management implementation begins.
 
 ## Change record
 
 | Date | Change | Reason and evidence |
 | --- | --- | --- |
 | 2026-12-07 | Establish P06 milestone IDs and this phase ledger. | Owner-approved consolidation. See [migration record](../devlog/documentation-consolidation.md). |
+| 2026-12-11 | Approve JWT access cookies, refresh rotation, and identity migration. | [ADR 0009](../adr/0009-persist-accounts-and-rotate-browser-sessions.md) |
+| 2026-12-11 | Verify account migration, session lifecycle, and browser entry locally. | [P06-M01 evidence](#p06-m01) |

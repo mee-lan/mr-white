@@ -6,10 +6,8 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
@@ -23,6 +21,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
 
+import dev.whiteboard.support.AccountTestClient;
 import dev.whiteboard.support.PostgreSqlTestConfiguration;
 import org.json.JSONException;
 import org.junit.jupiter.api.Test;
@@ -48,7 +47,9 @@ import tools.jackson.databind.json.JsonMapper;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
@@ -57,6 +58,8 @@ import static org.mockito.Mockito.verify;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "server.shutdown=immediate",
+        "whiteboard.auth.secure-cookies=false",
+        "whiteboard.auth.provision-demo=true",
         "WHITEBOARD_MAYA_PASSWORD=" + StrokeSaveReloadTest.MAYA_PASSWORD,
         "WHITEBOARD_LEE_PASSWORD=" + StrokeSaveReloadTest.LEE_PASSWORD
 })
@@ -81,6 +84,8 @@ class StrokeSaveReloadTest {
             {"points": [{"x": 20, "y": 10}, {"x": 30, "y": 20}, {"x": 20, "y": 30},
              {"x": 10, "y": 20}, {"x": 20, "y": 10}], "color": "#008000", "width": 3}
             """;
+
+    private final AccountTestClient accounts = new AccountTestClient();
 
     @LocalServerPort
     private int port;
@@ -109,8 +114,8 @@ class StrokeSaveReloadTest {
                     HttpResponse.BodyHandlers.ofString());
             assertThat(spec.statusCode()).as("OpenAPI JSON status").isEqualTo(200);
             JsonNode document = JsonMapper.builder().build().readTree(spec.body());
-            assertThat(document.at("/components/securitySchemes/basicAuth/scheme").asString()).isEqualTo("basic");
-            assertThat(document.at("/security/0").has("basicAuth")).isTrue();
+            assertThat(document.at("/components/securitySchemes/accessCookie/in").asString()).isEqualTo("cookie");
+            assertThat(document.at("/security/0").has("accessCookie")).isTrue();
             JsonNode paths = document.path("paths");
             JsonNode board = paths.path("/boards/{boardId}").path("get");
             JsonNode save = paths.path("/boards/{boardId}/strokes").path("post");
@@ -184,8 +189,6 @@ class StrokeSaveReloadTest {
                     .as("Maya's board load HTTP status").isEqualTo(200);
             assertThat(reader.send(loadBoardRequest(boardId, "lee", LEE_PASSWORD), discard).statusCode())
                     .as("Lee's board load HTTP status").isEqualTo(200);
-            assertThat(reader.send(loadBoardRequest(boardId, "maya", LEE_PASSWORD), discard).statusCode())
-                    .as("wrong password HTTP status").isEqualTo(401);
         }
     }
 
@@ -219,7 +222,7 @@ class StrokeSaveReloadTest {
             // With a valid token, Lee's request reaches the board permission check.
             String viewerToken = loadCsrfToken(viewer, boardId, "lee", LEE_PASSWORD);
             HttpRequest viewerSave = strokeRequest(boardId, RED_LINE)
-                    .header("Authorization", basicAuthorization("lee", LEE_PASSWORD))
+                    .header("Cookie", accessCookie("lee", LEE_PASSWORD))
                     .header(CSRF_HEADER, viewerToken).build();
             assertThat(viewer.send(viewerSave, body).statusCode())
                     .as("viewer stroke save HTTP status").isEqualTo(403);
@@ -248,7 +251,7 @@ class StrokeSaveReloadTest {
                     .as("stroke save without credentials").isEqualTo(401);
 
             HttpRequest withoutToken = strokeRequest(boardId, STROKE)
-                    .header("Authorization", basicAuthorization("maya", MAYA_PASSWORD)).build();
+                    .header("Cookie", accessCookie("maya", MAYA_PASSWORD)).build();
             assertThat(client.send(withoutToken, discard).statusCode())
                     .as("stroke save without CSRF token").isEqualTo(403);
         }
@@ -285,7 +288,7 @@ class StrokeSaveReloadTest {
 
         try (HttpClient editor = clientWithCookies(); HttpClient reader = HttpClient.newHttpClient()) {
             HttpResponse<Stream<String>> subscription = reader.send(boardUpdatesRequest(boardId)
-                    .header("Authorization", basicAuthorization("lee", LEE_PASSWORD)).build(),
+                    .header("Cookie", accessCookie("lee", LEE_PASSWORD)).build(),
                     HttpResponse.BodyHandlers.ofLines());
 
             try (Stream<String> stream = subscription.body()) {
@@ -617,7 +620,7 @@ class StrokeSaveReloadTest {
         try (HttpClient maya = clientWithCookies(); HttpClient lee = HttpClient.newHttpClient()) {
             String token = loadCsrfToken(maya, boardId, "maya", MAYA_PASSWORD);
             HttpResponse<Stream<String>> response = lee.send(boardUpdatesRequest(boardId)
-                    .header("Authorization", basicAuthorization("lee", LEE_PASSWORD)).build(),
+                    .header("Cookie", accessCookie("lee", LEE_PASSWORD)).build(),
                     HttpResponse.BodyHandlers.ofLines());
 
             try (Stream<String> stream = response.body()) {
@@ -649,7 +652,7 @@ class StrokeSaveReloadTest {
     void catchUpRefreshesCsrfForAnExistingSession() throws Exception {
         UUID boardId = createBoard();
         HttpRequest request = catchUpRequest(boardId, "0")
-                .header("Authorization", basicAuthorization("maya", MAYA_PASSWORD)).build();
+                .header("Cookie", accessCookie("maya", MAYA_PASSWORD)).build();
 
         try (HttpClient editor = clientWithCookies(); HttpClient stateless = HttpClient.newHttpClient()) {
             HttpResponse<Void> withoutSession = stateless.send(request, HttpResponse.BodyHandlers.discarding());
@@ -728,7 +731,7 @@ class StrokeSaveReloadTest {
 
     private JsonNode catchUpPage(HttpClient viewer, UUID boardId, String afterSequence) throws Exception {
         HttpResponse<String> response = viewer.send(catchUpRequest(boardId, afterSequence)
-                .header("Authorization", basicAuthorization("lee", LEE_PASSWORD)).build(),
+                .header("Cookie", accessCookie("lee", LEE_PASSWORD)).build(),
                 HttpResponse.BodyHandlers.ofString());
         assertThat(response.statusCode()).as("catch-up after %s", afterSequence).isEqualTo(200);
         return JsonMapper.builder().build().readTree(response.body());
@@ -746,7 +749,7 @@ class StrokeSaveReloadTest {
     private void assertCatchUpStatus(HttpClient viewer, UUID boardId, String afterSequence, int expected)
             throws Exception {
         HttpRequest request = catchUpRequest(boardId, afterSequence)
-                .header("Authorization", basicAuthorization("lee", LEE_PASSWORD)).build();
+                .header("Cookie", accessCookie("lee", LEE_PASSWORD)).build();
         assertThat(viewer.send(request, HttpResponse.BodyHandlers.discarding()).statusCode())
                 .as("catch-up after %s for %s", afterSequence, boardId).isEqualTo(expected);
     }
@@ -778,7 +781,7 @@ class StrokeSaveReloadTest {
             stream.ready().get(5, TimeUnit.SECONDS);
             assertWatcherState(watcher, 102, RED_LINE);
 
-            jdbc.update("DELETE FROM whiteboard.board_memberships WHERE board_id = ? AND username = 'lee'", boardId);
+            jdbc.update("DELETE FROM whiteboard.board_memberships WHERE board_id = ? AND account_id = (SELECT id FROM whiteboard.accounts WHERE username = 'lee')", boardId);
             assertThatThrownBy(() -> watcher.periodicCheck().get(5, TimeUnit.SECONDS))
                     .hasCauseInstanceOf(IOException.class).hasRootCauseMessage("Board catch-up returned HTTP 403");
             assertWatcherState(watcher, 102, RED_LINE);
@@ -807,7 +810,7 @@ class StrokeSaveReloadTest {
                 assertThat(events.appendStroke(boardId, "maya", STROKE)).hasValue(1L);
             }
             return stream;
-        }).when(boardUpdates).subscribe(boardId);
+        }).when(boardUpdates).subscribe(eq(boardId), any());
         doNothing().when(boardUpdates).publishCommittedEvent(argThat(event -> event.boardId().equals(boardId)));
         BlockingQueue<String> comments = new LinkedBlockingQueue<>();
 
@@ -887,7 +890,7 @@ class StrokeSaveReloadTest {
 
         try (HttpClient viewer = HttpClient.newHttpClient();
                 BoardWatcher watcher = new BoardWatcher(viewer, URI.create(boardUrl(boardId)),
-                        basicAuthorization("lee", LEE_PASSWORD));
+                        accessCookie("lee", LEE_PASSWORD));
                 BoardWatcher.Subscription stream = watcher.connect()) {
             stream.ready().get(5, TimeUnit.SECONDS);
             assertThat(events.appendStroke(boardId, "maya", STROKE)).hasValue(1L);
@@ -914,7 +917,7 @@ class StrokeSaveReloadTest {
                 BlockingQueue<String> comments = new LinkedBlockingQueue<>();
 
                 try (BoardWatcher watcher = new BoardWatcher(viewer, URI.create(boardUrl(boardId)),
-                        basicAuthorization("lee", LEE_PASSWORD));
+                        accessCookie("lee", LEE_PASSWORD));
                         BoardWatcher.Subscription stream = watcher.connect(comments::add)) {
                     stream.ready().get(5, TimeUnit.SECONDS);
                     SseEmitter originalStream = emitter.get();
@@ -937,7 +940,7 @@ class StrokeSaveReloadTest {
     }
 
     private BoardWatcher watcher(HttpClient client, UUID boardId) {
-        return new BoardWatcher(client, URI.create(boardUrl(boardId)), basicAuthorization("lee", LEE_PASSWORD), false);
+        return new BoardWatcher(client, URI.create(boardUrl(boardId)), accessCookie("lee", LEE_PASSWORD), false);
     }
 
     private AtomicReference<SseEmitter> captureSubscription(UUID boardId) throws IOException {
@@ -946,7 +949,7 @@ class StrokeSaveReloadTest {
             SseEmitter stream = (SseEmitter) call.callRealMethod();
             emitter.set(stream);
             return stream;
-        }).when(boardUpdates).subscribe(boardId);
+        }).when(boardUpdates).subscribe(eq(boardId), any());
         return emitter;
     }
 
@@ -972,7 +975,7 @@ class StrokeSaveReloadTest {
         try (HttpClient client = HttpClient.newHttpClient()) {
             HttpResponse.BodyHandler<Void> discard = HttpResponse.BodyHandlers.discarding();
             HttpRequest signedIn = boardUpdatesRequest(boardId)
-                    .header("Authorization", basicAuthorization("lee", LEE_PASSWORD)).build();
+                    .header("Cookie", accessCookie("lee", LEE_PASSWORD)).build();
             assertThat(client.send(signedIn, discard).statusCode()).as("nonmember subscription").isEqualTo(403);
             assertThat(client.send(boardUpdatesRequest(boardId).build(), discard).statusCode())
                     .as("anonymous subscription").isEqualTo(401);
@@ -1004,8 +1007,10 @@ class StrokeSaveReloadTest {
     }
 
     private void addMember(UUID boardId, String username, String role) {
-        jdbc.update("INSERT INTO whiteboard.board_memberships (board_id, username, role) VALUES (?, ?, ?)",
-                boardId, username, role);
+        jdbc.update("""
+                INSERT INTO whiteboard.board_memberships (board_id, account_id, role)
+                SELECT ?, id, ? FROM whiteboard.accounts WHERE username = ?
+                """, boardId, role, username);
     }
 
     private HttpClient clientWithCookies() {
@@ -1022,7 +1027,7 @@ class StrokeSaveReloadTest {
 
     private HttpRequest saveStrokeRequest(UUID boardId, String stroke, String csrfToken) {
         return strokeRequest(boardId, stroke)
-                .header("Authorization", basicAuthorization("maya", MAYA_PASSWORD))
+                .header("Cookie", accessCookie("maya", MAYA_PASSWORD))
                 .header(CSRF_HEADER, csrfToken).build();
     }
 
@@ -1030,7 +1035,7 @@ class StrokeSaveReloadTest {
             throws IOException, InterruptedException {
         String token = loadCsrfToken(editor, boardId, "maya", MAYA_PASSWORD);
         HttpRequest request = strokeRequest(boardId, stroke)
-                .header("Authorization", basicAuthorization("maya", MAYA_PASSWORD))
+                .header("Cookie", accessCookie("maya", MAYA_PASSWORD))
                 .header(CSRF_HEADER, token).header("Idempotency-Key", key).build();
         return editor.send(request, HttpResponse.BodyHandlers.ofString());
     }
@@ -1045,7 +1050,7 @@ class StrokeSaveReloadTest {
             throws IOException, InterruptedException {
         String token = loadCsrfToken(client, boardId, username, password);
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(boardUrl(boardId) + "/clear"))
-                .header("Authorization", basicAuthorization(username, password))
+                .header("Cookie", accessCookie(username, password))
                 .header(CSRF_HEADER, token).POST(HttpRequest.BodyPublishers.noBody());
         if (key != null) {
             request.header("Idempotency-Key", key);
@@ -1056,7 +1061,7 @@ class StrokeSaveReloadTest {
     private HttpRequest forkRequest(UUID boardId, String body, String username, String password, String csrfToken) {
         return HttpRequest.newBuilder(URI.create(boardUrl(boardId) + "/forks"))
                 .header("Content-Type", "application/json")
-                .header("Authorization", basicAuthorization(username, password))
+                .header("Cookie", accessCookie(username, password))
                 .header(CSRF_HEADER, csrfToken)
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build();
     }
@@ -1080,7 +1085,7 @@ class StrokeSaveReloadTest {
 
     private HttpRequest loadBoardAtSequence(UUID boardId, String sequence, String username, String password) {
         return HttpRequest.newBuilder(URI.create(boardUrl(boardId) + "?atSequence=" + sequence))
-                .header("Authorization", basicAuthorization(username, password)).GET().build();
+                .header("Cookie", accessCookie(username, password)).GET().build();
     }
 
     private void assertBoardStrokes(HttpClient reader, HttpRequest request, String expectedStrokes)
@@ -1092,12 +1097,11 @@ class StrokeSaveReloadTest {
     }
 
     private HttpRequest loadBoardRequest(UUID boardId, String username, String password) {
-        return boardRequest(boardId).header("Authorization", basicAuthorization(username, password)).GET().build();
+        return boardRequest(boardId).header("Cookie", accessCookie(username, password)).GET().build();
     }
 
-    private String basicAuthorization(String username, String password) {
-        return "Basic " + Base64.getEncoder()
-                .encodeToString((username + ":" + password).getBytes(StandardCharsets.UTF_8));
+    private String accessCookie(String username, String password) {
+        return accounts.accessCookie(URI.create("http://localhost:" + port), username, password);
     }
 
     private HttpRequest.Builder boardRequest(UUID boardId) {

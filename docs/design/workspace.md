@@ -21,7 +21,8 @@ The [Workspace page](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Tr
 
 | User action or state | Browser behavior and server contract |
 | --- | --- |
-| Open known board | Serve the shell from Spring Boot at `/workspace/{boardId}`. Load `GET /boards/{boardId}` with the browser's same-origin Basic credentials and session cookie. Show loading, empty editor/viewer, denied, missing, and retryable unavailable states. |
+| Open known board | Serve the shell from Spring Boot at `/workspace/{boardId}`. Show sign-in at that URL when needed and open the requested board after authentication. Load `GET /boards/{boardId}` with the browser's same-origin access cookie. Show loading, empty editor/viewer, denied, missing, and retryable unavailable states. |
+| Manage the session | Provide sign-in, registration, and sign-out. Reuse the theme's solid panel, labeled form inputs, and keyboard-visible controls. Renew an expired access cookie through refresh when possible. Return to sign-in when the session ends and clear the workspace state. |
 | Identify the board and its head | The board response includes role, committed head, and displayed sequence. It includes the parent board ID and fork cutoff for readers who can also read the parent. Read both fields and the strokes from the same statement. Board names are presentation labels for the demo UUID and child identities. |
 | Draw and save | Convert pointer input to world coordinates using the viewport transform. Keep stroke geometry and widths in world units. Store the stroke and one UUID key before the first request. Send `POST /boards/{boardId}/strokes` with the existing stroke schema, `Idempotency-Key`, and a fresh CSRF token. Keep queued strokes solid with their original color and width. Accept subsequent strokes immediately and dispatch writes in order. Routine saves are quiet, with one notice after two seconds of sustained saving. A confirmed rejection can be retried with the same stroke and key. When the result is uncertain, hide that optimistic copy and keep its stroke and key for Retry save. Reconcile confirmed saves by their returned sequence against the applied live drawing. |
 | Clear the board | Show the Clear board icon in the live editor's header. A modal explains that clearing affects everyone and retains earlier versions in History. Initial focus is on Cancel. Escape cancels and focus returns to the trigger. Enable clearing once there is saved ink and previous saves have settled. On confirmation, send the keyed clear request. Pause drawing until the clear resolves and offer same-key retry if necessary. Mark the resulting History row **Board cleared**. |
@@ -46,7 +47,7 @@ For stroke failures, retain the intended stroke and its key. An uncertain result
 
 Keep the drawing dominant. Use concise control labels and meaningful status feedback. Expose secondary details through hover, keyboard focus, and tap, with accessible names and visible focus. Keep recovery, Return to live, and fork source/version discoverable.
 
-Use the same fixture for review. Version 0 is empty, 1 adds a blue L, 2 adds a red line, and 3 adds a green circle. Replay 2 while live advances, then fork 2 and add a different child stroke. Verify board identity and independence. The known-board demo uses preconfigured Basic accounts. Account onboarding belongs to Phase 06.
+Use the same fixture for review. Version 0 is empty, 1 adds a blue L, 2 adds a red line, and 3 adds a green circle. Replay 2 while live advances, then fork 2 and add a different child stroke. Verify board identity and independence. The known-board demo uses the locally provisioned Maya and Lee accounts. Board discovery and invitations belong to P06-M02.
 
 ## Approved evolution
 

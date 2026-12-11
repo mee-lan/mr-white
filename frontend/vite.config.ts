@@ -6,6 +6,7 @@ export default defineConfig({
   build: { assetsInlineLimit: 0 },
   server: {
     proxy: {
+      '/auth': process.env.WHITEBOARD_API_URL || 'http://127.0.0.1:8080',
       '/boards': process.env.WHITEBOARD_API_URL || 'http://127.0.0.1:8080',
     },
   },

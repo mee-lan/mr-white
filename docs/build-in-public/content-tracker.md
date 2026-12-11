@@ -30,5 +30,6 @@ Open with the project announcement and the durable-stroke demo. Follow with the 
 | — | P05-M02 browser recovery and pinned History | System design | [Browser recovery devlog](../devlog/2026-12-10-browser-durable-recovery.md) | Devlog only | — | — |
 | — | P05-M03 Redis fan-out across two instances | System design | [Redis fan-out devlog](../devlog/2026-12-10-redis-fan-out.md) | Devlog only | — | — |
 | — | P05-M04 failover and replay measurements | Testing and infrastructure | [Failover and replay devlog](../devlog/2026-12-10-failover-and-replay.md) | Devlog only | — | — |
+| — | P06-M01 persistent accounts and JWT sessions | System design | [JWT sessions devlog](../devlog/2026-12-11-jwt-sessions.md) | Devlog only | — | — |
 
 Documentation consolidation is recorded in the [devlog](../devlog/documentation-consolidation.md). Sharing decision is Devlog only.
