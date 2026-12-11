@@ -128,7 +128,7 @@ class StrokeSaveReloadTest {
             String boardSchema = board.at("/responses/200/content/application~1json/schema/$ref").asString();
             assertThat(boardSchema).startsWith("#/components/schemas/");
             JsonNode boardFields = document.at(boardSchema.substring(1) + "/properties");
-            assertThat(Stream.of("strokes", "role", "headSequence", "displayedSequence", "clearSequences",
+            assertThat(Stream.of("strokes", "name", "role", "headSequence", "displayedSequence", "clearSequences",
                     "parentBoardId", "forkedAtSequence"))
                     .allMatch(boardFields::has);
             assertThat(save.path("parameters").toString()).contains(CSRF_HEADER, "Idempotency-Key")
@@ -146,6 +146,12 @@ class StrokeSaveReloadTest {
             assertThat(stream.at("/responses/200/content").has("text/event-stream")).isTrue();
             assertThat(Stream.of("200", "400", "401", "403", "404")).allMatch(catchUp.path("responses")::has);
             assertThat(catchUp.at("/responses/200/headers").has(CSRF_HEADER)).isTrue();
+            assertThat(catchUp.at("/responses/200/headers").has("X-BOARD-ROLE")).isTrue();
+            assertThat(paths.path("/boards").path("get").path("responses").has("200")).isTrue();
+            assertThat(paths.path("/boards").path("post").path("responses").has("201")).isTrue();
+            JsonNode invite = paths.path("/boards/{boardId}/invitations").path("post");
+            assertThat(invite.path("parameters").toString()).contains(CSRF_HEADER);
+            assertThat(paths.path("/boards/invitations/redeem").path("post").path("responses").has("404")).isTrue();
             assertThat(catchUp.path("parameters").toString()).contains("afterSequence");
             assertThat(document.at("/components/schemas/CatchUpPage/properties/headSequence/type").asString())
                     .isEqualTo("integer");
@@ -422,9 +428,9 @@ class StrokeSaveReloadTest {
             HttpResponse<String> board = reader.send(loadBoardRequest(boardId), HttpResponse.BodyHandlers.ofString());
             assertThat(board.statusCode()).as("load persisted board HTTP status").isEqualTo(200);
             JSONAssert.assertEquals("""
-                    {"strokes":[%s,%s],"role":"EDITOR","headSequence":2,"displayedSequence":2,"clearSequences":[],
+                    {"strokes":[%s,%s],"name":"Board %s","role":"EDITOR","headSequence":2,"displayedSequence":2,"clearSequences":[],
                     "parentBoardId":null,"forkedAtSequence":null}
-                    """.formatted(STROKE, RED_LINE), board.body(), JSONCompareMode.STRICT);
+                    """.formatted(STROKE, RED_LINE, boardId.toString().substring(0, 8)), board.body(), JSONCompareMode.STRICT);
         }
     }
 
@@ -467,9 +473,9 @@ class StrokeSaveReloadTest {
             assertThat(history.statusCode()).isEqualTo(200);
             assertThat(history.headers().firstValue(CSRF_HEADER)).isPresent();
             JSONAssert.assertEquals("""
-                    {"strokes":[%s,%s],"role":"VIEWER","headSequence":3,"displayedSequence":2,"clearSequences":[],
+                    {"strokes":[%s,%s],"name":"Board %s","role":"VIEWER","headSequence":3,"displayedSequence":2,"clearSequences":[],
                     "parentBoardId":null,"forkedAtSequence":null}
-                    """.formatted(STROKE, RED_LINE), history.body(), JSONCompareMode.STRICT);
+                    """.formatted(STROKE, RED_LINE, boardId.toString().substring(0, 8)), history.body(), JSONCompareMode.STRICT);
         }
     }
 
@@ -601,9 +607,9 @@ class StrokeSaveReloadTest {
             HttpResponse<String> empty = reader.send(loadBoardRequest(boardId), HttpResponse.BodyHandlers.ofString());
             assertThat(empty.statusCode()).as("load empty board HTTP status").isEqualTo(200);
             JSONAssert.assertEquals("""
-                    {"strokes":[],"role":"EDITOR","headSequence":0,"displayedSequence":0,"clearSequences":[],
+                    {"strokes":[],"name":"Board %s","role":"EDITOR","headSequence":0,"displayedSequence":0,"clearSequences":[],
                     "parentBoardId":null,"forkedAtSequence":null}
-                    """, empty.body(), JSONCompareMode.STRICT);
+                    """.formatted(boardId.toString().substring(0, 8)), empty.body(), JSONCompareMode.STRICT);
 
             HttpResponse<Void> unknown = reader.send(loadBoardRequest(UUID.randomUUID()),
                     HttpResponse.BodyHandlers.discarding());

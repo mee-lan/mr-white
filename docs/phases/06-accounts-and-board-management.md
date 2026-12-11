@@ -43,14 +43,20 @@ Dependencies — P06-M01.
 
 | Task | State | Work and deliverable |
 | --- | --- | --- |
-| P06-M02-T01 | backlog | Define owner powers, membership changes, fork ownership, invitation expiry/revocation, and share-link role restrictions. |
-| P06-M02-T02 | backlog | Deliver create/list/open boards, owner/editor/viewer roles, username invitations, and share-link acceptance with browser flows. |
+| P06-M02-T01 | review | Define owner powers, membership changes, fork ownership, invitation expiry/revocation, and share-link role restrictions. |
+| P06-M02-T02 | review | Deliver create/list/open boards, owner/editor/viewer roles, username invitations, and share-link acceptance with browser flows. |
 
-**Technical approach and trade-offs.** Authorize every operation server-side. The current fork grants creator EDITOR access, so OWNER semantics require an explicit migration and updated fork contract.
+**Owner decision on 11 December 2026.** Maya owns the known Workshop board. Other legacy boards and forks preserve existing access and receive an owner through explicit assignment. The person who creates a board or a fork owns it. Editors can invite people to forks they own. [ADR 0010](../adr/0010-own-boards-and-redeem-invitations.md) defines the role matrix and the username and share-link contracts.
 
 **Acceptance and validation.** Each role has a tested permission matrix. Users see only authorized boards. Expired/revoked invitations fail, links cannot escalate roles, and membership changes affect reconnect/access behavior.
 
-**Evidence or first check.** Add unauthorized direct API cases and browser journeys for owner invitation, editor collaboration, and viewer denial.
+**Initial regression.** `BoardManagementTest.signedInAccountCanListItsBoards` expected HTTP 200 and received 404 before the board directory endpoint existed.
+
+**Verification paths.** `BoardManagementTest` exercises per-board visibility, owner commands, recipient-only acceptance, editor fork sharing, concurrent share link redemption, expired and revoked links, and viewer denial. The V7-to-V9 PostgreSQL migration fixture verifies Maya's Workshop ownership, unchanged roles on other legacy boards and forks, and the original same-key save receipt. The browser journeys verify create/list/open, username acceptance and drawing, live demotion and removal, and share-link acceptance after sign-in. Use JDK 21 and Docker in IntelliJ or run Maven verify and the frontend end-to-end suite.
+
+**Local results on 11 December 2026.** Maven verify passed 54 tests with zero Checkstyle violations and skipped the three opt-in Phase 05 measurements. All 17 browser tests passed with installed Chrome and disposable PostgreSQL. The diagnostic run verified that MVC debug output redacts sign-in credentials and share codes.
+
+[Learning README on ownership, authorization, and invitations](../learning/p06-m02-board-access/README.md)
 
 ## Phase completion and exclusions
 
@@ -60,7 +66,7 @@ Excluded — Enterprise SSO, payments, and a commercial service account-support 
 
 ## Decisions and next action
 
-Review P06-M01. P06-M02-T01 is the next design discussion and resolves ownership and invitation semantics before board management implementation begins.
+Review and integrate Phase 06. Verify the merge before marking the milestones complete.
 
 ## Change record
 
@@ -69,3 +75,5 @@ Review P06-M01. P06-M02-T01 is the next design discussion and resolves ownership
 | 2026-12-07 | Establish P06 milestone IDs and this phase ledger. | Owner-approved consolidation. See [migration record](../devlog/documentation-consolidation.md). |
 | 2026-12-11 | Approve JWT access cookies, refresh rotation, and identity migration. | [ADR 0009](../adr/0009-persist-accounts-and-rotate-browser-sessions.md) |
 | 2026-12-11 | Verify account migration, session lifecycle, and browser entry locally. | [P06-M01 evidence](#p06-m01) |
+| 2026-12-11 | Approve Workshop ownership, explicit legacy assignment, and shareable forks. | [ADR 0010](../adr/0010-own-boards-and-redeem-invitations.md) |
+| 2026-12-11 | Verify ownership, invitation redemption, and live access changes. | [P06-M02 evidence](#p06-m02) |

@@ -4,7 +4,7 @@ The viewport and shared clear merged in [PR #13](https://github.com/mee-lan/mr-w
 
 ## Components and data flow
 
-The React/TypeScript workspace uses Konva for strokes and DOM controls for navigation, feedback, and focus. Vite builds the browser assets. Spring Boot 4.1.3 on Java 21 serves those assets and HTTP APIs. Maven copies an existing frontend build into the application. PostgreSQL 17 stores accounts, sessions, boards, memberships, ordered events, and snapshots through JdbcTemplate and Flyway migrations V1–V8.
+The React/TypeScript workspace uses Konva for strokes and DOM controls for navigation, feedback, and focus. Vite builds the browser assets. Spring Boot 4.1.3 on Java 21 serves those assets and HTTP APIs. Maven copies an existing frontend build into the application. PostgreSQL 17 stores accounts, sessions, boards, memberships, ordered events, and snapshots through JdbcTemplate and Flyway migrations V1–V9.
 
 ```mermaid
 flowchart LR
@@ -21,21 +21,25 @@ Saved points and widths use world coordinates. The viewport fits the original 14
 
 ## Durable ordering and identity
 
-Each board has a counter. A transaction checks editor membership, allocates the next sequence, and inserts `StrokeAdded` with points, color, and width or `BoardCleared` with an empty payload. Rollback restores the counter. Keyed writes lock the board and inspect the prior board/user/key before allocating another sequence. The same event type and equivalent JSON return the original receipt. A different action returns 409. Stroke saves can still omit the key. [Clear decision](adr/0005-clear-board-as-an-event.md)
+Each board has a counter. A transaction locks the board, checks owner or editor membership, allocates the next sequence, and inserts `StrokeAdded` with points, color, and width or `BoardCleared` with an empty payload. Rollback restores the counter. Keyed writes lock the board and inspect the prior board/user/key before allocating another sequence. The same event type and equivalent JSON return the original receipt. A different action returns 409. Stroke saves can still omit the key. [Clear decision](adr/0005-clear-board-as-an-event.md)
 
 Memberships and keyed board actions use stable account UUIDs. On login, Spring issues a short-lived JWT access cookie and an opaque refresh cookie. Access combines signature validation with a PostgreSQL session check. Refresh consumes one credential under a row lock and rotates it in the same transaction. Logout revokes the session across instances. Board writes use a CSRF cookie and matching header, and board membership still governs read and write access. [Identity and session decision](adr/0009-persist-accounts-and-rotate-browser-sessions.md)
 
+## Board ownership and invitations
+
+Users list only their memberships. New boards and new forks have one owner, and existing memberships remain distinct from parent lineage. Owner-only membership edits and invitation acceptance take the board row lock, so a write or a second redemption rechecks its permission after the earlier transaction commits. Named invitations target account IDs. Share links store a digest, and the database records the recipient when the link grants a membership. [Board ownership decision](adr/0010-own-boards-and-redeem-invitations.md)
+
 ## Replay, snapshots, and forks
 
-A board read returns strokes, role, headSequence, displayedSequence, and clearSequences from a consistent database statement. Historical cutoffs are inclusive and zero is empty. Choose the newest snapshot between the last clear at the requested cutoff and the cutoff itself, then apply the later strokes through that cutoff. If no snapshot qualifies, start from the last clear or version zero. Snapshot generation applies the same clear rule. A partial index locates clear events without scanning older stroke rows.
+A board read returns the name, strokes, role, headSequence, displayedSequence, and clearSequences from a consistent database statement. Historical cutoffs are inclusive and zero is empty. Choose the newest snapshot between the last clear at the requested cutoff and the cutoff itself, then apply the later strokes through that cutoff. If no snapshot qualifies, start from the last clear or version zero. Snapshot generation applies the same clear rule. A partial index locates clear events without scanning older stroke rows.
 
-Fork creation copies parent events through the selected sequence into a new board and grants its creator EDITOR access in one transaction. The database stores parent UUID and cutoff. The child can replay independently and later edits diverge. Board reads include both lineage fields when the reader has membership on the parent. The browser submits the loaded replay version and navigates to the returned child. A lost response leaves the editor on the source version and offers Back to history, since a second request could create another child. [Fork lineage decision](adr/0006-protect-fork-lineage.md)
+Fork creation copies parent events through the selected sequence into a new board and grants its creator OWNER access in one transaction. The database stores parent UUID and cutoff. The child can replay independently and later edits diverge. Board reads include both lineage fields when the reader has membership on the parent. The browser submits the loaded replay version and navigates to the returned child. A lost response leaves the editor on the source version and offers Back to history, since a second request could create another child. [Fork lineage decision](adr/0006-protect-fork-lineage.md)
 
 ## Live delivery and browser history
 
 An AFTER_COMMIT listener delivers `StrokeAdded` and `BoardCleared` notices. In local mode, the listener calls the local SSE broadcaster. In Redis mode, the listener publishes once and each instance forwards matching board notices from its Redis subscription through the same local broadcaster. The SSE stream sends ready on subscription and has a five-minute lifetime. Historical rendering stays separate from the live cache and ignores obsolete selections. [Redis fan-out decision](adr/0008-publish-committed-board-notices-with-redis.md)
 
-The catch-up endpoint reads membership, the committed head, and up to 100 ordered events from one PostgreSQL statement snapshot. The Java watcher and browser request catch-up on SSE readiness, notices, and a two-second periodic check. The browser starts at the sequence represented by its initial full board read. It shares one read/write order for CSRF and reconciliation, applies each contiguous page to the live cache, and retains the cursor when the stream reconnects. An open stream checks session validity and board membership before notices and periodically while idle. A catch-up read returns a header token when the caller already has a CSRF cookie. [Durable catch-up decision](adr/0007-recover-from-the-board-event-log.md)
+The catch-up endpoint reads membership, the committed head, and up to 100 ordered events from one PostgreSQL statement snapshot. The Java watcher and browser request catch-up on SSE readiness, notices, and a two-second periodic check. The browser starts at the sequence represented by its initial full board read. It shares one read/write order for CSRF and reconciliation, applies each contiguous page to the live cache, and retains the cursor when the stream reconnects. An open stream checks session validity and board membership before notices and periodically while idle. A catch-up read returns the current board role, plus a CSRF header token when the caller already has a CSRF cookie. [Durable catch-up decision](adr/0007-recover-from-the-board-event-log.md)
 
 ## Build and operation boundaries
 
@@ -52,5 +56,6 @@ Compose starts PostgreSQL by default and offers an optional Redis profile. The P
 - [ADR 0007](adr/0007-recover-from-the-board-event-log.md) records cursor paging and missed-notice recovery.
 - [ADR 0008](adr/0008-publish-committed-board-notices-with-redis.md) records the Redis fan-out path and commit boundary.
 - [ADR 0009](adr/0009-persist-accounts-and-rotate-browser-sessions.md) records persistent identities and browser token lifecycle.
+- [ADR 0010](adr/0010-own-boards-and-redeem-invitations.md) records ownership, legacy assignment, and invitation acceptance.
 
 See the [API reference](api.md) for wire details and the [learning notes](learning-notes.md) for transaction, retry, and replay examples.

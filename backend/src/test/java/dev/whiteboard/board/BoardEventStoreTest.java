@@ -58,15 +58,22 @@ class BoardEventStoreTest {
             Flyway.configure().dataSource(dataSource).target("7").load().migrate();
             JdbcTemplate legacy = new JdbcTemplate(dataSource);
             UUID board = UUID.randomUUID();
+            UUID workshop = UUID.fromString("11111111-1111-4111-8111-111111111111");
+            UUID oldFork = UUID.randomUUID();
             UUID key = UUID.randomUUID();
             String payload = """
                     {"points":[{"x":1,"y":2},{"x":3,"y":4}],"color":"#123456","width":3}
                     """;
             legacy.update("INSERT INTO whiteboard.boards (id, last_sequence) VALUES (?, 1)", board);
+            legacy.update("INSERT INTO whiteboard.boards (id) VALUES (?)", workshop);
+            legacy.update("INSERT INTO whiteboard.boards (id, parent_board_id, forked_at_sequence) VALUES (?, ?, 0)",
+                    oldFork, board);
             legacy.update("""
                     INSERT INTO whiteboard.board_memberships (board_id, username, role)
                     VALUES (?, 'maya', 'EDITOR'), (?, 'legacy-reader', 'VIEWER')
                     """, board, board);
+            legacy.update("INSERT INTO whiteboard.board_memberships (board_id, username, role) VALUES (?, 'lee', 'EDITOR')",
+                    oldFork);
             legacy.update("""
                     INSERT INTO whiteboard.board_events (board_id, sequence, event_type, payload, request_username, request_key)
                     VALUES (?, 1, 'StrokeAdded', CAST(? AS jsonb), 'maya', ?)
@@ -78,6 +85,11 @@ class BoardEventStoreTest {
                     String.class)).isNull();
             BoardEventStore migrated = new BoardEventStore(legacy, ignored -> { });
             assertThat(migrated.findBoardStrokes(board, "legacy-reader", null).orElseThrow().role()).isEqualTo("VIEWER");
+            assertThat(migrated.findBoardStrokes(board, "maya", null).orElseThrow().role()).isEqualTo("EDITOR");
+            assertThat(migrated.findBoardStrokes(oldFork, "lee", null).orElseThrow().role()).isEqualTo("EDITOR");
+            var workshopRead = migrated.findBoardStrokes(workshop, "maya", null).orElseThrow();
+            assertThat(workshopRead.role()).isEqualTo("OWNER");
+            assertThat(workshopRead.name()).isEqualTo("Workshop board");
             var transaction = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
             OptionalLong retried = transaction.execute(status -> migrated.appendStroke(board, "maya", payload, key));
             assertThat(retried).hasValue(1L);

@@ -59,7 +59,7 @@ class BoardController {
                 @ApiResponse(responseCode = "400", description = "Invalid board ID, stroke, or idempotency key",
                         content = @Content),
                 @ApiResponse(responseCode = "401", description = "Missing or invalid credentials", content = @Content),
-                @ApiResponse(responseCode = "403", description = "Editor role or valid CSRF token required",
+                @ApiResponse(responseCode = "403", description = "Owner or editor role and valid CSRF token required",
                         content = @Content),
                 @ApiResponse(responseCode = "404", description = "Board not found", content = @Content),
                 @ApiResponse(responseCode = "409", description = "Key was used for a different board action",
@@ -98,7 +98,7 @@ class BoardController {
                 @ApiResponse(responseCode = "400", description = "Invalid board ID or missing or invalid key",
                         content = @Content),
                 @ApiResponse(responseCode = "401", description = "Missing or invalid credentials", content = @Content),
-                @ApiResponse(responseCode = "403", description = "Editor role or valid CSRF token required",
+                @ApiResponse(responseCode = "403", description = "Owner or editor role and valid CSRF token required",
                         content = @Content),
                 @ApiResponse(responseCode = "404", description = "Board not found", content = @Content),
                 @ApiResponse(responseCode = "409", description = "Key was used for a different board action",
@@ -117,7 +117,7 @@ class BoardController {
     private long append(Supplier<OptionalLong> write, CsrfToken csrfToken, HttpServletResponse response) {
         try {
             long sequence = write.get()
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Editor role required"));
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Owner or editor role required"));
             response.setHeader(csrfToken.getHeaderName(), csrfToken.getToken());
             return sequence;
         } catch (EmptyResultDataAccessException exception) {
@@ -130,7 +130,7 @@ class BoardController {
 
     @GetMapping("/boards/{boardId}")
     @Operation(summary = "Read the latest or a historical board",
-            description = "Returns strokes in sequence order. Both editors and viewers can read.",
+            description = "Returns strokes in sequence order. Owners, editors, and viewers can read.",
             responses = {
                 @ApiResponse(responseCode = "200", description = "Board at the requested version",
                         headers = @Header(name = "X-CSRF-TOKEN", description = "Token to use with the CSRF cookie",
@@ -162,18 +162,22 @@ class BoardController {
                 .toList();
         // The client uses this token for its first stroke save.
         response.setHeader(csrfToken.getHeaderName(), csrfToken.getToken());
-        return new BoardView(strokes, board.role(), board.headSequence(), board.displayedSequence(), board.clearSequences(),
+        return new BoardView(strokes, board.name(), board.role(), board.headSequence(), board.displayedSequence(), board.clearSequences(),
                 board.parentBoardId(), board.forkedAtSequence());
     }
 
     @GetMapping("/boards/{boardId}/catch-up")
     @Operation(summary = "Read committed board events after a sequence",
-            description = "Editors and viewers can read up to 100 events in ascending sequence. The head and page "
+            description = "Board members can read up to 100 events in ascending sequence. The head and page "
                     + "come from the same database view. A cursor at the head returns an empty page.",
             responses = {
                 @ApiResponse(responseCode = "200", description = "Committed head and event page",
-                        headers = @Header(name = "X-CSRF-TOKEN", description = "Token for an existing CSRF cookie",
-                                schema = @Schema(type = "string")),
+                        headers = {
+                                @Header(name = "X-BOARD-ROLE", description = "Current board membership role",
+                                        schema = @Schema(type = "string", allowableValues = {"OWNER", "EDITOR", "VIEWER"})),
+                                @Header(name = "X-CSRF-TOKEN", description = "Token for an existing CSRF cookie",
+                                        schema = @Schema(type = "string"))
+                        },
                         content = @Content(mediaType = "application/json",
                                 schema = @Schema(implementation = CatchUpPage.class))),
                 @ApiResponse(responseCode = "400", description = "Missing or invalid cursor or board ID",
@@ -191,12 +195,13 @@ class BoardController {
         long cursor = parseSequence(afterSequence, "afterSequence");
         BoardEventStore.EventPage page = events.findEventsAfter(boardId, caller.getName(), cursor)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Board not found"));
-        if (!page.member()) {
+        if (page.role() == null) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Board membership required");
         }
         if (cursor > page.headSequence()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Board version not found");
         }
+        response.setHeader("X-BOARD-ROLE", page.role());
         // A client that only reads events does not need a CSRF cookie.
         if (WebUtils.getCookie(request, "WB_CSRF") != null) {
             response.setHeader(csrfToken.getHeaderName(), csrfToken.getToken());
@@ -274,10 +279,10 @@ class BoardController {
             JsonNode payload) {
     }
 
-    @Schema(requiredProperties = {"strokes", "role", "headSequence", "displayedSequence", "clearSequences",
+    @Schema(requiredProperties = {"strokes", "name", "role", "headSequence", "displayedSequence", "clearSequences",
         "parentBoardId", "forkedAtSequence"})
-    private record BoardView(List<Stroke> strokes,
-            @Schema(allowableValues = {"EDITOR", "VIEWER"}, example = "VIEWER") String role,
+    private record BoardView(List<Stroke> strokes, String name,
+            @Schema(allowableValues = {"OWNER", "EDITOR", "VIEWER"}, example = "VIEWER") String role,
             @Schema(description = "Latest committed sequence in this read.", example = "3") long headSequence,
             @Schema(description = "Version of the returned strokes.", example = "2") long displayedSequence,
             @ArraySchema(arraySchema = @Schema(description = "Clear versions through the committed head."))

@@ -1,10 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { currentAccount, signIn, signOut, watchAccountChange } from './account-api';
+import { BoardDirectory, JoinBoard } from './BoardDirectory';
+import { ManageBoard } from './ManageBoard';
 import { Workspace } from './Workspace';
 
-const boardIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-export function AccountEntry({ boardId }: { boardId?: string }) {
+export function AccountEntry({ boardId, manage, join }: { boardId?: string; manage: boolean; join: boolean }) {
   const [account, setAccount] = useState<{ username: string } | null>();
   const [version, setVersion] = useState(0);
   const [registering, setRegistering] = useState(window.location.pathname === '/register');
@@ -35,7 +35,7 @@ export function AccountEntry({ boardId }: { boardId?: string }) {
     setError('');
     try {
       await signIn(String(fields.get('username')), String(fields.get('password')), registering);
-      if (!boardId) window.history.replaceState(null, '', '/');
+      if (!boardId && !join) window.history.replaceState(null, '', '/');
       recheck();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Could not sign in.');
@@ -58,38 +58,31 @@ export function AccountEntry({ boardId }: { boardId?: string }) {
     }
   }
 
-  function openBoard(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const id = String(new FormData(event.currentTarget).get('boardId')).trim();
-    if (!boardIdPattern.test(id)) {
-      setError('Enter a board ID in UUID format.');
-      return;
-    }
-    window.location.assign(`/workspace/${id.toLowerCase()}`);
-  }
-
   const logoutButton = <button type="button" className="text-button account-sign-out" onClick={logout} disabled={busy}>
     Sign out
   </button>;
 
-  if (account && boardId) {
+  if (account && boardId && !manage) {
     return <Workspace boardId={boardId} accountActions={logoutButton} accountError={error} />;
+  }
+  if (account) {
+    return <main className="workspace account-entry" data-theme={theme}>
+      <section className="account-panel management-panel frost">
+        {join ? <JoinBoard code={window.location.hash.slice(1)} account={account.username} />
+          : manage && boardId ? <ManageBoard boardId={boardId} />
+          : <BoardDirectory account={account.username} signOut={logoutButton} />}
+        {error && <p role="alert">{error}</p>}
+      </section>
+    </main>;
   }
 
   return (
     <main className="workspace account-entry" data-theme={theme}>
       <section className="account-panel frost">
-        <h1>{account ? 'Open a board' : registering ? 'Create an account' : 'Sign in'}</h1>
+        <h1>{registering ? 'Create an account' : 'Sign in'}</h1>
         {account === undefined ? (error
           ? <button type="button" className="text-button" onClick={recheck}>Try again</button>
-          : <p role="status">Checking your sign-in…</p>) : account ? <>
-            <p>Signed in as <strong>{account.username}</strong></p>
-            <form onSubmit={openBoard}>
-              <label>Board ID<input name="boardId" required /></label>
-              <button type="submit" className="text-button">Open board</button>
-            </form>
-            {logoutButton}
-          </> : <>
+          : <p role="status">Checking your sign-in…</p>) : <>
             <form onSubmit={submit}>
               <label>Username<input name="username" autoComplete="username" autoCapitalize="none" required /></label>
               <label>Password<input name="password" type="password" required

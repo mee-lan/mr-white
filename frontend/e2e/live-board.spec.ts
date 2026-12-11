@@ -47,9 +47,10 @@ test.beforeAll(() => {
         ('${queueBoardId}'), ('${edgeBoardId}'), ('${panBoardId}'), ('${touchPanBoardId}'), ('${clearBoardId}'),
         ('${forkBoardId}'), ('${sharedBoardId}'), ('${recoveryBoardId}'), ('${reconnectBoardId}'), ('${accessBoardId}')
       ON CONFLICT DO NOTHING;
+      UPDATE whiteboard.boards SET name = 'Workshop board' WHERE id = '${boardId}';
       INSERT INTO whiteboard.board_memberships (board_id, account_id, role)
       SELECT fixture.board_id::uuid, account.id, fixture.role
-      FROM (VALUES ('${boardId}', 'maya', 'EDITOR'), ('${boardId}', 'lee', 'VIEWER'),
+      FROM (VALUES ('${boardId}', 'maya', 'OWNER'), ('${boardId}', 'lee', 'VIEWER'),
              ('${touchBoardId}', 'maya', 'EDITOR'), ('${historyBoardId}', 'maya', 'EDITOR'),
              ('${historyBoardId}', 'lee', 'VIEWER'), ('${queueBoardId}', 'maya', 'EDITOR'),
              ('${edgeBoardId}', 'maya', 'EDITOR'), ('${panBoardId}', 'maya', 'EDITOR'),
@@ -990,4 +991,91 @@ test('signs in on a workspace URL and returns there after authentication', async
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Pen', exact: true })).toBeEnabled();
   await expect(page).toHaveURL(new RegExp(`/workspace/${boardId}$`));
+});
+
+test('creates and lists a board, accepts a username invite, and applies live access changes', async ({ browser, baseURL }) => {
+  const owner = await accountContext(browser, 'maya', { baseURL });
+  const editor = await accountContext(browser, 'lee', { baseURL });
+  try {
+    const maya = await owner.newPage();
+    await maya.goto('/');
+    await maya.getByLabel('Board name').fill('Architecture sketches');
+    await maya.getByRole('button', { name: 'Create board' }).click();
+    await expect(maya.getByRole('heading', { name: 'Architecture sketches' })).toBeVisible();
+    const workspace = maya.url();
+    await maya.locator('summary').filter({ hasText: 'Menu' }).click();
+    await maya.getByRole('link', { name: 'My boards' }).click();
+    await maya.getByRole('link', { name: 'Architecture sketches' }).click();
+    await expect(maya).toHaveURL(workspace);
+    await maya.locator('summary').filter({ hasText: 'Menu' }).click();
+    await maya.getByRole('link', { name: 'Manage access' }).click();
+    await maya.getByLabel('Invitation role').selectOption('EDITOR');
+    await maya.getByLabel('Username').fill('lee');
+    await maya.getByRole('button', { name: 'Send invitation' }).click();
+    await expect(maya.getByText('Invitation sent.')).toBeVisible();
+
+    const lee = await editor.newPage();
+    await lee.goto('/');
+    const invite = lee.getByRole('listitem').filter({ hasText: 'Architecture sketches' });
+    await invite.getByRole('button', { name: 'Accept' }).click();
+    await expect(lee).toHaveURL(workspace);
+    await expect(lee.getByRole('button', { name: 'Pen', exact: true })).toBeEnabled();
+
+    const anotherMaya = await owner.newPage();
+    await anotherMaya.goto(workspace);
+    await lee.mouse.move(500, 410);
+    await lee.mouse.down();
+    await lee.mouse.move(580, 480, { steps: 6 });
+    await lee.mouse.up();
+    const canvas = anotherMaya.getByRole('img', { name: /Whiteboard drawing/ });
+    await expect(canvas).toHaveAccessibleName('Whiteboard drawing, 1 stroke');
+
+    await maya.reload();
+    await maya.getByLabel('Role for lee').selectOption('VIEWER');
+    await expect(lee.getByRole('button', { name: 'Pen', exact: true })).toHaveCount(0);
+    await expect(lee.getByRole('img', { name: /Whiteboard drawing/ })).toBeVisible();
+
+    await maya.getByRole('button', { name: 'Remove lee' }).click();
+    await expect(lee.getByText('Access denied', { exact: true })).toBeVisible();
+    await expect(lee.getByRole('img', { name: /Whiteboard drawing/ })).toHaveCount(0);
+  } finally {
+    await Promise.all([owner.close(), editor.close()]);
+  }
+});
+
+test('a share link survives sign-in, grants viewer access on accept, and can only be used once', async ({ browser, baseURL }) => {
+  const owner = await accountContext(browser, 'maya', { baseURL });
+  const guest = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 } });
+  try {
+    const maya = await owner.newPage();
+    await maya.goto('/');
+    await maya.getByLabel('Board name').fill('View-only sketches');
+    await maya.getByRole('button', { name: 'Create board' }).click();
+    await expect(maya.getByRole('heading', { name: 'View-only sketches' })).toBeVisible();
+    const workspace = maya.url();
+    await maya.locator('summary').filter({ hasText: 'Menu' }).click();
+    await maya.getByRole('link', { name: 'Manage access' }).click();
+    await maya.getByRole('button', { name: 'Create share link' }).click();
+    const linkField = maya.getByLabel('Share link', { exact: true });
+    await expect(linkField).toHaveValue(/\/join#[A-Za-z0-9_-]{43}$/);
+    const link = await linkField.inputValue();
+
+    const lee = await guest.newPage();
+    await lee.goto(link);
+    await lee.getByLabel('Username').fill('lee');
+    await lee.getByLabel('Password').fill(process.env.WHITEBOARD_LEE_PASSWORD!);
+    await lee.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(lee.getByRole('heading', { name: 'Join a board' })).toBeVisible();
+    expect((await guest.request.get(new URL(workspace).pathname.replace('/workspace/', '/boards/'))).status()).toBe(403);
+
+    await lee.getByRole('button', { name: 'Accept invitation' }).click();
+    await expect(lee).toHaveURL(workspace);
+    await expect(lee.getByRole('button', { name: 'Viewer permissions' })).toBeVisible();
+    await expect(lee.getByRole('button', { name: 'Pen', exact: true })).toHaveCount(0);
+    await lee.goto(link);
+    await lee.getByRole('button', { name: 'Accept invitation' }).click();
+    await expect(lee.getByRole('alert')).toHaveText('This share link is unavailable.');
+  } finally {
+    await Promise.all([owner.close(), guest.close()]);
+  }
 });

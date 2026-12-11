@@ -19,10 +19,13 @@ class BoardForkStore {
 
     @Transactional
     public Optional<UUID> fork(UUID parentId, long atSequence, String username) {
-        // Check the role and cutoff in the statement that creates the child board.
+        if (!BoardLock.acquire(jdbc, parentId)) {
+            throw new EmptyResultDataAccessException(1);
+        }
+        // Keep the permission and cutoff check inside the transaction that creates the child.
         ForkAttempt attempt = jdbc.queryForObject("""
                 WITH source AS (
-                    SELECT board.id, board.last_sequence, COALESCE(membership.role = 'EDITOR', false) AS editor
+                    SELECT board.id, board.last_sequence, COALESCE(membership.role IN ('OWNER', 'EDITOR'), false) AS editor
                     FROM whiteboard.boards board
                     LEFT JOIN whiteboard.board_memberships membership
                         ON membership.board_id = board.id AND membership.account_id = (SELECT id FROM whiteboard.accounts WHERE username = ?)
@@ -53,7 +56,7 @@ class BoardForkStore {
                 """, forkId, parentId, atSequence);
         jdbc.update("""
                 INSERT INTO whiteboard.board_memberships (board_id, account_id, role)
-                SELECT ?, id, 'EDITOR' FROM whiteboard.accounts WHERE username = ?
+                SELECT ?, id, 'OWNER' FROM whiteboard.accounts WHERE username = ?
                 """, forkId, username);
         return Optional.of(forkId);
     }

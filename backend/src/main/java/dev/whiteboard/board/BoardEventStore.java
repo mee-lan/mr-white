@@ -41,41 +41,30 @@ class BoardEventStore {
     }
 
     private OptionalLong appendEvent(UUID boardId, String username, String type, String payload, UUID requestKey) {
-        if (requestKey != null) {
-            // Wait for any earlier save before looking up the key or reserving a sequence.
-            List<UUID> locked = jdbc.queryForList("""
-                    SELECT board.id FROM whiteboard.boards board
-                    JOIN whiteboard.board_memberships membership ON membership.board_id = board.id
-                    WHERE board.id = ? AND membership.account_id = (SELECT id FROM whiteboard.accounts WHERE username = ?) AND membership.role = 'EDITOR'
-                    FOR UPDATE OF board
-                    """, UUID.class, boardId, username);
-            if (locked.isEmpty()) {
-                return unavailableBoard(boardId);
-            }
+        // Order capability checks and saves against concurrent membership changes on this board.
+        if (!BoardLock.acquire(jdbc, boardId)) {
+            throw new EmptyResultDataAccessException(1);
+        }
+        boolean canWrite = Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM whiteboard.board_memberships
+                    WHERE board_id = ? AND account_id = (SELECT id FROM whiteboard.accounts WHERE username = ?)
+                        AND role IN ('OWNER', 'EDITOR'))
+                """, Boolean.class, boardId, username));
+        if (!canWrite) {
+            return OptionalLong.empty();
+        }
 
+        if (requestKey != null) {
             OptionalLong prior = findPriorEvent(boardId, username, requestKey, type, payload);
             if (prior.isPresent()) {
                 return prior;
             }
         }
 
-        // Check editor membership in the same statement that reserves the sequence.
-        List<Long> sequences = jdbc.queryForList("""
-                UPDATE whiteboard.boards board
-                SET last_sequence = last_sequence + 1
-                WHERE board.id = ? AND EXISTS (
-                    SELECT 1 FROM whiteboard.board_memberships membership
-                    WHERE membership.board_id = board.id
-                        AND membership.account_id = (SELECT id FROM whiteboard.accounts WHERE username = ?) AND membership.role = 'EDITOR'
-                )
-                RETURNING last_sequence
-                """, Long.class, boardId, username);
-
-        if (sequences.isEmpty()) {
-            return unavailableBoard(boardId);
-        }
-
-        long sequence = sequences.getFirst();
+        long sequence = jdbc.queryForObject("""
+                UPDATE whiteboard.boards SET last_sequence = last_sequence + 1
+                WHERE id = ? RETURNING last_sequence
+                """, Long.class, boardId);
         jdbc.update("""
                 INSERT INTO whiteboard.board_events
                     (board_id, sequence, event_type, payload, request_account_id, request_key)
@@ -83,16 +72,6 @@ class BoardEventStore {
                 """, boardId, sequence, type, payload, requestKey == null ? null : username, requestKey);
         publisher.publishEvent(new BoardEvent(boardId, sequence, type, payload));
         return OptionalLong.of(sequence);
-    }
-
-    private OptionalLong unavailableBoard(UUID boardId) {
-        // A missing board and a denied write both return zero rows from the write guard.
-        Boolean boardExists = jdbc.queryForObject(
-                "SELECT EXISTS (SELECT 1 FROM whiteboard.boards WHERE id = ?)", Boolean.class, boardId);
-        if (!Boolean.TRUE.equals(boardExists)) {
-            throw new EmptyResultDataAccessException(1);
-        }
-        return OptionalLong.empty();
     }
 
     private OptionalLong findPriorEvent(UUID boardId, String username, UUID requestKey, String type, String payload) {
@@ -142,7 +121,7 @@ class BoardEventStore {
             if (!rows.next()) {
                 return Optional.empty();
             }
-            boolean member = rows.getString("role") != null;
+            String role = rows.getString("role");
             long head = rows.getLong("head_sequence");
             List<BoardEvent> page = new ArrayList<>();
             do {
@@ -151,16 +130,16 @@ class BoardEventStore {
                     page.add(new BoardEvent(boardId, sequence, rows.getString("event_type"), rows.getString("payload")));
                 }
             } while (rows.next());
-            return Optional.of(new EventPage(member, head, List.copyOf(page)));
+            return Optional.of(new EventPage(role, head, List.copyOf(page)));
         }, username, afterSequence, CATCH_UP_PAGE_SIZE, boardId);
     }
 
-    record EventPage(boolean member, long headSequence, List<BoardEvent> events) {
+    record EventPage(String role, long headSequence, List<BoardEvent> events) {
     }
 
     public Optional<BoardRead> findBoardStrokes(UUID boardId, String username, Long atSequence) {
         return jdbc.query("""
-                SELECT membership.role, board.last_sequence AS head_sequence, cutoff.sequence AS displayed_sequence,
+                SELECT membership.role, %s AS board_name, board.last_sequence AS head_sequence, cutoff.sequence AS displayed_sequence,
                     COALESCE(snapshot.sequence, 0) AS snapshot_sequence, clears.sequences AS clear_sequences,
                     parent_membership.board_id AS readable_parent_id,
                     CASE WHEN parent_membership.board_id IS NOT NULL THEN board.forked_at_sequence END AS forked_at,
@@ -197,15 +176,16 @@ class BoardEventStore {
                 ) replay ON true
                 WHERE board.id = ?
                 ORDER BY replay.event_sequence NULLS FIRST, replay.position
-                """, rows -> {
+                """.formatted(BoardDirectory.NAME_SQL), rows -> {
             if (!rows.next()) {
                 return Optional.empty();
             }
             String role = rows.getString("role");
+            String boardName = rows.getString("board_name");
             long headSequence = rows.getLong("head_sequence");
             long displayedSequence = rows.getLong("displayed_sequence");
             if (role == null) {
-                return Optional.of(new BoardRead(null, headSequence, displayedSequence, List.of(), 0, List.of(), List.of(),
+                return Optional.of(new BoardRead(null, null, headSequence, displayedSequence, List.of(), 0, List.of(), List.of(),
                         null, null));
             }
 
@@ -226,12 +206,12 @@ class BoardEventStore {
                     }
                 }
             } while (rows.next());
-            return Optional.of(new BoardRead(role, headSequence, displayedSequence,
+            return Optional.of(new BoardRead(role, boardName, headSequence, displayedSequence,
                     payloads, snapshotSequence, eventSequences, clearSequences, parentId, forkedAt));
         }, atSequence, username, boardId);
     }
 
-    record BoardRead(String role, long headSequence, long displayedSequence, List<String> strokePayloads,
+    record BoardRead(String role, String name, long headSequence, long displayedSequence, List<String> strokePayloads,
             long snapshotSequence, List<Long> eventSequences, List<Long> clearSequences, UUID parentBoardId,
             Long forkedAtSequence) {
     }

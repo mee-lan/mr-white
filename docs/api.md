@@ -12,7 +12,7 @@ The [generated OpenAPI JSON](http://localhost:8080/v3/api-docs) comes from the S
 
 ## Authentication and permissions
 
-Board requests use the `WB_ACCESS` cookie. An editor can read, subscribe, save strokes, clear the live board, and fork. A viewer can read and subscribe. Roles are assigned per board.
+Board requests use the `WB_ACCESS` cookie. An owner or editor can read, subscribe, save strokes, clear the live board, and fork. A viewer can read and subscribe. Owners can also manage access and invitations. Roles are assigned per board.
 
 | Method and route | Result |
 | --- | --- |
@@ -35,6 +35,31 @@ curl -i -b board.cookies -c board.cookies -H "X-CSRF-TOKEN: $CSRF_TOKEN" \
 
 For later writes, get the CSRF header from `/auth/csrf` or an authorized board read. Keep the matching cookie in the jar. Protect the jar like a password and remove it when finished.
 
+## Manage boards and membership
+
+| Method and route | Result |
+| --- | --- |
+| `GET /boards` | `200`, list only the caller's boards as `{boardId, name, role}` entries |
+| `POST /boards` | `201`, create a board from `{"name":"Workshop notes"}` and return its summary and `Location` |
+| `GET /boards/{boardId}/members` | Owner only. `200` with `{accountId, username, role}` entries |
+| `PATCH /boards/{boardId}/members/{memberId}` | Owner only. Set the member's `role` to `EDITOR` or `VIEWER`. Returns `204` |
+| `DELETE /boards/{boardId}/members/{memberId}` | Owner only. Remove the member and revoke outstanding username invites to that account for this board. Returns `204` |
+
+Supply an authenticated access cookie. For POST, PATCH, and DELETE, send the CSRF cookie and matching header. Updating or removing the owner returns `409`. A caller lacking the owner role receives `403`. Invalid board names or roles return `400`, and missing boards or members return `404`.
+
+## Invite someone to a board
+
+| Method and route | Result |
+| --- | --- |
+| `GET /boards/{boardId}/invitations` | Owner only. `200` with pending `{invitationId, role, username, expiresAt}` entries. `username` is null for share links |
+| `POST /boards/{boardId}/invitations` | Owner only. `201` with `{invitationId, code, expiresAt}`. The share code is returned at creation |
+| `DELETE /boards/{boardId}/invitations/{inviteId}` | Owner only. Revoke a pending invitation. Returns `204` |
+| `GET /boards/invitations` | `200` with the caller's addressed invitations as `{invitationId, boardId, boardName, role, expiresAt}` entries |
+| `POST /boards/invitations/{inviteId}/accept` | Recipient only. `200` with `{boardId}` |
+| `POST /boards/invitations/redeem` | Accept a share link with `{"code":"<share-code>"}`. `200` with `{boardId}` |
+
+Create a username invitation with `{"kind":"USERNAME","username":"lee","role":"EDITOR"}` or a link with `{"kind":"LINK","role":"VIEWER"}`. A username invitation lasts seven days. A share link uses `/join#<share-code>` in the UI and lasts 24 hours. It can grant one new membership. Accepting with an existing membership keeps its role and leaves a valid share link available. An expired, revoked, or spent invite returns `404`, as does a username invitation addressed to someone else. All invitation mutations require CSRF.
+
 ## Read a board
 
 `GET /boards/{boardId}`
@@ -51,7 +76,8 @@ After the example stroke is saved, requesting the same URL with `?atSequence=1` 
 ```json
 {
   "strokes": [{"points":[{"x":10,"y":10},{"x":10,"y":30}],"color":"#0000ff","width":4}],
-  "role": "EDITOR",
+  "name": "Workshop board",
+  "role": "OWNER",
   "headSequence": 1,
   "displayedSequence": 1,
   "clearSequences": [],
@@ -60,7 +86,8 @@ After the example stroke is saved, requesting the same URL with `?atSequence=1` 
 }
 ```
 
-- `role` is the authenticated caller's membership on this board, either `EDITOR` or `VIEWER`.
+- `name` is the board's display name.
+- `role` is the authenticated caller's membership on this board, one of `OWNER`, `EDITOR`, or `VIEWER`.
 - `headSequence` is the latest committed sequence in the database view used for this read.
 - `displayedSequence` is the version represented by `strokes`. A historical read can have a lower displayed sequence than the head. A latest read returns the same value for both.
 - `clearSequences` lists committed clear versions through the head in ascending order. The returned strokes include only the strokes after the last clear at or before `displayedSequence`.
@@ -99,7 +126,7 @@ The response is `201 Created` with an `X-CSRF-TOKEN` header and the committed bo
 | --- | --- |
 | `400` | The board ID, stroke body, or idempotency key is invalid. |
 | `401` | The access cookie is missing, expired, invalid, or revoked and the CSRF check passes. |
-| `403` | The CSRF check fails, or the caller lacks the editor role on an existing board. |
+| `403` | The CSRF check fails, or the caller lacks owner or editor access on an existing board. |
 | `404` | The board is unknown. |
 | `409` | The same user and board already used this key for a different board action. |
 
@@ -122,7 +149,7 @@ The response is `201 Created` with an `X-CSRF-TOKEN` header and the committed se
 | --- | --- |
 | `400` | The board ID or key is invalid, or the key is missing. |
 | `401` | The access cookie is missing, expired, invalid, or revoked and the CSRF check passes. |
-| `403` | The CSRF check fails, or the caller lacks the editor role on an existing board. |
+| `403` | The CSRF check fails, or the caller lacks owner or editor access on an existing board. |
 | `404` | The board is unknown. |
 | `409` | The same user and board already used this key for a different board action. |
 
@@ -130,7 +157,7 @@ The response is `201 Created` with an `X-CSRF-TOKEN` header and the committed se
 
 `POST /boards/{boardId}/forks`
 
-Send `atSequence` as a nonnegative JSON integer. The child gets the parent's events through that sequence, inclusive, and starts at that sequence. Version `0` creates an empty child. The caller becomes the child's initial editor. Parent memberships aren't copied, and edits to the child leave the parent unchanged.
+Send `atSequence` as a nonnegative JSON integer. The child gets the parent's events through that sequence, inclusive, and starts at that sequence. Version `0` creates an empty child. The caller becomes the child's owner. Parent memberships aren't copied, and edits to the child leave the parent unchanged.
 
 ```sh
 curl -i -b board.cookies -c board.cookies \
@@ -151,14 +178,14 @@ A repeated fork request can create a second child, including when the first resp
 | --- | --- |
 | `400` | The board ID or request body is invalid, including a missing, negative, fractional, or out-of-range `atSequence`. |
 | `401` | The access cookie is missing, expired, invalid, or revoked and the CSRF check passes. |
-| `403` | The CSRF check fails, or the caller lacks the editor role on an existing board. |
+| `403` | The CSRF check fails, or the caller lacks owner or editor access on an existing board. |
 | `404` | The board is unknown, or the requested sequence is above the head of a board the caller can fork. |
 
 ## Catch up on committed events
 
 `GET /boards/{boardId}/catch-up?afterSequence=N`
 
-Editors and viewers can read up to 100 events strictly after the required cursor `N`. Start at zero to read from the beginning. PostgreSQL supplies the committed head and the page from the same database view.
+Board members can read up to 100 events strictly after the required cursor `N`. Start at zero to read from the beginning. PostgreSQL supplies the committed head and the page from the same database view.
 
 ```sh
 curl -b lee.cookies 'http://localhost:8080/boards/<board-id>/catch-up?afterSequence=0'
@@ -176,7 +203,7 @@ curl -b lee.cookies 'http://localhost:8080/boards/<board-id>/catch-up?afterSeque
 
 Events arrive in ascending sequence. Apply them in order and send the last successfully applied sequence as the next cursor. A request at the committed head returns `200` with that head and an empty `events` array. An SSE frame can prompt a catch-up read. A periodic check also recovers events when a final frame is missed and the stream stays open.
 
-A successful catch-up read returns `X-CSRF-TOKEN` when the caller supplies an existing CSRF cookie. A client can obtain its first CSRF token with a full board read or the CSRF bootstrap endpoint.
+A successful catch-up read returns the current `X-BOARD-ROLE`, even for an empty event page. It also returns `X-CSRF-TOKEN` when the caller supplies an existing CSRF cookie. A client can obtain its first CSRF token with a full board read or the CSRF bootstrap endpoint.
 
 | Status | Condition |
 | --- | --- |

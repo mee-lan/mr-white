@@ -5,9 +5,10 @@ import { createRoot } from 'react-dom/client';
 import { AccountEntry } from './AccountEntry';
 import './workspace.css';
 
-const workspace = window.location.pathname.match(/^\/workspace\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/i);
+const workspace = window.location.pathname.match(/^\/workspace\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\/manage)?\/?$/i);
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <AccountEntry boardId={workspace?.[1]?.toLowerCase()} />
+    <AccountEntry boardId={workspace?.[1]?.toLowerCase()} manage={Boolean(workspace?.[2])}
+      join={window.location.pathname === '/join'} />
   </StrictMode>,
 );

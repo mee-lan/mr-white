@@ -1,4 +1,4 @@
-import { boardApi, BoardHttpError, type Board, type CatchUpPage, type Stroke } from './board-api';
+import { boardApi, BoardHttpError, canEdit, type Board, type CatchUpPage, type Stroke } from './board-api';
 
 type BoardAction = { kind: 'stroke'; stroke: Stroke } | { kind: 'clear' };
 
@@ -32,7 +32,7 @@ export function latestKnownVersion(state: BoardSessionState) {
 }
 
 export function forkableSequence(state: BoardSessionState) {
-  if (state.board?.role === 'EDITOR' && !state.pending.length && state.history?.phase === 'ready') {
+  if (state.board && canEdit(state.board.role) && !state.pending.length && state.history?.phase === 'ready') {
     return state.history.displayed.displayedSequence;
   }
 }
@@ -120,7 +120,7 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
 
   function applyLiveBoard(board: Board) {
     if (board === state.board) return;
-    update({ board, pending: reconcile(state.pending, board.displayedSequence) });
+    update({ board, pending: canEdit(board.role) ? reconcile(state.pending, board.displayedSequence) : [] });
   }
 
   async function readBoard() {
@@ -134,12 +134,13 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
   async function catchUp(board: Board) {
     let target: number | undefined;
     do {
-      const { value: page, csrf: token } = await api.catchUp(board.displayedSequence);
+      const { value: page, csrf: token, role } = await api.catchUp(board.displayedSequence);
       if (controller.signal.aborted) return;
       csrf = token;
       // Finish the observed prefix even if more events arrive while paging.
       target ??= page.headSequence;
       board = applyPage(board, page, target);
+      if (role && role !== board.role) board = { ...board, role };
       applyLiveBoard(board);
     } while (board.displayedSequence < target);
     connect();
@@ -237,7 +238,7 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
     let sent = false;
     try {
       if (isRetry || !csrf) await readBoard();
-      if (!csrf || state.board?.role !== 'EDITOR') throw new Error('The board cannot accept this action.');
+      if (!csrf || !canEdit(state.board?.role)) throw new Error('The board cannot accept this action.');
       sent = true;
       const receipt = action.kind === 'clear' ? await api.clear(action.key, csrf) : await api.save(action.stroke, action.key, csrf);
       csrf = receipt.csrf;
@@ -323,12 +324,12 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
       refresh();
     },
     save(stroke: Stroke) {
-      if (state.board?.role === 'EDITOR' && !state.history && !state.pending.some(action => action.kind === 'clear')) {
+      if (state.board && canEdit(state.board.role) && !state.history && !state.pending.some(action => action.kind === 'clear')) {
         enqueue({ kind: 'stroke', stroke });
       }
     },
     clear() {
-      if (state.board?.role === 'EDITOR' && state.board.strokes.length && !state.history && !state.pending.length) {
+      if (state.board && canEdit(state.board.role) && state.board.strokes.length && !state.history && !state.pending.length) {
         enqueue({ kind: 'clear' });
       }
     },

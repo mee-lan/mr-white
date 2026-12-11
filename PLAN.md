@@ -8,7 +8,7 @@ The completion target is a versioned portfolio release deployed to a separate en
 
 ## Start here
 
-[05 — Durable recovery](docs/phases/05-durable-recovery.md) is complete. The active product phase is [06 — Accounts and board management](docs/phases/06-accounts-and-board-management.md). The current milestone is [P06-M01 — Persistent identity and token lifecycle](docs/phases/06-accounts-and-board-management.md#p06-m01). Task status lives in phase plans. Read the [workflow and Definition of Done](docs/README.md) before execution and the [architecture](docs/architecture.md) for implemented behavior.
+[05 — Durable recovery](docs/phases/05-durable-recovery.md) is complete. The active product phase is [06 — Accounts and board management](docs/phases/06-accounts-and-board-management.md). The current milestone is [P06-M02 — Boards, ownership, and invitations](docs/phases/06-accounts-and-board-management.md#p06-m02). Task status lives in phase plans. Read the [workflow and Definition of Done](docs/README.md) before execution and the [architecture](docs/architecture.md) for implemented behavior.
 
 ## Requirements and scope
 
