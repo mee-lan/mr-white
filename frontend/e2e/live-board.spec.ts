@@ -991,6 +991,12 @@ test('signs in on a workspace URL and returns there after authentication', async
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Pen', exact: true })).toBeEnabled();
   await expect(page).toHaveURL(new RegExp(`/workspace/${boardId}$`));
+
+  await page.locator('summary').filter({ hasText: 'Menu' }).click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await expect(page.getByRole('img', { name: /Whiteboard drawing/ })).toHaveCount(0);
+  expect((await page.request.get('/auth/me')).status()).toBe(401);
 });
 
 test('creates and lists a board, accepts a username invite, and applies live access changes', async ({ browser, baseURL }) => {

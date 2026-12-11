@@ -169,12 +169,14 @@ class CrossInstanceBoardUpdatesTest {
     }
 
     @Test
-    void logoutOnARevokesAnAlreadyOpenSubscriptionAndAccessCookieOnB() throws Exception {
-        withCluster(cluster -> {
+    void logoutOnARevokesRefreshOnBWhileTheCopiedJwtAndStreamLastUntilExpiry() throws Exception {
+        withCluster(10, cluster -> {
             UUID board = createBoard(cluster.a().getBean(JdbcTemplate.class));
             URI boardA = boardUri(cluster.a(), board);
             URI boardB = boardUri(cluster.b(), board);
-            String access = accounts.accessCookie(boardA, "lee", StrokeSaveReloadTest.LEE_PASSWORD);
+            var login = accounts.login(boardA, "lee", StrokeSaveReloadTest.LEE_PASSWORD);
+            String access = cookie(login, "WB_ACCESS");
+            String refresh = cookie(login, "WB_REFRESH");
             try (HttpClient client = HttpClient.newHttpClient(); HttpClient editor = editor()) {
                 var readOnB = HttpRequest.newBuilder(boardB).header("Cookie", access).GET().build();
                 assertThat(client.send(readOnB, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(200);
@@ -190,9 +192,19 @@ class CrossInstanceBoardUpdatesTest {
                             .header("X-CSRF-TOKEN", csrf.headers().firstValue("X-CSRF-TOKEN").orElseThrow())
                             .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.discarding());
                     assertThat(logout.statusCode()).isEqualTo(204);
-                    assertThat(client.send(readOnB, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(401);
+                    var renewal = client.send(HttpRequest.newBuilder(boardB.resolve("/auth/refresh"))
+                            .header("Cookie", refresh + "; " + cookie(csrf, "WB_CSRF"))
+                            .header("X-CSRF-TOKEN", csrf.headers().firstValue("X-CSRF-TOKEN").orElseThrow())
+                            .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.discarding());
+                    assertThat(renewal.statusCode()).isEqualTo(401);
+                    assertThat(client.send(readOnB, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(200);
                     assertSaveReceipt(saveStroke(editor, boardA, UUID.randomUUID()));
-                    assertThat(stream.next("B closes the revoked connection before sending the stroke"))
+                    assertStrokeNotice(stream.next("copied JWT may still receive notices before expiry"));
+
+                    await().atMost(Duration.ofSeconds(12)).until(
+                            () -> client.send(readOnB, HttpResponse.BodyHandlers.discarding()).statusCode() == 401);
+                    assertSaveReceipt(saveStroke(editor, boardB, UUID.randomUUID()), 2);
+                    assertThat(stream.next("B closes the expired stream without sending the next stroke"))
                             .containsExactly("SSE stream ended");
                 }
             }
@@ -281,6 +293,10 @@ class CrossInstanceBoardUpdatesTest {
     }
 
     private void withCluster(ClusterScenario scenario) throws Exception {
+        withCluster(600, scenario);
+    }
+
+    private void withCluster(int accessSeconds, ClusterScenario scenario) throws Exception {
         String channel = "whiteboard:test:" + UUID.randomUUID();
         String jwtKey = Base64.getEncoder().encodeToString(new SecureRandom().generateSeed(32));
         try (PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17");
@@ -288,8 +304,8 @@ class CrossInstanceBoardUpdatesTest {
                         .withExposedPorts(6379)) {
             postgres.start();
             redis.start();
-            try (ConfigurableApplicationContext a = startInstance(postgres, redis, channel, jwtKey);
-                    ConfigurableApplicationContext b = startInstance(postgres, redis, channel, jwtKey)) {
+            try (ConfigurableApplicationContext a = startInstance(postgres, redis, channel, jwtKey, accessSeconds);
+                    ConfigurableApplicationContext b = startInstance(postgres, redis, channel, jwtKey, accessSeconds)) {
                 var subscriptions = redis.execInContainer("redis-cli", "--raw", "PUBSUB", "NUMSUB", channel);
                 assertThat(subscriptions.getExitCode()).isZero();
                 assertThat(subscriptions.getStdout().lines().toList())
@@ -308,9 +324,10 @@ class CrossInstanceBoardUpdatesTest {
     }
 
     private ConfigurableApplicationContext startInstance(PostgreSQLContainer postgres, GenericContainer<?> redis,
-            String channel, String jwtKey) {
+            String channel, String jwtKey, int accessSeconds) {
         return new SpringApplicationBuilder(WhiteboardApplication.class, CatchUpTestConfiguration.class).run(
                 "--whiteboard.auth.jwt-key=" + jwtKey,
+                "--whiteboard.auth.access-seconds=" + accessSeconds,
                 "--whiteboard.auth.secure-cookies=false", "--whiteboard.auth.provision-demo=true",
                 "--server.port=0", "--server.shutdown=immediate", "--spring.profiles.active=redis",
                 "--spring.datasource.url=" + postgres.getJdbcUrl(),

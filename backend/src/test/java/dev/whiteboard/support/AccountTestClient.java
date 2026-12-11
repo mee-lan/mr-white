@@ -21,27 +21,31 @@ public final class AccountTestClient {
 
     public String accessCookie(URI url, String username, String password) {
         String origin = url.getScheme() + "://" + url.getRawAuthority();
-        return accessCookies.computeIfAbsent(List.of(origin, username), key -> {
-            try (HttpClient client = HttpClient.newHttpClient()) {
-                var csrf = client.send(HttpRequest.newBuilder(URI.create(origin + "/auth/csrf")).GET().build(),
-                        HttpResponse.BodyHandlers.discarding());
-                assertThat(csrf.statusCode()).isEqualTo(204);
-                var login = client.send(HttpRequest.newBuilder(URI.create(origin + "/auth/login"))
-                        .header("Cookie", cookie(csrf, "WB_CSRF"))
-                        .header("X-CSRF-TOKEN", csrf.headers().firstValue("X-CSRF-TOKEN").orElseThrow())
-                        .header("Content-Type", "application/json")
-                        .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(Map.of(
-                                "username", username, "password", password))))
-                        .build(), HttpResponse.BodyHandlers.discarding());
-                assertThat(login.statusCode()).isEqualTo(204);
-                return cookie(login, "WB_ACCESS");
-            } catch (InterruptedException exception) {
-                Thread.currentThread().interrupt();
-                throw new AssertionError("Interrupted while signing in the fixture", exception);
-            } catch (IOException exception) {
-                throw new AssertionError("Could not sign in the fixture", exception);
-            }
-        });
+        return accessCookies.computeIfAbsent(List.of(origin, username),
+                key -> cookie(login(url, username, password), "WB_ACCESS"));
+    }
+
+    public HttpResponse<Void> login(URI url, String username, String password) {
+        String origin = url.getScheme() + "://" + url.getRawAuthority();
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            var csrf = client.send(HttpRequest.newBuilder(URI.create(origin + "/auth/csrf")).GET().build(),
+                    HttpResponse.BodyHandlers.discarding());
+            assertThat(csrf.statusCode()).isEqualTo(204);
+            var login = client.send(HttpRequest.newBuilder(URI.create(origin + "/auth/login"))
+                    .header("Cookie", cookie(csrf, "WB_CSRF"))
+                    .header("X-CSRF-TOKEN", csrf.headers().firstValue("X-CSRF-TOKEN").orElseThrow())
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(Map.of(
+                            "username", username, "password", password))))
+                    .build(), HttpResponse.BodyHandlers.discarding());
+            assertThat(login.statusCode()).isEqualTo(204);
+            return login;
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError("Interrupted while signing in the fixture", exception);
+        } catch (IOException exception) {
+            throw new AssertionError("Could not sign in the fixture", exception);
+        }
     }
 
     public static String cookie(HttpResponse<?> response, String name) {

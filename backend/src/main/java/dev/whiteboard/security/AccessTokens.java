@@ -32,13 +32,11 @@ class AccessTokens {
     private static final String AUDIENCE = "whiteboard-api";
     private final NimbusJwtEncoder encoder;
     private final NimbusJwtDecoder decoder;
-    private final AccountSessions sessions;
     private final Duration lifetime;
 
-    AccessTokens(AccountSessions sessions, @Value("${whiteboard.auth.jwt-key:}") String key,
+    AccessTokens(@Value("${whiteboard.auth.jwt-key:}") String key,
             @Value("${whiteboard.auth.require-shared-key:false}") boolean requireSharedKey,
             @Value("${whiteboard.auth.access-seconds:600}") long accessSeconds) {
-        this.sessions = sessions;
         if (accessSeconds <= 0) {
             throw new IllegalArgumentException("Access token lifetime must be positive");
         }
@@ -71,7 +69,7 @@ class AccessTokens {
         }
         var claims = JwtClaimsSet.builder().issuer(ISSUER).audience(List.of(AUDIENCE)).issuedAt(now)
                 .expiresAt(expires).subject(session.accountId().toString())
-                .claim("sid", session.sessionId().toString()).build();
+                .claim("sid", session.sessionId().toString()).claim("preferred_username", session.username()).build();
         String value = encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims))
                 .getTokenValue();
         return new Issued(value, expires);
@@ -84,10 +82,14 @@ class AccessTokens {
         try {
             var jwt = decoder.decode(token);
             String sessionId = jwt.getClaimAsString("sid");
-            if (jwt.getSubject() == null || sessionId == null || jwt.getExpiresAt() == null) {
+            String username = jwt.getClaimAsString("preferred_username");
+            if (jwt.getSubject() == null || sessionId == null || username == null || username.isBlank()
+                    || jwt.getExpiresAt() == null) {
                 return Optional.empty();
             }
-            return sessions.activeAccess(UUID.fromString(sessionId), UUID.fromString(jwt.getSubject()), jwt.getExpiresAt());
+            var access = new AccountSessions.Access(UUID.fromString(sessionId), UUID.fromString(jwt.getSubject()),
+                    username, jwt.getExpiresAt());
+            return access.isExpired() ? Optional.empty() : Optional.of(access);
         } catch (JwtException | IllegalArgumentException exception) {
             return Optional.empty();
         }

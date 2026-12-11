@@ -80,7 +80,8 @@ class AccountsController {
 
     @PostMapping("/logout")
     @SecurityRequirements
-    @Operation(summary = "Revoke the current session and expire its authentication cookies", responses = {
+    @Operation(summary = "Revoke refresh and expire the browser's authentication cookies",
+            description = "A previously issued access JWT remains valid until it expires.", responses = {
             @ApiResponse(responseCode = "204"), @ApiResponse(responseCode = "403")})
     ResponseEntity<Void> logout(HttpServletRequest request, @AuthenticationPrincipal AccountSessions.Access caller) {
         sessions.logout(BoardSecurity.cookie(request, BoardSecurity.REFRESH_COOKIE), caller);
