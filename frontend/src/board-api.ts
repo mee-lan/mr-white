@@ -1,9 +1,18 @@
+import { authenticatedFetch } from './account-api';
+
 export type Point = { x: number; y: number };
 export type Stroke = { points: Point[]; color: string; width: number };
 
+export type BoardRole = 'OWNER' | 'EDITOR' | 'VIEWER';
+
+export function canEdit(role?: BoardRole) {
+  return role === 'OWNER' || role === 'EDITOR';
+}
+
 export type Board = {
   strokes: Stroke[];
-  role: 'EDITOR' | 'VIEWER';
+  role: BoardRole;
+  name?: string;
   headSequence: number;
   displayedSequence: number;
   clearSequences?: number[];
@@ -30,11 +39,13 @@ export function boardApi(boardId: string, signal: AbortSignal) {
   const csrfHeader = 'X-CSRF-TOKEN';
 
   async function request<T>(path = '', init: RequestInit = {}) {
-    const response = await fetch(url + path, { cache: 'no-store', credentials: 'same-origin', signal, ...init });
+    const response = await authenticatedFetch(url + path, { cache: 'no-store', credentials: 'same-origin', signal, ...init });
     if (!response.ok) throw new BoardHttpError(response.status);
 
     const value: T = await response.json();
-    return { value, csrf: response.headers.get(csrfHeader) };
+    const role = response.headers.get('X-BOARD-ROLE');
+    const currentRole: BoardRole | undefined = role === 'OWNER' || role === 'EDITOR' || role === 'VIEWER' ? role : undefined;
+    return { value, csrf: response.headers.get(csrfHeader), role: currentRole };
   }
 
   return {

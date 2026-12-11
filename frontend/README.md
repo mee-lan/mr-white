@@ -10,11 +10,11 @@ This is the React workspace at `/workspace/{boardId}`. It uses TypeScript and Vi
 | --- | --- |
 | Live drawing and viewer access | Maya opens a board as an editor, draws with a mouse, pen, or touch, and saves on release. Lee opens the same board as a viewer and sees the saved stroke without reloading. It is still there after a refresh. The viewer has no drawing controls, and Spring returns `403` if Lee submits a save directly. |
 | Save queue and recovery | Released strokes keep their original appearance while queued, and you can keep drawing while they save in order. A save still in progress after two seconds shows one board-level message. An unconfirmed save hides its optimistic stroke. **Retry save** resends the oldest failed or unconfirmed stroke with its original idempotency key. |
-| History and Return to live | Both roles can open History and select a version, including the empty version `0`. The drawing stays pinned while others make edits. **Return to live** catches up the live drawing and restores the pen for an editor. A failed history read keeps the last drawing visible and offers a retry. |
+| History and Return to live | All board members can open History and select a version, including the empty version `0`. The drawing stays pinned while others make edits. **Return to live** catches up the live drawing and restores the pen for an editor. A failed history read keeps the last drawing visible and offers a retry. |
 | Workspace design | The Slate frost layout has light and dark themes, a floating header and pen tray, and a History panel that overlays the canvas. History supports arrow keys, Home, End, Enter, and Escape. |
 | Full-viewport drawing and panning | Draw anywhere on the exposed canvas. Use **Hand** or hold Space and drag with the mouse to move the view. Hand also works with one finger. Viewers and replay can drag directly. Focus the canvas to pan with the arrow keys. **Reset view** restores the starting frame. |
 | Clear the live board | An editor can use the **Clear board** icon in the header and confirm to clear the live drawing for everyone. Earlier versions remain available in History. |
-| Fork a board version | An editor can select a version in History and choose **Fork this version**. Confirmation opens a new board with the selected drawing. The child header shows its origin to readers who can also open the parent. |
+| Fork a board version | An owner or editor can select a version in History and choose **Fork this version**. Confirmation opens a new board with the selected drawing. The child header shows its origin to readers who can also open the parent. |
 
 See [browser recovery](../docs/phases/05-durable-recovery.md#p05-m02) for the current milestone.
 
@@ -56,16 +56,19 @@ Once Spring has run the migrations, add the demo board and its members from the 
 
 ```sh
 docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U whiteboard -d whiteboard <<'SQL'
-INSERT INTO whiteboard.boards (id) VALUES ('11111111-1111-4111-8111-111111111111')
+INSERT INTO whiteboard.boards (id, name) VALUES ('11111111-1111-4111-8111-111111111111', 'Workshop board')
 ON CONFLICT DO NOTHING;
-INSERT INTO whiteboard.board_memberships (board_id, username, role)
-VALUES ('11111111-1111-4111-8111-111111111111', 'maya', 'EDITOR'),
-       ('11111111-1111-4111-8111-111111111111', 'lee', 'VIEWER')
+INSERT INTO whiteboard.board_memberships (board_id, account_id, role)
+SELECT '11111111-1111-4111-8111-111111111111'::uuid, id,
+       CASE username WHEN 'maya' THEN 'OWNER' ELSE 'VIEWER' END
+FROM whiteboard.accounts WHERE username IN ('maya', 'lee')
 ON CONFLICT DO NOTHING;
 SQL
 ```
 
-Open [Workshop board](http://localhost:8080/workspace/11111111-1111-4111-8111-111111111111) in separate browser profiles so each can sign in with its own Basic credentials. Draw in Maya’s editor, confirm the stroke appears in Lee’s viewer without a reload, then reload Lee’s view. The viewer can follow updates and inspect the board version, and the pen is available to the editor.
+Open [Workshop board](http://localhost:8080/workspace/11111111-1111-4111-8111-111111111111) in separate browser profiles so each can sign in with its own account. Draw in Maya’s editor, confirm the stroke appears in Lee’s viewer without a reload, then reload Lee’s view. The viewer can follow updates and inspect the board version, and the pen is available to the editor.
+
+From **My boards**, create and reopen a named board. Its owner can choose **Menu → Manage access**, invite Lee by username as an editor, or create a one-use viewer link. Lee can accept a username invite in **My boards** or open the link and accept after signing in. Check that a demotion hides the pen on the open board and removal clears the drawing.
 
 Draw several strokes quickly as Maya. Each stroke should stay solid after release, the pen should stay available, and normal saves should pass quietly. With network throttling enabled, a sustained save shows **Changes still saving**. If a save fails or its response is lost, **Retry save** resolves that stroke before sending the later ones.
 
@@ -77,7 +80,7 @@ As Maya, select an earlier version in History, use **Fork this version**, and co
 
 Draw a second stroke as Maya. Open **History** as Lee and select the first stroke’s version. Maya can save a third stroke while Lee stays at the selected version. Check that the clock details and History show the latest version, then use **Return to live** to see all three strokes. In History, arrow keys move focus, Home and End jump to the latest and earliest rows, Enter selects a version, and Escape returns focus to the History button.
 
-For Vite development, keep Spring running and use `npm --prefix frontend run dev`. Open the same workspace path on Vite’s printed URL. The development server proxies `/boards/**` to Spring on port 8080. Set `WHITEBOARD_API_URL` before starting Vite if Spring uses another port.
+For Vite development, keep Spring running and use `npm --prefix frontend run dev`. Open the same workspace path on Vite’s printed URL. The development server proxies `/boards/**` and `/auth/**` to Spring on port 8080. Set `WHITEBOARD_API_URL` before starting Vite if Spring uses another port.
 
 ## Verify the browser flow
 

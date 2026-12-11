@@ -10,6 +10,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -22,6 +23,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 import dev.whiteboard.WhiteboardApplication;
+import dev.whiteboard.support.AccountTestClient;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -50,9 +52,12 @@ import tools.jackson.databind.json.JsonMapper;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
+import static dev.whiteboard.support.AccountTestClient.cookie;
 
 @Timeout(120)
 class CrossInstanceBoardUpdatesTest {
+
+    private final AccountTestClient accounts = new AccountTestClient();
 
     private static final String STROKE = """
             {"points":[{"x":10,"y":20},{"x":30,"y":40}],"color":"#123456","width":4}
@@ -164,6 +169,37 @@ class CrossInstanceBoardUpdatesTest {
     }
 
     @Test
+    void logoutOnARevokesAnAlreadyOpenSubscriptionAndAccessCookieOnB() throws Exception {
+        withCluster(cluster -> {
+            UUID board = createBoard(cluster.a().getBean(JdbcTemplate.class));
+            URI boardA = boardUri(cluster.a(), board);
+            URI boardB = boardUri(cluster.b(), board);
+            String access = accounts.accessCookie(boardA, "lee", StrokeSaveReloadTest.LEE_PASSWORD);
+            try (HttpClient client = HttpClient.newHttpClient(); HttpClient editor = editor()) {
+                var readOnB = HttpRequest.newBuilder(boardB).header("Cookie", access).GET().build();
+                assertThat(client.send(readOnB, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(200);
+                var response = client.send(HttpRequest.newBuilder(boardB.resolve(boardB.getPath() + "/events"))
+                        .header("Cookie", access).GET().build(), HttpResponse.BodyHandlers.ofInputStream());
+                assertThat(response.statusCode()).isEqualTo(200);
+                try (EventStream stream = new EventStream(response.body())) {
+                    stream.expectReady("B");
+                    var csrf = client.send(HttpRequest.newBuilder(boardA.resolve("/auth/csrf")).GET().build(),
+                            HttpResponse.BodyHandlers.discarding());
+                    var logout = client.send(HttpRequest.newBuilder(boardA.resolve("/auth/logout"))
+                            .header("Cookie", access + "; " + cookie(csrf, "WB_CSRF"))
+                            .header("X-CSRF-TOKEN", csrf.headers().firstValue("X-CSRF-TOKEN").orElseThrow())
+                            .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.discarding());
+                    assertThat(logout.statusCode()).isEqualTo(204);
+                    assertThat(client.send(readOnB, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(401);
+                    assertSaveReceipt(saveStroke(editor, boardA, UUID.randomUUID()));
+                    assertThat(stream.next("B closes the revoked connection before sending the stroke"))
+                            .containsExactly("SSE stream ended");
+                }
+            }
+        });
+    }
+
+    @Test
     void watcherRetainsItsCursorAfterInstanceLossAndRetryKeepsTheOriginalSequence() throws Exception {
         verifyFailoverAndRetry(false);
     }
@@ -187,7 +223,7 @@ class CrossInstanceBoardUpdatesTest {
 
             try (HttpClient editorA = editor(); HttpClient editorB = editor(); HttpClient viewer = HttpClient.newHttpClient();
                     BoardWatcher watcher = new BoardWatcher(viewer, boardA,
-                            authorization("lee", StrokeSaveReloadTest.LEE_PASSWORD), false)) {
+                            accounts.accessCookie(boardA, "lee", StrokeSaveReloadTest.LEE_PASSWORD), false)) {
                 try (BoardWatcher.Subscription onA = watcher.connect()) {
                     onA.ready().get(5, TimeUnit.SECONDS);
                     assertSaveReceipt(saveStroke(editorA, boardA, originalKey));
@@ -246,13 +282,14 @@ class CrossInstanceBoardUpdatesTest {
 
     private void withCluster(ClusterScenario scenario) throws Exception {
         String channel = "whiteboard:test:" + UUID.randomUUID();
+        String jwtKey = Base64.getEncoder().encodeToString(new SecureRandom().generateSeed(32));
         try (PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17");
                 GenericContainer<?> redis = new GenericContainer<>(DockerImageName.parse("redis:7-alpine"))
                         .withExposedPorts(6379)) {
             postgres.start();
             redis.start();
-            try (ConfigurableApplicationContext a = startInstance(postgres, redis, channel);
-                    ConfigurableApplicationContext b = startInstance(postgres, redis, channel)) {
+            try (ConfigurableApplicationContext a = startInstance(postgres, redis, channel, jwtKey);
+                    ConfigurableApplicationContext b = startInstance(postgres, redis, channel, jwtKey)) {
                 var subscriptions = redis.execInContainer("redis-cli", "--raw", "PUBSUB", "NUMSUB", channel);
                 assertThat(subscriptions.getExitCode()).isZero();
                 assertThat(subscriptions.getStdout().lines().toList())
@@ -271,8 +308,10 @@ class CrossInstanceBoardUpdatesTest {
     }
 
     private ConfigurableApplicationContext startInstance(PostgreSQLContainer postgres, GenericContainer<?> redis,
-            String channel) {
+            String channel, String jwtKey) {
         return new SpringApplicationBuilder(WhiteboardApplication.class, CatchUpTestConfiguration.class).run(
+                "--whiteboard.auth.jwt-key=" + jwtKey,
+                "--whiteboard.auth.secure-cookies=false", "--whiteboard.auth.provision-demo=true",
                 "--server.port=0", "--server.shutdown=immediate", "--spring.profiles.active=redis",
                 "--spring.datasource.url=" + postgres.getJdbcUrl(),
                 "--spring.datasource.username=" + postgres.getUsername(),
@@ -288,9 +327,10 @@ class CrossInstanceBoardUpdatesTest {
         UUID boardId = UUID.randomUUID();
         jdbc.update("INSERT INTO whiteboard.boards (id) VALUES (?)", boardId);
         jdbc.update("""
-                INSERT INTO whiteboard.board_memberships (board_id, username, role)
-                VALUES (?, 'maya', 'EDITOR'), (?, 'lee', 'VIEWER')
-                """, boardId, boardId);
+                INSERT INTO whiteboard.board_memberships (board_id, account_id, role)
+                SELECT ?, id, CASE username WHEN 'maya' THEN 'EDITOR' ELSE 'VIEWER' END
+                FROM whiteboard.accounts WHERE username IN ('maya', 'lee')
+                """, boardId);
         return boardId;
     }
 
@@ -355,13 +395,7 @@ class CrossInstanceBoardUpdatesTest {
 
     private HttpRequest.Builder request(URI uri, String username, String password) {
         return HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(5))
-                .header("Authorization", authorization(username, password));
-    }
-
-    private String authorization(String username, String password) {
-        String credentials = Base64.getEncoder()
-                .encodeToString((username + ":" + password).getBytes(StandardCharsets.UTF_8));
-        return "Basic " + credentials;
+                .header("Cookie", accounts.accessCookie(uri, username, password));
     }
 
     private void assertStrokeNotice(List<String> frame) throws Exception {

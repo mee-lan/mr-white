@@ -1,3 +1,4 @@
+import { canEdit } from './board-api';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BoardCanvas } from './BoardCanvas';
 import { ClearBoardDialog } from './ClearBoardDialog';
@@ -41,7 +42,9 @@ function Detail({ label, text, children }: { label: string; text: string; childr
   );
 }
 
-export function Workspace({ boardId }: { boardId: string }) {
+export function Workspace({ boardId, accountActions, accountError }: {
+  boardId: string; accountActions: ReactNode; accountError: string;
+}) {
   const [theme, setTheme] = useState(() => localStorage.getItem('whiteboard-theme') === 'dark' ? 'dark' : 'light');
   const [state, setState] = useState(initialBoardState);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -99,8 +102,8 @@ export function Workspace({ boardId }: { boardId: string }) {
   const latest = latestKnownVersion(state);
   const newerVersion = !!history && latest > history.displayed.displayedSequence;
   const replayArt = newerVersion ? (dark ? replayNewerDark : replayNewerLight) : (dark ? replayDark : replayLight);
-  const editor = board?.role === 'EDITOR';
-  const canClear = editor && !history && !!board.strokes.length && !pending.length;
+  const editor = canEdit(board?.role);
+  const canClear = editor && !history && !!board?.strokes.length && !pending.length;
   const clearSequences = history && history.displayed.headSequence > (board?.displayedSequence ?? 0)
     ? history.displayed.clearSequences : board?.clearSequences;
   const unavailable = readError === 401 ? 'Sign in to open the board'
@@ -114,7 +117,7 @@ export function Workspace({ boardId }: { boardId: string }) {
   const saveLabel = saveProblem?.phase === 'failed' ? `${actionName} failed`
     : saveProblem?.phase === 'unconfirmed' ? `${actionName} unconfirmed`
     : clearPending ? 'Clearing board…' : saving && slowSave ? 'Changes still saving' : null;
-  const title = boardTitle(boardId);
+  const title = board?.name ?? boardTitle(boardId);
   const selectedForkVersion = forkableSequence(state);
   const lineage = board?.parentBoardId && board.forkedAtSequence != null
     ? `Forked from ${boardTitle(board.parentBoardId)}, version ${board.forkedAtSequence}` : null;
@@ -206,8 +209,17 @@ export function Workspace({ boardId }: { boardId: string }) {
             aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'}>
             <span className="icon-surface"><img src={dark ? sun : moon} alt="" /></span>
           </button>
+          <details className="workspace-menu">
+            <summary className="text-button">Menu</summary>
+            <div className="workspace-menu-links">
+              <a className="text-button" href="/">My boards</a>
+              {board?.role === 'OWNER' && <a className="text-button" href={`/workspace/${boardId}/manage`}>Manage access</a>}
+              {accountActions}
+            </div>
+          </details>
         </div>
       </header>
+      {accountError && <p className="board-hint" role="alert">{accountError}</p>}
 
       {displayed && <BoardCanvas key={boardId} strokes={displayed.strokes}
         pending={history ? [] : pending.filter(entry => entry.kind === 'stroke').filter(entry => !entry.hidePreview)}

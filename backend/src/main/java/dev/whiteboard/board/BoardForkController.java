@@ -54,7 +54,7 @@ class BoardForkController {
                                 schema = @Schema(implementation = ForkCreated.class))),
                 @ApiResponse(responseCode = "400", description = "Invalid board ID or cutoff", content = @Content),
                 @ApiResponse(responseCode = "401", description = "Missing or invalid credentials", content = @Content),
-                @ApiResponse(responseCode = "403", description = "Editor role or valid CSRF token required",
+                @ApiResponse(responseCode = "403", description = "Owner or editor role and valid CSRF token required",
                         content = @Content),
                 @ApiResponse(responseCode = "404", description = "Board or version not found", content = @Content)
             })
@@ -67,7 +67,7 @@ class BoardForkController {
 
         try {
             UUID forkId = forks.fork(parentId, cutoff.longValue(), caller.getName())
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Editor role required"));
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Owner or editor role required"));
             return ResponseEntity.created(URI.create("/boards/" + forkId))
                     .header(csrfToken.getHeaderName(), csrfToken.getToken())
                     .body(new ForkCreated(forkId));

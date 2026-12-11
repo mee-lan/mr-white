@@ -58,33 +58,56 @@ curl -i http://localhost:8080/actuator/health
 
 Expect HTTP `200` with `UP` for both the overall status and the `db` component.
 
-To load an existing board locally, set `WHITEBOARD_MAYA_PASSWORD` and `WHITEBOARD_LEE_PASSWORD` in the application's environment before startup. After Flyway runs, open `psql` with `docker compose exec postgres psql -U whiteboard -d whiteboard`. Grant the accounts access using the UUID of an existing board:
+To use the reserved demo accounts, set `WHITEBOARD_MAYA_PASSWORD` and `WHITEBOARD_LEE_PASSWORD` in the application's environment before the first startup that provisions them. Use distinct passphrases of 15–128 characters. The local profile enables one-time demo provisioning. After signing in, use **My boards** to create a board and open **Menu → Manage access** to invite Lee. To seed the optional Workshop example after Flyway has run, open `psql` with `docker compose exec postgres psql -U whiteboard -d whiteboard` and grant the accounts access to an existing board.
 
 ```sql
-INSERT INTO whiteboard.board_memberships (board_id, username, role)
-VALUES ('<board-id>', 'maya', 'EDITOR'), ('<board-id>', 'lee', 'VIEWER');
+INSERT INTO whiteboard.boards (id, name)
+VALUES ('11111111-1111-4111-8111-111111111111', 'Workshop board') ON CONFLICT DO NOTHING;
+
+INSERT INTO whiteboard.board_memberships (board_id, account_id, role)
+SELECT '11111111-1111-4111-8111-111111111111'::uuid, id,
+       CASE username WHEN 'maya' THEN 'OWNER' ELSE 'VIEWER' END
+FROM whiteboard.accounts WHERE username IN ('maya', 'lee')
+ON CONFLICT DO NOTHING;
 ```
 
-Use HTTP Basic with username `maya` or `lee`:
+Open [Workshop board](http://localhost:8080/workspace/11111111-1111-4111-8111-111111111111) and sign in as Maya or Lee. The [API login and cookie walkthrough](docs/api.md#authentication-and-permissions) also covers command-line sign-in.
 
-```sh
-curl -i --user maya 'http://localhost:8080/boards/<board-id>'
+### Assign an owner to a legacy board
+
+V9 assigns the known Workshop board to Maya. Other pre-existing boards and forks retain their editor and viewer memberships until a trusted database operator assigns an owner. Replace the board ID and username in this example to promote a chosen active member of an ownerless board. It returns one row on success. Run the steps in a single transaction so the assignment follows the same board lock used by application changes.
+
+```sql
+BEGIN;
+SELECT id FROM whiteboard.boards WHERE id = '<board-id>' FOR UPDATE;
+UPDATE whiteboard.board_memberships AS member
+SET role = 'OWNER'
+FROM whiteboard.accounts AS account
+WHERE member.board_id = '<board-id>'
+  AND member.account_id = account.id AND account.username = '<username>'
+  AND account.password_hash IS NOT NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM whiteboard.board_memberships existing
+    WHERE existing.board_id = member.board_id AND existing.role = 'OWNER'
+  )
+RETURNING member.board_id, account.username;
+COMMIT;
 ```
 
-`curl` prompts for the password. The account is available only when its password is configured.
+### Read, write, and follow a board
 
 To load a historical board, append `?atSequence=1` to the board URL. This includes event `1`. Sequence `0` shows the board before any strokes. An invalid sequence returns `400`, and a sequence beyond the latest event returns `404`. Leave out the parameter for the latest board.
 
-To save a stroke, use an editor account. Load the board first, then send the returned `X-CSRF-TOKEN` header, the session cookie, and the editor's Basic credentials with `POST /boards/<board-id>/strokes`. Use the token returned by a successful save for the next write. Loading the board also gives you a fresh token.
+To save a stroke, use an owner or editor account. Load the board first, then send the returned `X-CSRF-TOKEN` header, the access and CSRF cookies with `POST /boards/<board-id>/strokes`. Use the token returned by a successful save for the next write. Loading the board also gives you a fresh token.
 
 For safe stroke retries, optionally send a UUID in the `Idempotency-Key` header. If the save response is lost, get a fresh CSRF token and retry with the same key and stroke. The same user and board get the original `201` and sequence. Reusing the key with a different stroke returns `409`. Generate a new key for each intentional new stroke, even if it looks identical.
 
-To fork a board, use an editor account and the same credentials, cookie, and CSRF header. Send `POST /boards/<board-id>/forks` with JSON such as `{"atSequence":1}`. A successful response returns `201` with the new `boardId` and a `Location` header. The fork starts with events through that sequence, and its creator is its initial editor.
+To fork a board, use an owner or editor account and the same cookies and CSRF header. Send `POST /boards/<board-id>/forks` with JSON such as `{"atSequence":1}`. A successful response returns `201` with the new `boardId` and a `Location` header. The fork starts with events through that sequence, and its creator becomes its owner.
 
 To watch live strokes as a board member, open `GET /boards/<board-id>/events` in another client:
 
 ```sh
-curl -N --user lee 'http://localhost:8080/boards/<board-id>/events'
+curl -N -b lee.cookies 'http://localhost:8080/boards/<board-id>/events'
 ```
 
 The stream emits `ready` on connection and `StrokeAdded` after each committed save. The event ID is the board sequence. The stream lasts up to five minutes.
@@ -97,7 +120,7 @@ Start the shared services from the repository root.
 docker compose --profile redis up -d --wait postgres redis
 ```
 
-Set the same demo account passwords in both terminals, then start each instance with the `local,redis` profiles and a distinct HTTP port.
+Set the same demo account passwords and `WHITEBOARD_AUTH_JWT_KEY` in both terminals before starting the instances. Generate a Base64 signing key from at least 32 random bytes with `openssl rand -base64 32` and keep its value private. Then start each instance with the `local,redis` profiles and a distinct HTTP port. The default loopback setup uses HTTP. Outside local development, serve HTTPS and keep the default Secure cookies enabled.
 
 ```sh
 ./backend/mvnw -f backend/pom.xml spring-boot:run -Dspring-boot.run.profiles=local,redis -Dspring-boot.run.arguments=--server.port=8080
@@ -107,7 +130,7 @@ Set the same demo account passwords in both terminals, then start each instance 
 ./backend/mvnw -f backend/pom.xml spring-boot:run -Dspring-boot.run.profiles=local,redis -Dspring-boot.run.arguments=--server.port=8081
 ```
 
-Connect an authorized SSE client to each port and wait for both `ready` frames. Save on port 8080. Both streams should receive one matching `StrokeAdded` frame. Both instances must use the same PostgreSQL database, Redis server, and channel. The default local Redis endpoint is `127.0.0.1:6379`, and the default channel is `whiteboard:local:board-notices`. Set `whiteboard.notices.redis-channel` to an environment-specific name for each deployment. The app's health endpoint continues to report database availability, and Redis publication failures are logged.
+Connect an authorized SSE client to each port and wait for both `ready` frames. Save on port 8080. Both streams should receive one matching `StrokeAdded` frame. Both instances must use the same PostgreSQL database, JWT signing key, Redis server, and channel. The default local Redis endpoint is `127.0.0.1:6379`, and the default channel is `whiteboard:local:board-notices`. Set `whiteboard.notices.redis-channel` to an environment-specific name for each deployment. The app's health endpoint continues to report database availability, and Redis publication failures are logged.
 
 For the automated check, run `CrossInstanceBoardUpdatesTest` in IntelliJ with JDK 21 and Docker. The test starts its own Redis, PostgreSQL, and app instances. In IntelliJ, the equivalent manual launch uses two `WhiteboardApplication.main()` configurations with `--spring.profiles.active=local,redis` and distinct `--server.port` values.
 
