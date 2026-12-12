@@ -23,3 +23,4 @@ Use the [Build in Public strategy](../build-in-public/strategy.md) at handoff an
 - [Board failover and replay measurements](2026-12-10-failover-and-replay.md) records recovery across instances and the cost of warm replay.
 - [Persistent accounts and revocable JWT sessions](2026-12-11-jwt-sessions.md) records refresh rotation and logout across instances.
 - [Board ownership and collaborative invitations](2026-12-11-board-access.md) records legacy ownership, membership changes, and concurrent link redemption.
+- [Stable object IDs and ordered drawing edits](2026-12-12-drawing-events.md) records move ordering, replay equivalence, and legacy snapshots.

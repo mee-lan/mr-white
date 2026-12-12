@@ -4,7 +4,7 @@ The viewport and shared clear merged in [PR #13](https://github.com/mee-lan/mr-w
 
 ## Components and data flow
 
-The React/TypeScript workspace uses Konva for strokes and DOM controls for navigation, feedback, and focus. Vite builds the browser assets. Spring Boot 4.1.3 on Java 21 serves those assets and HTTP APIs. Maven copies an existing frontend build into the application. PostgreSQL 17 stores accounts, sessions, boards, memberships, ordered events, and snapshots through JdbcTemplate and Flyway migrations V1–V9.
+The React/TypeScript workspace uses Konva for strokes and DOM controls for navigation, feedback, and focus. Vite builds the browser assets. Spring Boot 4.1.3 on Java 21 serves those assets and HTTP APIs. Maven copies an existing frontend build into the application. PostgreSQL 17 stores accounts, sessions, boards, memberships, ordered events, and snapshots through JdbcTemplate and Flyway migrations V1–V10.
 
 ```mermaid
 flowchart LR
@@ -31,13 +31,13 @@ Users list only their memberships. New boards and new forks have one owner, and 
 
 ## Replay, snapshots, and forks
 
-A board read returns the name, strokes, role, headSequence, displayedSequence, and clearSequences from a consistent database statement. Historical cutoffs are inclusive and zero is empty. Choose the newest snapshot between the last clear at the requested cutoff and the cutoff itself, then apply the later strokes through that cutoff. If no snapshot qualifies, start from the last clear or version zero. Snapshot generation applies the same clear rule. A partial index locates clear events without scanning older stroke rows.
+A board read returns the name, ordered shapes, compatible strokes, role, headSequence, displayedSequence, and clearSequences from a consistent database statement. Historical cutoffs are inclusive and zero is empty. Choose the newest snapshot between the last clear at the requested cutoff and the cutoff itself, then apply the later events through that cutoff. Legacy stroke-only snapshots are bypassed until rebuilt with object IDs. If no snapshot qualifies, start from the last clear or version zero. Snapshot generation uses the same drawing reducer. A partial index locates clear events without scanning older stroke rows.
 
 Fork creation copies parent events through the selected sequence into a new board and grants its creator OWNER access in one transaction. The database stores parent UUID and cutoff. The child can replay independently and later edits diverge. Board reads include both lineage fields when the reader has membership on the parent. The browser submits the loaded replay version and navigates to the returned child. A lost response leaves the editor on the source version and offers Back to history, since a second request could create another child. [Fork lineage decision](adr/0006-protect-fork-lineage.md)
 
 ## Live delivery and browser history
 
-An AFTER_COMMIT listener delivers `StrokeAdded` and `BoardCleared` notices. In local mode, the listener calls the local SSE broadcaster. In Redis mode, the listener publishes once and each instance forwards matching board notices from its Redis subscription through the same local broadcaster. The SSE stream sends ready on subscription and has a five-minute lifetime. Historical rendering stays separate from the live cache and ignores obsolete selections. [Redis fan-out decision](adr/0008-publish-committed-board-notices-with-redis.md)
+An AFTER_COMMIT listener delivers committed drawing notices, including shape creation, motion, and deletion. In local mode, the listener calls the local SSE broadcaster. In Redis mode, the listener publishes once and each instance forwards matching board notices from its Redis subscription through the same local broadcaster. The SSE stream sends ready on subscription and has a five-minute lifetime. Historical rendering stays separate from the live cache and ignores obsolete selections. [Redis fan-out decision](adr/0008-publish-committed-board-notices-with-redis.md)
 
 The catch-up endpoint reads membership, the committed head, and up to 100 ordered events from one PostgreSQL statement snapshot. The Java watcher and browser request catch-up on SSE readiness, notices, and a two-second periodic check. The browser starts at the sequence represented by its initial full board read. It shares one read/write order for CSRF and reconciliation, applies each contiguous page to the live cache, and retains the cursor when the stream reconnects. An open stream checks JWT expiry and board membership before notices and periodically while idle. A catch-up read returns the current board role, plus a CSRF header token when the caller already has a CSRF cookie. [Durable catch-up decision](adr/0007-recover-from-the-board-event-log.md)
 
@@ -57,5 +57,6 @@ Compose starts PostgreSQL by default and offers an optional Redis profile. The P
 - [ADR 0008](adr/0008-publish-committed-board-notices-with-redis.md) records the Redis fan-out path and commit boundary.
 - [ADR 0009](adr/0009-persist-accounts-and-rotate-browser-sessions.md) records persistent identities and browser token lifecycle.
 - [ADR 0010](adr/0010-own-boards-and-redeem-invitations.md) records ownership, legacy assignment, and invitation acceptance.
+- [ADR 0011](adr/0011-identify-and-replay-board-objects.md) records stable object identities, event versions, and move/delete ordering.
 
 See the [API reference](api.md) for wire details and the [learning notes](learning-notes.md) for transaction, retry, and replay examples.

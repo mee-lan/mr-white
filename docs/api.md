@@ -76,6 +76,8 @@ After the example stroke is saved, requesting the same URL with `?atSequence=1` 
 ```json
 {
   "strokes": [{"points":[{"x":10,"y":10},{"x":10,"y":30}],"color":"#0000ff","width":4}],
+  "shapes": [{"id":"legacy-1","kind":"STROKE","x":10,"y":10,
+              "data":{"points":[{"x":10,"y":10},{"x":10,"y":30}],"color":"#0000ff","width":4}}],
   "name": "Workshop board",
   "role": "OWNER",
   "headSequence": 1,
@@ -86,6 +88,8 @@ After the example stroke is saved, requesting the same URL with `?atSequence=1` 
 }
 ```
 
+- `shapes` contains visible objects in painting order. Each has `id`, `kind`, world position `x` and `y`, and kind-specific `data`. A stroke position is the displayed position of its first point. Its `data` contains the original freehand geometry.
+- `strokes` remains the compatible list of visible freehand strokes with moves applied to the points.
 - `name` is the board's display name.
 - `role` is the authenticated caller's membership on this board, one of `OWNER`, `EDITOR`, or `VIEWER`.
 - `headSequence` is the latest committed sequence in the database view used for this read.
@@ -129,6 +133,18 @@ The response is `201 Created` with an `X-CSRF-TOKEN` header and the committed bo
 | `403` | The CSRF check fails, or the caller lacks owner or editor access on an existing board. |
 | `404` | The board is unknown. |
 | `409` | The same user and board already used this key for a different board action. |
+
+## Create, move, and delete a drawable object
+
+`POST /boards/{boardId}/shape-edits` requires owner or editor access, the CSRF cookie and header, and a UUID `Idempotency-Key`.
+
+| Command | Required JSON fields |
+| --- | --- |
+| `ShapeCreated` | `type`, a new UUID `id`, `kind`, finite world `x` and `y`, and nonblank `color`. Use positive finite `width` and `height` for `RECTANGLE` or `ELLIPSE`, or nonblank `text` for `TEXT` |
+| `ShapeMoved` | `type`, an active object's `id` from the board view, and finite absolute world `x` and `y` |
+| `ShapeDeleted` | `type` and an active object's `id` |
+
+Creation uses the top-left of the shape's bounds as its world position. Move and delete also accept the `legacy-<sequence>` IDs of strokes. If two moves succeed, the last committed one sets the position. A move after deletion or clear returns `409` without advancing the head. Reusing an object ID or using an idempotency key for a different action also returns `409`. An accepted request and its same-key retry return `201` and `{"sequence":3}` with the original sequence. Missing or invalid input returns `400`, missing authentication returns `401`, missing write permission or CSRF returns `403`, and an unknown board returns `404`.
 
 ## Clear the live board
 
@@ -201,7 +217,7 @@ curl -b lee.cookies 'http://localhost:8080/boards/<board-id>/catch-up?afterSeque
 }
 ```
 
-Events arrive in ascending sequence. Apply them in order and send the last successfully applied sequence as the next cursor. A request at the committed head returns `200` with that head and an empty `events` array. An SSE frame can prompt a catch-up read. A periodic check also recovers events when a final frame is missed and the stream stays open.
+Events arrive in ascending sequence. Version 1 remains implicit for `StrokeAdded` and `BoardCleared`. Shape edits carry `"schemaVersion":2`. A create payload contains the stored object. Move carries its ID and absolute coordinates, and delete carries its ID. Apply events in order and send the last successfully applied sequence as the next cursor. A request at the committed head returns `200` with that head and an empty `events` array. An SSE frame can prompt a catch-up read. A periodic check also recovers events when a final frame is missed and the stream stays open.
 
 A successful catch-up read returns the current `X-BOARD-ROLE`, even for an empty event page. It also returns `X-CSRF-TOKEN` when the caller supplies an existing CSRF cookie. A client can obtain its first CSRF token with a full board read or the CSRF bootstrap endpoint.
 
@@ -223,7 +239,7 @@ curl -i -N -b lee.cookies -H 'Accept: text/event-stream' \
   'http://localhost:8080/boards/<board-id>/events'
 ```
 
-The response is `200 OK` with `Content-Type: text/event-stream`. The server sends `ready` once the subscription is registered. A committed stroke sends its JSON in a `StrokeAdded` frame. A committed clear sends `{}` in a `BoardCleared` frame. Both use the board sequence as the event ID.
+The response is `200 OK` with `Content-Type: text/event-stream`. The server sends `ready` once the subscription is registered. A committed stroke sends its JSON in a `StrokeAdded` frame. A committed clear sends `{}` in a `BoardCleared` frame. Shape events use their type names and stored JSON payloads. All committed notices use the board sequence as the event ID.
 
 ```text
 event:ready

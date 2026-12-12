@@ -20,14 +20,20 @@ Dependencies — Phases 03–06.
 
 | Task | State | Work and deliverable |
 | --- | --- | --- |
-| P07-M01-T01 | backlog | Approve shape identity, event schemas/versioning, move/delete conflict rules, authorship, and compatibility for existing StrokeAdded events. |
-| P07-M01-T02 | backlog | Extend replay, snapshots, forks, catch-up, authorization, and idempotency to the approved event types with migration fixtures. |
+| P07-M01-T01 | review | Approve shape identity, event schemas/versioning, move/delete conflict rules, authorship, and compatibility for existing StrokeAdded events. |
+| P07-M01-T02 | review | Extend replay, snapshots, forks, catch-up, authorization, and idempotency to the approved event types with migration fixtures. |
 
-**Technical approach and trade-offs.** Sequence order remains authoritative. P04-M02 introduces the ordered `BoardCleared` event. Extend replay and snapshots for additional drawing tools so their objects also respect that cutoff. Last-write-wins and tombstones for individual edits need owner approval. Historical snapshots and copied fork events must preserve equivalent state. [ADR 0005](../adr/0005-clear-board-as-an-event.md)
+**Owner decision on 12 December 2026.** Stable IDs and versioned shape events preserve the earlier stroke contract. The last committed move sets the position. Moves after delete or clear are rejected before a sequence is reserved. Retry lookup runs before object validation. [ADR 0011](../adr/0011-identify-and-replay-board-objects.md)
 
 **Acceptance and validation.** Old strokes and new shapes replay together. Full replay equals snapshots plus tail, including moves/deletes. Concurrent conflicting actions converge deterministically and viewer mutations fail.
 
-**Evidence or first check.** Write invariant tests before implementation, including moving an already deleted shape and retrying accepted mutations.
+**Initial regression.** `StrokeSaveReloadTest.movingADeletedObjectRejectsTheEditWithoutAdvancingTheBoard` expected `409` and got `404` before the new endpoint existed.
+
+**Verification paths.** `BoardEventStoreTest.lastCommittedMoveWinsAcrossReplaySnapshotAndFork` orders two moves on real PostgreSQL, verifies one snapshot tail, and edits the child independently. The legacy snapshot fixture verifies fallback and regeneration with stable IDs. `StrokeSaveReloadTest` covers denied viewer edits, catch-up over SSE, schema version, author recording, clear, and retry. The browser test moves an existing stroke and reads its original version in History. Run the named classes in IntelliJ with JDK 21 and Docker, or use Maven verify and the frontend end-to-end suite.
+
+**Local results on 12 December 2026.** Maven verify passed 58 tests with zero Checkstyle violations. All 18 browser tests passed with installed Chrome and disposable PostgreSQL. The separate P5-D3 opt-in check confirmed equal drawings and 1,000 versus 100 fetched event rows. Its new-format snapshot path was slower on this fixture at 11.850 ms median versus 6.814 ms for full replay.
+
+[Learning README on stable IDs, order, and replay](../learning/p07-m01-drawing-events/README.md)
 
 <a id="p07-m02"></a>
 
@@ -74,7 +80,7 @@ Excluded — CRDT/OT implementation, per-field conflict resolution, and destruct
 
 ## Decisions and next action
 
-Event and undo semantics are owner decisions in P07-M01-T01 and P07-M03-T01. Refine each tool increment before marking it ready.
+P07-M01 is in local review. Next is the drawing tools milestone.
 
 ## Change record
 
@@ -82,3 +88,5 @@ Event and undo semantics are owner decisions in P07-M01-T01 and P07-M03-T01. Ref
 | --- | --- | --- |
 | 2026-12-07 | Establish P07 milestone IDs and this phase ledger. | Owner-approved consolidation. See [migration record](../devlog/documentation-consolidation.md). |
 | 2026-12-08 | Assign board zoom to P07-M02-T03. | Follow-up to the [P04-M02 camera milestone](04-browser-workspace.md#p04-m02). |
+| 2026-12-12 | Approve object identity, event versioning, and move conflicts. | [ADR 0011](../adr/0011-identify-and-replay-board-objects.md) |
+| 2026-12-12 | Verify mixed replay, versioned catch-up, and concurrent edit ordering. | [P07-M01 evidence](#p07-m01) |

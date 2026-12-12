@@ -29,6 +29,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
+import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -46,6 +47,9 @@ class BoardEventStoreTest {
 
     @Autowired
     private BoardSnapshotStore snapshots;
+
+    @Autowired
+    private BoardForkStore forks;
 
     @Autowired
     private PlatformTransactionManager transactions;
@@ -96,6 +100,61 @@ class BoardEventStoreTest {
             assertThat(legacy.queryForObject("SELECT count(*) FROM whiteboard.board_events WHERE board_id = ?",
                     Long.class, board)).isEqualTo(1L);
         }
+    }
+
+    @Test
+    void lastCommittedMoveWinsAcrossReplaySnapshotAndFork() throws Exception {
+        UUID board = createBoardWithEditors();
+        String id = UUID.randomUUID().toString();
+        JsonMapper json = JsonMapper.builder().build();
+        var shape = json.readTree("""
+                {"id":"%s","kind":"RECTANGLE","x":1,"y":2,"data":{"width":40,"height":20,"color":"blue"}}
+                """.formatted(id));
+        assertThat(events.appendShapeEdit(board, "maya", BoardEvent.SHAPE_CREATED, shape, UUID.randomUUID())).hasValue(1L);
+        var first = json.createObjectNode().put("id", id).put("x", 10).put("y", 20);
+        var second = json.createObjectNode().put("id", id).put("x", 30).put("y", 40);
+        UUID retryKey = UUID.randomUUID();
+        assertThat(saveWhileFirstTransactionHoldsTheLock(2,
+                () -> events.appendShapeEdit(board, "maya", BoardEvent.SHAPE_MOVED, first, UUID.randomUUID()),
+                () -> events.appendShapeEdit(board, "lee", BoardEvent.SHAPE_MOVED, second, retryKey))).hasValue(3L);
+
+        var full = read(board, 3L);
+        assertThat(full.shapes()).singleElement().satisfies(object -> {
+            assertThat(object.x()).isEqualTo(30);
+            assertThat(object.y()).isEqualTo(40);
+        });
+        snapshots.generate(board, 2, 1);
+        var fromSnapshot = read(board, 3L);
+        assertThat(fromSnapshot.shapes()).isEqualTo(full.shapes());
+        assertThat(fromSnapshot.snapshotSequence()).isEqualTo(2);
+        assertThat(fromSnapshot.eventSequences()).containsExactly(3L);
+
+        UUID child = forks.fork(board, 3, "maya").orElseThrow();
+        assertThat(read(child, null).shapes()).isEqualTo(full.shapes());
+        var delete = json.createObjectNode().put("id", id);
+        assertThat(events.appendShapeEdit(child, "maya", BoardEvent.SHAPE_DELETED, delete, UUID.randomUUID())).hasValue(4L);
+        assertThat(read(child, null).shapes()).isEmpty();
+        assertThat(read(board, null).shapes()).isEqualTo(full.shapes());
+        assertThat(events.appendShapeEdit(board, "lee", BoardEvent.SHAPE_MOVED, second, retryKey)).hasValue(3L);
+        assertThatThrownBy(() -> events.appendShapeEdit(child, "maya", BoardEvent.SHAPE_CREATED, shape, UUID.randomUUID()))
+                .isInstanceOf(BoardEventStore.ShapeConflictException.class);
+    }
+
+    @Test
+    void rebuildsAnOlderStrokeSnapshotWithoutLosingLegacyIds() {
+        UUID board = createBoardWithEditors();
+        appendStrokes(board, 2);
+        var full = read(board, 2L);
+        jdbc.update("""
+                INSERT INTO whiteboard.board_snapshots (board_id, sequence, strokes)
+                VALUES (?, 2, '[]'::jsonb)
+                """, board);
+        assertThat(read(board, 2L).snapshotSequence()).isZero();
+        assertThat(read(board, 2L).shapes()).isEqualTo(full.shapes());
+        snapshots.generate(board, 2, 2);
+        assertThat(read(board, 2L).snapshotSequence()).isEqualTo(2);
+        assertThat(read(board, 2L).shapes()).isEqualTo(full.shapes());
+        assertThat(read(board, 2L).shapes()).extracting(BoardDrawing.Shape::id).containsExactly("legacy-1", "legacy-2");
     }
 
     @Test
@@ -218,11 +277,7 @@ class BoardEventStoreTest {
     }
 
     private void seedSnapshot(UUID boardId, long cutoff) {
-        jdbc.update("""
-                INSERT INTO whiteboard.board_snapshots (board_id, sequence, strokes)
-                SELECT ?, ?, jsonb_agg(payload ORDER BY sequence)
-                FROM whiteboard.board_events WHERE board_id = ? AND sequence <= ?
-                """, boardId, cutoff, boardId, cutoff);
+        snapshots.generate(boardId, cutoff, 1);
     }
 
     private BoardEventStore.BoardRead read(UUID boardId, Long cutoff) {
@@ -248,7 +303,7 @@ class BoardEventStoreTest {
         String redStroke = """
                 {"points": [{"x": 1, "y": 2}, {"x": 3, "y": 4}], "color": "#ff0000", "width": 2}
                 """;
-        assertThat(saveWhileFirstTransactionHoldsTheLock(
+        assertThat(saveWhileFirstTransactionHoldsTheLock(1,
                 () -> events.appendStroke(boardId, "maya", blueStroke),
                 () -> events.appendStroke(boardId, "lee", redStroke))).hasValue(2L);
 
@@ -270,7 +325,7 @@ class BoardEventStoreTest {
                 """;
         Supplier<OptionalLong> save = () -> events.appendStroke(boardId, "maya", stroke, requestKey);
 
-        assertThat(saveWhileFirstTransactionHoldsTheLock(save, save)).hasValue(1L);
+        assertThat(saveWhileFirstTransactionHoldsTheLock(1, save, save)).hasValue(1L);
         assertThat(jdbc.queryForList("SELECT sequence FROM whiteboard.board_events WHERE board_id = ?",
                 Long.class, boardId)).containsExactly(1L);
         assertThat(jdbc.queryForObject("SELECT last_sequence FROM whiteboard.boards WHERE id = ?",
@@ -295,7 +350,7 @@ class BoardEventStoreTest {
         assertThat(events.appendStroke(firstBoard, "maya", stroke, requestKey)).isEmpty();
     }
 
-    private OptionalLong saveWhileFirstTransactionHoldsTheLock(Supplier<OptionalLong> firstSave,
+    private OptionalLong saveWhileFirstTransactionHoldsTheLock(long firstSequence, Supplier<OptionalLong> firstSave,
             Supplier<OptionalLong> secondSave) throws Exception {
         TransactionTemplate transaction = new TransactionTemplate(transactions);
         CompletableFuture<Integer> secondPid = new CompletableFuture<>();
@@ -303,7 +358,7 @@ class BoardEventStoreTest {
         try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
             Future<OptionalLong> result = transaction.execute(firstTransaction -> {
                 int firstPid = databasePid();
-                assertThat(firstSave.get()).hasValue(1L);
+                assertThat(firstSave.get()).hasValue(firstSequence);
 
                 Future<OptionalLong> pending = executor.submit(() -> transaction.execute(secondTransaction -> {
                     jdbc.execute("SET LOCAL lock_timeout = '15s'");

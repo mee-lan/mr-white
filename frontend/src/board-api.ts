@@ -4,13 +4,19 @@ export type Point = { x: number; y: number };
 export type Stroke = { points: Point[]; color: string; width: number };
 
 export type BoardRole = 'OWNER' | 'EDITOR' | 'VIEWER';
-
 export function canEdit(role?: BoardRole) {
   return role === 'OWNER' || role === 'EDITOR';
 }
 
+export type DrawingShape =
+  | { id: string; kind: 'STROKE'; x: number; y: number; data: Stroke }
+  | { id: string; kind: 'RECTANGLE' | 'ELLIPSE'; x: number; y: number;
+      data: { width: number; height: number; color: string } }
+  | { id: string; kind: 'TEXT'; x: number; y: number; data: { text: string; color: string } };
+
 export type Board = {
   strokes: Stroke[];
+  shapes: DrawingShape[];
   role: BoardRole;
   name?: string;
   headSequence: number;
@@ -25,6 +31,9 @@ export type CatchUpPage = {
   events: (
     | { sequence: number; type: 'StrokeAdded'; payload: Stroke }
     | { sequence: number; type: 'BoardCleared'; payload: Record<string, never> }
+    | { sequence: number; schemaVersion: 2; type: 'ShapeCreated'; payload: Exclude<DrawingShape, { kind: 'STROKE' }> }
+    | { sequence: number; schemaVersion: 2; type: 'ShapeMoved'; payload: { id: string; x: number; y: number } }
+    | { sequence: number; schemaVersion: 2; type: 'ShapeDeleted'; payload: { id: string } }
   )[];
 };
 

@@ -1,4 +1,4 @@
-import { boardApi, BoardHttpError, canEdit, type Board, type CatchUpPage, type Stroke } from './board-api';
+import { boardApi, BoardHttpError, canEdit, type Board, type CatchUpPage, type DrawingShape, type Stroke } from './board-api';
 
 type BoardAction = { kind: 'stroke'; stroke: Stroke } | { kind: 'clear' };
 
@@ -48,7 +48,11 @@ function applyPage(board: Board, page: CatchUpPage, target: number): Board {
     throw new Error('Invalid catch-up page');
   }
   let cursor = start;
-  let strokes = board.strokes;
+  if (page.events.length === 0) {
+    if (start < target) throw new Error('Empty catch-up page before head');
+    return board;
+  }
+  const shapes = new Map(board.shapes.map(shape => [shape.id, shape]));
   let newClears: number[] | undefined;
   for (const event of page.events) {
     if (!Number.isSafeInteger(event.sequence) || event.sequence !== cursor + 1
@@ -65,13 +69,42 @@ function applyPage(board: Board, page: CatchUpPage, target: number): Board {
           || typeof stroke.color !== 'string' || !Number.isFinite(stroke.width) || stroke.width <= 0) {
           throw new Error('Invalid stroke in catch-up page');
         }
-        if (strokes === board.strokes) strokes = [...strokes];
-        strokes.push(stroke);
+        const id = `legacy-${event.sequence}`;
+        const { x, y } = stroke.points[0];
+        shapes.set(id, { id, kind: 'STROKE', x, y, data: stroke });
         break;
       }
       case 'BoardCleared':
-        strokes = [];
+        shapes.clear();
         (newClears ??= [...(board.clearSequences ?? [])]).push(event.sequence);
+        break;
+      case 'ShapeCreated': {
+        const shape = event.payload;
+        if (event.schemaVersion !== 2 || !shape || shapes.has(shape.id)
+          || typeof shape.id !== 'string' || !Number.isFinite(shape.x) || !Number.isFinite(shape.y)
+          || !['RECTANGLE', 'ELLIPSE', 'TEXT'].includes(shape.kind) || typeof shape.data?.color !== 'string') {
+          throw new Error('Invalid shape creation');
+        }
+        if (shape.kind === 'TEXT' ? typeof shape.data.text !== 'string'
+          : !Number.isFinite(shape.data.width) || !Number.isFinite(shape.data.height)
+            || shape.data.width <= 0 || shape.data.height <= 0) {
+          throw new Error('Invalid shape geometry');
+        }
+        shapes.set(shape.id, shape);
+        break;
+      }
+      case 'ShapeMoved': {
+        const shape = shapes.get(event.payload?.id);
+        if (event.schemaVersion !== 2 || !shape || !Number.isFinite(event.payload.x) || !Number.isFinite(event.payload.y)) {
+          throw new Error('Invalid shape move');
+        }
+        shapes.set(shape.id, { ...shape, x: event.payload.x, y: event.payload.y });
+        break;
+      }
+      case 'ShapeDeleted':
+        if (event.schemaVersion !== 2 || !shapes.delete(event.payload?.id)) {
+          throw new Error('Invalid shape deletion');
+        }
         break;
       default:
         throw new Error('Unknown event in catch-up page');
@@ -80,8 +113,18 @@ function applyPage(board: Board, page: CatchUpPage, target: number): Board {
   }
   if (cursor === start && cursor < target) throw new Error('Empty catch-up page before head');
   if (cursor === start && page.headSequence <= board.headSequence) return board;
-  return { ...board, strokes, clearSequences: newClears ?? board.clearSequences, displayedSequence: cursor,
+  const drawing = [...shapes.values()];
+  const strokes = drawing.flatMap(shape => shape.kind === 'STROKE' ? [positionedStroke(shape)] : []);
+  return { ...board, shapes: drawing, strokes, clearSequences: newClears ?? board.clearSequences, displayedSequence: cursor,
     headSequence: Math.max(board.headSequence, page.headSequence) };
+}
+
+function positionedStroke(shape: Extract<DrawingShape, { kind: 'STROKE' }>): Stroke {
+  const origin = shape.data.points[0];
+  const dx = shape.x - origin.x;
+  const dy = shape.y - origin.y;
+  if (!dx && !dy) return shape.data;
+  return { ...shape.data, points: shape.data.points.map(point => ({ x: point.x + dx, y: point.y + dy })) };
 }
 
 export function startBoardSession(boardId: string, publish: (state: BoardSessionState) => void) {
@@ -112,6 +155,9 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
     });
     subscription.addEventListener('StrokeAdded', refresh);
     subscription.addEventListener('BoardCleared', refresh);
+    subscription.addEventListener('ShapeCreated', refresh);
+    subscription.addEventListener('ShapeMoved', refresh);
+    subscription.addEventListener('ShapeDeleted', refresh);
     subscription.onerror = () => {
       streamReady = false;
       update({ connection: 'reconnecting' });
@@ -240,7 +286,8 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
       if (isRetry || !csrf) await readBoard();
       if (!csrf || !canEdit(state.board?.role)) throw new Error('The board cannot accept this action.');
       sent = true;
-      const receipt = action.kind === 'clear' ? await api.clear(action.key, csrf) : await api.save(action.stroke, action.key, csrf);
+      const receipt = action.kind === 'clear' ? await api.clear(action.key, csrf)
+        : await api.save(action.stroke, action.key, csrf);
       csrf = receipt.csrf;
       updatePending({ ...action, phase: 'accepted', sequence: receipt.value.sequence, hidePreview: false });
       wantsRead = true;

@@ -6,6 +6,7 @@ import java.util.OptionalLong;
 import java.util.UUID;
 import java.util.function.Supplier;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
@@ -114,6 +115,31 @@ class BoardController {
                 csrfToken, response));
     }
 
+    @PostMapping("/boards/{boardId}/shape-edits")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Operation(summary = "Create, move, or delete a board object",
+            description = "Requires CSRF and a UUID idempotency key. Moves set an absolute world position.",
+            parameters = @Parameter(name = "X-CSRF-TOKEN", in = ParameterIn.HEADER, required = true),
+            responses = {@ApiResponse(responseCode = "201", description = "Committed sequence or original receipt"),
+                    @ApiResponse(responseCode = "400", description = "Invalid object command or missing key"),
+                    @ApiResponse(responseCode = "401", description = "Authentication required"),
+                    @ApiResponse(responseCode = "403", description = "Editor or owner access required"),
+                    @ApiResponse(responseCode = "404", description = "Unknown board"),
+                    @ApiResponse(responseCode = "409", description = "Unavailable object or conflicting key")})
+    StrokeSaved shapeEdit(@PathVariable("boardId") UUID boardId, @RequestBody ShapeEdit edit,
+            @RequestHeader("Idempotency-Key") String idempotencyKey, Principal caller,
+            @Parameter(hidden = true) CsrfToken csrfToken, HttpServletResponse response) {
+        UUID key = parseRequestKey(idempotencyKey);
+        final JsonNode payload;
+        try {
+            payload = edit.payload(json);
+        } catch (IllegalArgumentException exception) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, exception.getMessage());
+        }
+        return new StrokeSaved(append(() -> events.appendShapeEdit(boardId, caller.getName(), edit.type(), payload, key),
+                csrfToken, response));
+    }
+
     private long append(Supplier<OptionalLong> write, CsrfToken csrfToken, HttpServletResponse response) {
         try {
             long sequence = write.get()
@@ -122,6 +148,8 @@ class BoardController {
             return sequence;
         } catch (EmptyResultDataAccessException exception) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Board not found", exception);
+        } catch (BoardEventStore.ShapeConflictException exception) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, exception.getMessage(), exception);
         } catch (BoardEventStore.EventKeyConflictException exception) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Idempotency-Key already belongs to a different board action", exception);
@@ -130,7 +158,7 @@ class BoardController {
 
     @GetMapping("/boards/{boardId}")
     @Operation(summary = "Read the latest or a historical board",
-            description = "Returns strokes in sequence order. Owners, editors, and viewers can read.",
+            description = "Returns the drawing in painting order and a compatible strokes view. Owners, editors, and viewers can read.",
             responses = {
                 @ApiResponse(responseCode = "200", description = "Board at the requested version",
                         headers = @Header(name = "X-CSRF-TOKEN", description = "Token to use with the CSRF cookie",
@@ -162,7 +190,7 @@ class BoardController {
                 .toList();
         // The client uses this token for its first stroke save.
         response.setHeader(csrfToken.getHeaderName(), csrfToken.getToken());
-        return new BoardView(strokes, board.name(), board.role(), board.headSequence(), board.displayedSequence(), board.clearSequences(),
+        return new BoardView(strokes, board.shapes(), board.name(), board.role(), board.headSequence(), board.displayedSequence(), board.clearSequences(),
                 board.parentBoardId(), board.forkedAtSequence());
     }
 
@@ -207,7 +235,8 @@ class BoardController {
             response.setHeader(csrfToken.getHeaderName(), csrfToken.getToken());
         }
         return new CatchUpPage(page.headSequence(), page.events().stream()
-                .map(event -> new CatchUpEvent(event.sequence(), event.type(), json.readTree(event.payload())))
+                .map(event -> new CatchUpEvent(event.sequence(), event.type(), json.readTree(event.payload()),
+                        event.schemaVersion() == 1 ? null : event.schemaVersion()))
                 .toList());
     }
 
@@ -274,14 +303,17 @@ class BoardController {
 
     @Schema(requiredProperties = {"sequence", "type", "payload"})
     private record CatchUpEvent(long sequence,
-            @Schema(allowableValues = {"StrokeAdded", "BoardCleared"}) String type,
-            @Schema(type = "object", description = "Stroke data for StrokeAdded, or an empty object for BoardCleared.")
-            JsonNode payload) {
+            @Schema(allowableValues = {"StrokeAdded", "BoardCleared", "ShapeCreated", "ShapeMoved", "ShapeDeleted"}) String type,
+            @Schema(type = "object", description = "Payload for the named event and its schema version.")
+            JsonNode payload,
+            @JsonInclude(JsonInclude.Include.NON_NULL)
+            @Schema(description = "Omitted for schema 1. Shape edits use schema 2.")
+            Integer schemaVersion) {
     }
 
-    @Schema(requiredProperties = {"strokes", "name", "role", "headSequence", "displayedSequence", "clearSequences",
+    @Schema(requiredProperties = {"strokes", "shapes", "name", "role", "headSequence", "displayedSequence", "clearSequences",
         "parentBoardId", "forkedAtSequence"})
-    private record BoardView(List<Stroke> strokes, String name,
+    private record BoardView(List<Stroke> strokes, List<BoardDrawing.Shape> shapes, String name,
             @Schema(allowableValues = {"OWNER", "EDITOR", "VIEWER"}, example = "VIEWER") String role,
             @Schema(description = "Latest committed sequence in this read.", example = "3") long headSequence,
             @Schema(description = "Version of the returned strokes.", example = "2") long displayedSequence,

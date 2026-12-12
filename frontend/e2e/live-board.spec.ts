@@ -16,6 +16,7 @@ const sharedBoardId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const recoveryBoardId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const reconnectBoardId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const accessBoardId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+const shapeReplayBoardId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 
 function runFixtureSql(sql: string) {
   const database = process.env.WHITEBOARD_E2E_DB;
@@ -45,7 +46,8 @@ test.beforeAll(() => {
   runFixtureSql(`
       INSERT INTO whiteboard.boards (id) VALUES ('${boardId}'), ('${touchBoardId}'), ('${historyBoardId}'),
         ('${queueBoardId}'), ('${edgeBoardId}'), ('${panBoardId}'), ('${touchPanBoardId}'), ('${clearBoardId}'),
-        ('${forkBoardId}'), ('${sharedBoardId}'), ('${recoveryBoardId}'), ('${reconnectBoardId}'), ('${accessBoardId}')
+        ('${forkBoardId}'), ('${sharedBoardId}'), ('${recoveryBoardId}'), ('${reconnectBoardId}'), ('${accessBoardId}'),
+        ('${shapeReplayBoardId}')
       ON CONFLICT DO NOTHING;
       UPDATE whiteboard.boards SET name = 'Workshop board' WHERE id = '${boardId}';
       INSERT INTO whiteboard.board_memberships (board_id, account_id, role)
@@ -59,7 +61,8 @@ test.beforeAll(() => {
              ('${forkBoardId}', 'maya', 'EDITOR'), ('${forkBoardId}', 'lee', 'VIEWER'),
              ('${sharedBoardId}', 'maya', 'EDITOR'), ('${sharedBoardId}', 'lee', 'EDITOR'),
              ('${recoveryBoardId}', 'maya', 'EDITOR'), ('${recoveryBoardId}', 'lee', 'VIEWER'),
-             ('${reconnectBoardId}', 'lee', 'VIEWER'), ('${accessBoardId}', 'lee', 'VIEWER'))
+             ('${reconnectBoardId}', 'lee', 'VIEWER'), ('${accessBoardId}', 'lee', 'VIEWER'),
+             ('${shapeReplayBoardId}', 'maya', 'EDITOR'), ('${shapeReplayBoardId}', 'lee', 'VIEWER'))
       AS fixture(board_id, username, role)
       JOIN whiteboard.accounts account ON account.username = fixture.username ON CONFLICT DO NOTHING;
   `);
@@ -1083,5 +1086,51 @@ test('a share link survives sign-in, grants viewer access on accept, and can onl
     await expect(lee.getByRole('alert')).toHaveText('This share link is unavailable.');
   } finally {
     await Promise.all([owner.close(), guest.close()]);
+  }
+});
+
+test('versioned edits move an existing stroke live while the original version remains in History', async ({ browser, baseURL }) => {
+  const editor = await accountContext(browser, 'maya', { baseURL });
+  const viewer = await accountContext(browser, 'lee', { baseURL });
+  const path = `/boards/${shapeReplayBoardId}`;
+  async function edit(action: object, sequence: number) {
+    const before = await editor.request.get(path);
+    const response = await editor.request.post(`${path}/shape-edits`, {
+      data: action,
+      headers: { 'X-CSRF-TOKEN': before.headers()['x-csrf-token'],
+        'Idempotency-Key': globalThis.crypto.randomUUID() },
+    });
+    expect(response.status()).toBe(201);
+    expect(await response.json()).toEqual({ sequence });
+  }
+
+  try {
+    const maya = await editor.newPage();
+    const lee = await viewer.newPage();
+    await Promise.all([maya.goto(`/workspace/${shapeReplayBoardId}`), lee.goto(`/workspace/${shapeReplayBoardId}`)]);
+    await expect(maya.getByRole('button', { name: 'Live, version 0' })).toBeVisible();
+    await drag(maya, [500, 420], [560, 420]);
+    const drawing = lee.getByRole('img', { name: /Whiteboard drawing/ });
+    await expect.poll(() => inkAt(drawing, 530, 420)).toBeGreaterThan(0);
+
+    const id = globalThis.crypto.randomUUID();
+    await edit({ type: 'ShapeCreated', id, kind: 'RECTANGLE', x: 44, y: 20, width: 80, height: 55, color: 'blue' }, 2);
+    await edit({ type: 'ShapeMoved', id: 'legacy-1', x: 700, y: 450 }, 3);
+    await expect(lee.getByRole('button', { name: 'Live, version 3' })).toBeVisible();
+    await expect.poll(() => inkAt(drawing, 730, 450)).toBeGreaterThan(0);
+    await expect.poll(() => inkAt(drawing, 530, 420)).toBe(0);
+
+    const freshBoard = await (await viewer.request.get(path)).json();
+    expect(freshBoard.shapes).toEqual([
+      expect.objectContaining({ id: 'legacy-1', kind: 'STROKE', x: 700, y: 450 }),
+      expect.objectContaining({ id, kind: 'RECTANGLE', x: 44, y: 20 }),
+    ]);
+
+    await lee.getByRole('button', { name: 'Open History' }).click();
+    await lee.getByRole('button', { name: /^Version 1,/ }).click();
+    await expect.poll(() => inkAt(drawing, 530, 420)).toBeGreaterThan(0);
+    await expect.poll(() => inkAt(drawing, 730, 450)).toBe(0);
+  } finally {
+    await Promise.all([editor.close(), viewer.close()]);
   }
 });

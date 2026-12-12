@@ -10,7 +10,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -35,7 +34,7 @@ public final class BoardWatcher implements AutoCloseable {
     private final String accessCookie;
     private final JsonMapper json = JsonMapper.builder().build();
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
-    private final List<JsonNode> strokes = new ArrayList<>();
+    private final BoardDrawing drawing = new BoardDrawing();
     private volatile URI boardUri;
     private long cursor;
     private CompletableFuture<Void> queuedCheck;
@@ -151,9 +150,8 @@ public final class BoardWatcher implements AutoCloseable {
 
     public CompletableFuture<State> state() {
         return CompletableFuture.supplyAsync(() -> {
-            List<JsonNode> copy = new ArrayList<>(strokes.size());
-            strokes.forEach(stroke -> copy.add(stroke.deepCopy()));
-            return new State(cursor, List.copyOf(copy));
+            return new State(cursor, drawing.strokes().stream().<JsonNode>map(JsonNode::deepCopy).toList(),
+                    drawing.shapes().stream().<JsonNode>map(json::valueToTree).toList());
         }, worker);
     }
 
@@ -203,14 +201,11 @@ public final class BoardWatcher implements AutoCloseable {
     }
 
     private void applyEvent(JsonNode event) throws IOException {
-        JsonNode payload = event.path("payload");
-        if (!payload.isObject()) {
-            throw new IOException("Invalid board event payload");
-        }
-        switch (event.path("type").asString()) {
-            case BoardEvent.STROKE_ADDED -> strokes.add(payload);
-            case BoardEvent.BOARD_CLEARED -> strokes.clear();
-            default -> throw new IOException("Unknown board event type");
+        try {
+            drawing.apply(event.path("sequence").asLong(), event.path("type").asString(),
+                    event.path("schemaVersion").asInt(1), event.path("payload"));
+        } catch (IllegalArgumentException exception) {
+            throw new IOException("Invalid drawing event", exception);
         }
     }
 
@@ -234,7 +229,7 @@ public final class BoardWatcher implements AutoCloseable {
         worker.close();
     }
 
-    public record State(long cursor, List<JsonNode> strokes) {
+    public record State(long cursor, List<JsonNode> strokes, List<JsonNode> shapes) {
     }
 
     public final class Subscription implements AutoCloseable {
@@ -296,7 +291,8 @@ public final class BoardWatcher implements AutoCloseable {
                         ready.completeExceptionally(failure);
                     }
                 });
-                case BoardEvent.STROKE_ADDED, BoardEvent.BOARD_CLEARED -> checkFrom(endpoint);
+                case BoardEvent.STROKE_ADDED, BoardEvent.BOARD_CLEARED, BoardEvent.SHAPE_CREATED,
+                            BoardEvent.SHAPE_MOVED, BoardEvent.SHAPE_DELETED -> checkFrom(endpoint);
                 default -> {
                     // Unknown stream frames do not trigger catch-up.
                 }
