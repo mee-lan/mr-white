@@ -67,14 +67,22 @@ Dependencies — P07-M01..M02.
 
 | Task | State | Work and deliverable |
 | --- | --- | --- |
-| P07-M03-T01 | backlog | Approve which actions a user can undo, intervening-edit behavior, redo invalidation, and attribution of legacy events. |
-| P07-M03-T02 | backlog | Implement compensating events, activity history, and browser controls with permission and replay checks. |
+| P07-M03-T01 | review | Approved per-user undo and redo, conflict without skipping, clear as a boundary, and legacy attribution. See ADR 0013. |
+| P07-M03-T02 | review | Implement compensating events, activity history, and browser controls with permission and replay checks. |
 
 **Technical approach and trade-offs.** Undo appends compensating events. It preserves the event log and historical versions. Activity identifies actor, action, and time without fabricating authors for legacy rows that lack them.
 
 **Acceptance and validation.** Undo/redo after concurrent edits follows approved rules, preserves history and forks, and stays idempotent. Activity matches committed actions and handles unknown legacy attribution explicitly.
 
-**Evidence or first check.** Test interleaved users, move/delete combinations, failed retries, reload, and snapshot equivalence after compensation.
+**First check.** The two-editor HTTP test expected 409 when Maya tried to undo a move after Lee moved the same object. It returned 404 before the endpoint existed. With compensation available it returns 409 and keeps Lee's position and the committed head.
+
+**Verification paths.** Run `StrokeSaveReloadTest` and `BoardEventStoreTest` in IntelliJ with JDK 21 and Docker, or use `./backend/mvnw -f backend/pom.xml -B verify`. The tests cover foreign edits, viewer permissions, SSE, same-key retries, original layer order, snapshot and fork equivalence, redo invalidation, clear, and paginated attribution. Run `WHITEBOARD_E2E_BROWSER=chrome npm --prefix frontend run test:e2e -- --grep 'retries a committed undo'` with installed Chrome and Docker for the lost-response browser case.
+
+**Browser results.** All 22 tests passed locally with Chrome and disposable PostgreSQL. The new test drops a committed Undo response, retries the same key, reloads, redoes, opens Activity as a viewer, and reads the intermediate version in History. The first full-flow check exposed a menu that still overlaid History after Activity closed. The workspace now closes the menu when opening Activity.
+
+**Backend results.** Maven verify passed 62 tests with three opt-in checks skipped and zero Checkstyle violations. The Java watcher applied compensation over HTTP and SSE against PostgreSQL, and the PostgreSQL and Redis cross-instance suite passed its standard checks.
+
+[ADR 0013](../adr/0013-compensate-board-actions-per-user.md) · [Learning README](../learning/p07-m03-activity-and-undo/README.md)
 
 ## Phase completion and exclusions
 
@@ -84,7 +92,7 @@ Excluded — CRDT/OT implementation, per-field conflict resolution, and destruct
 
 ## Decisions and next action
 
-P07-M01 and P07-M02 are in local review. Next is the P07-M03 design discussion.
+All three Phase 07 milestones are in local review. Integrate Phase 07 before starting the [P08-M01 transport and presence discussion](08-presence-and-cursors.md#p08-m01).
 
 ## Change record
 
@@ -95,3 +103,5 @@ P07-M01 and P07-M02 are in local review. Next is the P07-M03 design discussion.
 | 2026-12-12 | Approve object identity, event versioning, and move conflicts. | [ADR 0011](../adr/0011-identify-and-replay-board-objects.md) |
 | 2026-12-12 | Verify mixed replay, versioned catch-up, and concurrent edit ordering. | [P07-M01 evidence](#p07-m01) |
 | 2026-12-12 | Approve pointer and viewport zoom anchors and defer touch pinch. | [ADR 0012](../adr/0012-canvas-gestures-and-camera-zoom.md) |
+| 2026-12-12 | Approve per-user compensation, clear as a boundary, and conflict without skipping. | [ADR 0013](../adr/0013-compensate-board-actions-per-user.md) |
+| 2026-12-12 | Verify compensation, activity, and replay across the browser and backend suites. | [P07-M03 evidence](#p07-m03) |

@@ -19,6 +19,7 @@ const accessBoardId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 const shapeReplayBoardId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 const toolEditBoardId = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
 const zoomBoardId = '01234567-89ab-4cde-8fab-0123456789ab';
+const undoBoardId = '11234567-89ab-4cde-8fab-0123456789ab';
 
 function runFixtureSql(sql: string) {
   const database = process.env.WHITEBOARD_E2E_DB;
@@ -49,7 +50,7 @@ test.beforeAll(() => {
       INSERT INTO whiteboard.boards (id) VALUES ('${boardId}'), ('${touchBoardId}'), ('${historyBoardId}'),
         ('${queueBoardId}'), ('${edgeBoardId}'), ('${panBoardId}'), ('${touchPanBoardId}'), ('${clearBoardId}'),
         ('${forkBoardId}'), ('${sharedBoardId}'), ('${recoveryBoardId}'), ('${reconnectBoardId}'), ('${accessBoardId}'),
-        ('${shapeReplayBoardId}'), ('${toolEditBoardId}'), ('${zoomBoardId}')
+        ('${shapeReplayBoardId}'), ('${toolEditBoardId}'), ('${zoomBoardId}'), ('${undoBoardId}')
       ON CONFLICT DO NOTHING;
       UPDATE whiteboard.boards SET name = 'Workshop board' WHERE id = '${boardId}';
       INSERT INTO whiteboard.board_memberships (board_id, account_id, role)
@@ -66,7 +67,8 @@ test.beforeAll(() => {
              ('${reconnectBoardId}', 'lee', 'VIEWER'), ('${accessBoardId}', 'lee', 'VIEWER'),
              ('${shapeReplayBoardId}', 'maya', 'EDITOR'), ('${shapeReplayBoardId}', 'lee', 'VIEWER'),
              ('${toolEditBoardId}', 'maya', 'EDITOR'), ('${toolEditBoardId}', 'lee', 'EDITOR'),
-             ('${zoomBoardId}', 'maya', 'EDITOR'), ('${zoomBoardId}', 'lee', 'VIEWER'))
+             ('${zoomBoardId}', 'maya', 'EDITOR'), ('${zoomBoardId}', 'lee', 'VIEWER'),
+             ('${undoBoardId}', 'maya', 'EDITOR'), ('${undoBoardId}', 'lee', 'VIEWER'))
       AS fixture(board_id, username, role)
       JOIN whiteboard.accounts account ON account.username = fixture.username ON CONFLICT DO NOTHING;
   `);
@@ -606,7 +608,7 @@ test('clear requires confirmation and empties the shared board while preserving 
 
     await lee.getByRole('button', { name: 'Open History' }).click();
     await expect(lee.getByRole('button', { name: 'Version 2, Board cleared, Live' })).toBeVisible();
-    await lee.getByRole('button', { name: /^Version 1, Stroke added/ }).click();
+    await lee.getByRole('button', { name: /^Version 1, Board edited/ }).click();
     await expect(viewerDrawing).toHaveAccessibleName('Whiteboard drawing, 1 stroke');
     await expect.poll(() => inkAt(viewerDrawing, 230, 300)).toBeGreaterThan(0);
     await lee.getByRole('button', { name: 'Return to live' }).click();
@@ -1324,6 +1326,62 @@ test('anchors Ctrl-wheel at the pointer, centers button zoom, and saves unscaled
     await expect.poll(() => inkAt(narrowDrawing, 131, 371)).toBeGreaterThan(0);
     await narrow.getByRole('button', { name: 'Reset view' }).tap();
     await expect.poll(() => inkAt(narrowDrawing, 144, 381)).toBeGreaterThan(0);
+  } finally {
+    await Promise.all([maya.close(), lee.close()]);
+  }
+});
+
+test('retries a committed undo once, redoes after reload, and shows activity to a viewer', async ({ browser, baseURL }) => {
+  const maya = await accountContext(browser, 'maya', { baseURL });
+  const lee = await accountContext(browser, 'lee', { baseURL });
+  try {
+    const editor = await maya.newPage();
+    const viewer = await lee.newPage();
+    const url = `/workspace/${undoBoardId}`;
+    await Promise.all([editor.goto(url), viewer.goto(url)]);
+    await expect(editor.getByRole('button', { name: 'Live, version 0' })).toBeVisible();
+    await drag(editor, [450, 350], [520, 350]);
+    const drawing = viewer.getByRole('img', { name: /Whiteboard drawing/ });
+    await expect(drawing).toHaveAccessibleName('Whiteboard drawing, 1 stroke');
+    await expect(viewer.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(0);
+
+    const keys: string[] = [];
+    await editor.route(`**/boards/${undoBoardId}/undo`, async route => {
+      keys.push(route.request().headers()['idempotency-key']);
+      if (keys.length === 1) {
+        expect((await route.fetch()).status()).toBe(201);
+        await route.abort();
+      } else {
+        await route.continue();
+      }
+    });
+    await editor.getByRole('button', { name: 'Undo', exact: true }).press('Enter');
+    await expect(editor.getByRole('status')).toHaveText('Undo unconfirmed');
+    await expect(drawing).toHaveAccessibleName('Whiteboard drawing, 0 strokes');
+    const [retry] = await Promise.all([
+      editor.waitForResponse(response => new URL(response.url()).pathname === `/boards/${undoBoardId}/undo`),
+      editor.getByRole('button', { name: 'Retry undo' }).click(),
+    ]);
+    expect(retry.status()).toBe(201);
+    expect(keys).toEqual([keys[0], keys[0]]);
+    await expect(editor.getByRole('button', { name: 'Live, version 2' })).toBeVisible();
+    await editor.reload();
+    await expect(editor.getByRole('button', { name: 'Live, version 2' })).toBeVisible();
+    await editor.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(viewer.getByRole('button', { name: 'Live, version 3' })).toBeVisible();
+    await expect(drawing).toHaveAccessibleName('Whiteboard drawing, 1 stroke');
+
+    await viewer.getByText('Menu', { exact: true }).click();
+    await viewer.getByRole('button', { name: 'Activity', exact: true }).click();
+    const activity = viewer.getByRole('dialog', { name: 'Board activity' });
+    await expect(activity.getByRole('listitem').first()).toContainText('Redid an action');
+    await expect(activity.getByRole('listitem').first()).toContainText('maya');
+    await expect(activity.getByRole('listitem').first().locator('time')).toBeVisible();
+    await expect(activity.getByRole('listitem').nth(1)).toContainText('Undid an action');
+    await activity.getByRole('button', { name: 'Close' }).click();
+    await viewer.getByRole('button', { name: 'Open History' }).click();
+    await viewer.getByRole('button', { name: /^Version 2,/ }).click();
+    await expect(drawing).toHaveAccessibleName('Whiteboard drawing, 0 strokes');
   } finally {
     await Promise.all([maya.close(), lee.close()]);
   }

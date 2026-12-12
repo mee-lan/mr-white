@@ -6,7 +6,7 @@ import 'konva/lib/shapes/Rect';
 import 'konva/lib/shapes/Text';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { Circle, Ellipse, Group, Layer, Line, Rect, Stage, Text } from 'react-konva/lib/ReactKonvaCore.js';
-import type { DrawingShape, Point, ShapeEdit, Stroke } from './board-api';
+import type { DrawingShape, Point, ShapeEdit, Stroke, UndoDirection } from './board-api';
 import { BoardTextDialog } from './BoardTextDialog';
 import { anchorZoom, dragBounds, fromCreation, initialCamera, initialFrame, maxZoom, minZoom, previewDrawing,
   type Bounds, type DrawingPreview } from './drawing-tools';
@@ -33,6 +33,8 @@ type Props = {
   emptyHint?: string;
   onStroke: (stroke: Stroke) => void;
   onShapeEdit: (edit: ShapeEdit) => void;
+  onCompensate: (direction: UndoDirection) => void;
+  canCompensate: boolean;
 };
 
 type Tool = 'pen' | 'rectangle' | 'ellipse' | 'text' | 'select' | 'hand';
@@ -83,7 +85,8 @@ const DrawnObject = memo(function DrawnObject({ shape, listening }: { shape: Dra
   </Group>;
 });
 
-export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStroke, onShapeEdit }: Props) {
+export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStroke, onShapeEdit,
+  onCompensate, canCompensate }: Props) {
   const surface = useRef<HTMLDivElement>(null);
   const stage = useRef<Konva.Stage>(null);
   const world = useRef<Konva.Group>(null);
@@ -394,6 +397,9 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
           </Control>}
         </div>}
         <div className="canvas-control-group">
+          {editable && (['undo', 'redo'] as const).map(direction => <Control key={direction}
+            label={direction === 'undo' ? 'Undo' : 'Redo'} disabled={!canCompensate || !!gestureKind}
+            action={() => onCompensate(direction)}><WorkspaceIcon name={direction} /></Control>)}
           <Control label="Zoom out" disabled={!fit || camera.zoom <= minZoom} action={() => buttonZoom(-1)}>
             <WorkspaceIcon name="zoomOut" />
           </Control>

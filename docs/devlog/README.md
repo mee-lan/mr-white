@@ -25,3 +25,4 @@ Use the [Build in Public strategy](../build-in-public/strategy.md) at handoff an
 - [Board ownership and collaborative invitations](2026-12-11-board-access.md) records legacy ownership, membership changes, and concurrent link redemption.
 - [Stable object IDs and ordered drawing edits](2026-12-12-drawing-events.md) records move ordering, replay equivalence, and legacy snapshots.
 - [Drawing tools and camera zoom](2026-12-12-drawing-tools.md) records canvas gestures, save recovery, and both zoom anchors.
+- [Per-user undo on a shared board](2026-12-12-board-undo.md) records compensation, the two-editor conflict, and the retry behavior.

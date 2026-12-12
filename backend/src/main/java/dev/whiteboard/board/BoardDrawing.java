@@ -42,8 +42,43 @@ final class BoardDrawing {
                 shapes.put(shape.id(), moved);
             }
             case BoardEvent.SHAPE_DELETED -> shapes.remove(requirePresent(payload).id());
+            case BoardEvent.ACTION_UNDONE, BoardEvent.ACTION_REDONE -> applyCompensation(payload);
             default -> throw new IllegalArgumentException("Unknown board event type " + type);
         }
+    }
+
+    private void applyCompensation(JsonNode payload) {
+        String id = payload.path("id").asString();
+        JsonNode value = payload.path("shape");
+        if (value.isNull()) {
+            shapes.remove(requirePresent(payload).id());
+            return;
+        }
+        Shape next = JSON.treeToValue(value, Shape.class);
+        if (!id.equals(next.id())) {
+            throw new IllegalArgumentException("Compensation has a different object ID");
+        }
+        String beforeId = payload.path("beforeId").asText(null);
+        if (shapes.containsKey(id) || beforeId == null) {
+            shapes.put(id, next);
+            return;
+        }
+        if (!shapes.containsKey(beforeId)) {
+            throw new IllegalArgumentException("Compensation has no layer anchor");
+        }
+        Map<String, Shape> ordered = new LinkedHashMap<>();
+        shapes.forEach((key, shape) -> {
+            if (key.equals(beforeId)) {
+                ordered.put(id, next);
+            }
+            ordered.put(key, shape);
+        });
+        shapes.clear();
+        shapes.putAll(ordered);
+    }
+
+    Shape current(String id) {
+        return shapes.get(id);
     }
 
     private Shape requirePresent(JsonNode payload) {

@@ -1,5 +1,6 @@
 package dev.whiteboard.board;
 
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -48,6 +49,78 @@ class BoardEventStore {
         return appendEvent(boardId, username, type, payload.toString(), requestKey);
     }
 
+    @Transactional
+    public OptionalLong compensate(UUID boardId, String username, boolean redo, UUID requestKey) {
+        String type = redo ? BoardEvent.ACTION_REDONE : BoardEvent.ACTION_UNDONE;
+        // The command has no body. Retry identity uses its direction; the server supplies the recorded result.
+        return appendEvent(boardId, username, type, null, requestKey);
+    }
+
+    private BoardUndoHistory undoHistory(UUID boardId, String username) {
+        BoardUndoHistory history = new BoardUndoHistory();
+        jdbc.query("""
+                SELECT event.sequence, event.event_type, event.schema_version, event.payload::text,
+                    event.sequence > COALESCE(board.forked_at_sequence, 0)
+                        AND account.username = ? AS mine
+                FROM whiteboard.boards board
+                JOIN whiteboard.board_events event ON event.board_id = board.id
+                LEFT JOIN whiteboard.accounts account ON account.id = COALESCE(event.actor_account_id, event.request_account_id)
+                WHERE board.id = ? AND event.sequence > COALESCE((
+                    SELECT MAX(sequence) FROM whiteboard.board_events
+                    WHERE board_id = board.id AND event_type = 'BoardCleared'
+                ), 0)
+                ORDER BY event.sequence
+                """, row -> {
+            history.apply(row.getLong("sequence"), row.getString("event_type"), row.getInt("schema_version"),
+                    JSON.readTree(row.getString("payload")), row.getBoolean("mine"));
+        }, username, boardId);
+        return history;
+    }
+
+    Optional<ActivityPage> activity(UUID boardId, String username, Long before) {
+        return jdbc.query("""
+                SELECT membership.role, page.sequence, page.event_type, page.target_sequence,
+                    page.inherited, page.recorded_at, page.actor
+                FROM whiteboard.boards board
+                LEFT JOIN whiteboard.board_memberships membership ON membership.board_id = board.id
+                    AND membership.account_id = (SELECT id FROM whiteboard.accounts WHERE username = ?)
+                LEFT JOIN LATERAL (
+                    SELECT event.sequence, event.event_type,
+                        CASE WHEN event.schema_version = 3 THEN (event.payload->>'targetSequence')::bigint END AS target_sequence,
+                        event.sequence <= COALESCE(board.forked_at_sequence, 0) AS inherited,
+                        CASE WHEN event.sequence > COALESCE(board.forked_at_sequence, 0) THEN event.recorded_at END AS recorded_at,
+                        CASE WHEN event.sequence > COALESCE(board.forked_at_sequence, 0) THEN actor.username END AS actor
+                    FROM whiteboard.board_events event
+                    LEFT JOIN whiteboard.accounts actor ON actor.id = COALESCE(event.actor_account_id, event.request_account_id)
+                    WHERE event.board_id = membership.board_id AND event.sequence < COALESCE(?, board.last_sequence + 1)
+                    ORDER BY event.sequence DESC LIMIT 51
+                ) page ON true
+                WHERE board.id = ?
+                ORDER BY page.sequence DESC
+                """, rows -> {
+            if (!rows.next()) {
+                return Optional.empty();
+            }
+            String role = rows.getString("role");
+            List<ActivityEntry> entries = new ArrayList<>();
+            do {
+                long sequence = rows.getLong("sequence");
+                if (sequence > 0) {
+                    entries.add(new ActivityEntry(sequence, rows.getString("event_type"), rows.getString("actor"),
+                            rows.getObject("recorded_at", OffsetDateTime.class), rows.getBoolean("inherited"),
+                            rows.getObject("target_sequence", Long.class)));
+                }
+            } while (rows.next());
+            Long next = entries.size() == 51 ? entries.get(49).sequence() : null;
+            return Optional.of(new ActivityPage(role, List.copyOf(entries.subList(0, Math.min(50, entries.size()))), next));
+        }, username, before, boardId);
+    }
+
+    record ActivityEntry(long sequence, String type, String actor, OffsetDateTime recordedAt,
+            boolean inherited, Long targetSequence) { }
+
+    record ActivityPage(String role, List<ActivityEntry> entries, Long nextBeforeSequence) { }
+
     private OptionalLong appendEvent(UUID boardId, String username, String type, String payload, UUID requestKey) {
         // Order capability checks and saves against concurrent membership changes on this board.
         if (!BoardLock.acquire(jdbc, boardId)) {
@@ -70,7 +143,9 @@ class BoardEventStore {
         }
 
         int version = BoardEvent.versionFor(type);
-        if (version == 2) {
+        if (version == 3) {
+            payload = undoHistory(boardId, username).compensation(BoardEvent.ACTION_REDONE.equals(type), JSON).toString();
+        } else if (version == 2) {
             validateShapeEdit(boardId, username, type, JSON.readTree(payload));
         }
 
@@ -111,7 +186,7 @@ class BoardEventStore {
 
     private OptionalLong findPriorEvent(UUID boardId, String username, UUID requestKey, String type, String payload) {
         return jdbc.query("""
-                SELECT sequence, event_type = ? AND payload = CAST(? AS jsonb) AS same_event
+                SELECT sequence, event_type = ? AND (? OR payload = CAST(? AS jsonb)) AS same_event
                 FROM whiteboard.board_events
                 WHERE board_id = ? AND request_account_id = (SELECT id FROM whiteboard.accounts WHERE username = ?) AND request_key = ?
                 """, rows -> {
@@ -122,7 +197,7 @@ class BoardEventStore {
                 throw new EventKeyConflictException();
             }
             return OptionalLong.of(rows.getLong("sequence"));
-        }, type, payload, boardId, username, requestKey);
+        }, type, payload == null, payload, boardId, username, requestKey);
     }
 
     Optional<Boolean> findBoardMembership(UUID boardId, String username) {

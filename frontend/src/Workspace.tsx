@@ -1,6 +1,7 @@
 import { canEdit } from './board-api';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BoardCanvas } from './BoardCanvas';
+import { BoardActivity } from './BoardActivity';
 import { ClearBoardDialog } from './ClearBoardDialog';
 import { ForkBoardDialog, type ForkPhase } from './ForkBoardDialog';
 import { HistoryPanel } from './HistoryPanel';
@@ -48,6 +49,7 @@ export function Workspace({ boardId, accountActions, accountError }: {
   const [theme, setTheme] = useState(() => localStorage.getItem('whiteboard-theme') === 'dark' ? 'dark' : 'light');
   const [state, setState] = useState(initialBoardState);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [activityOpen, setActivityOpen] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
   const [fork, setFork] = useState<{ sequence: number; phase: ForkPhase } | null>(null);
   const [slowSave, setSlowSave] = useState(false);
@@ -55,6 +57,8 @@ export function Workspace({ boardId, accountActions, accountError }: {
   const historyToggle = useRef<HTMLButtonElement>(null);
   const clearToggle = useRef<HTMLButtonElement>(null);
   const forkToggle = useRef<HTMLButtonElement>(null);
+  const workspaceMenu = useRef<HTMLDetailsElement>(null);
+  const workspaceMenuToggle = useRef<HTMLElement>(null);
   const restoreFocus = useRef(false);
   const dark = theme === 'dark';
   const { board, history, pending, connection, readError, editConflict } = state;
@@ -113,7 +117,8 @@ export function Workspace({ boardId, accountActions, accountError }: {
   const connectionLabel = history ? `Viewing version ${history.displayed.displayedSequence}, latest version ${latest}`
     : connection === 'live' ? `Live, version ${board?.displayedSequence}`
     : connection === 'reconnecting' ? 'Reconnecting' : 'Connecting';
-  const actionName = saveProblem?.kind === 'clear' ? 'Clear' : saveProblem?.kind === 'shape' ? 'Edit' : 'Save';
+  const actionName = saveProblem?.kind === 'clear' ? 'Clear' : saveProblem?.kind === 'shape' ? 'Edit'
+    : saveProblem?.kind === 'compensation' ? (saveProblem.direction === 'undo' ? 'Undo' : 'Redo') : 'Save';
   const saveLabel = saveProblem?.phase === 'failed' ? `${actionName} failed`
     : saveProblem?.phase === 'unconfirmed' ? `${actionName} unconfirmed`
     : clearPending ? 'Clearing board…' : saving && slowSave ? 'Changes still saving' : null;
@@ -209,11 +214,16 @@ export function Workspace({ boardId, accountActions, accountError }: {
             aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'}>
             <span className="icon-surface"><img src={dark ? sun : moon} alt="" /></span>
           </button>
-          <details className="workspace-menu">
-            <summary className="text-button">Menu</summary>
+          <details className="workspace-menu" ref={workspaceMenu}>
+            <summary className="text-button" ref={workspaceMenuToggle}>Menu</summary>
             <div className="workspace-menu-links">
               <a className="text-button" href="/">My boards</a>
               {board?.role === 'OWNER' && <a className="text-button" href={`/workspace/${boardId}/manage`}>Manage access</a>}
+              {board && <button className="text-button" type="button" aria-haspopup="dialog"
+                onClick={() => {
+                  if (workspaceMenu.current) workspaceMenu.current.open = false;
+                  setActivityOpen(true);
+                }}>Activity</button>}
               {accountActions}
             </div>
           </details>
@@ -225,7 +235,9 @@ export function Workspace({ boardId, accountActions, accountError }: {
         pending={history ? [] : pending.filter(entry => entry.kind === 'stroke' || entry.kind === 'shape')
           .filter(entry => !entry.hidePreview)}
         editable={editor && !history && !clearPending && !clearOpen} dark={dark} emptyHint={emptyHint}
-        onStroke={stroke => session.current?.save(stroke)} onShapeEdit={edit => session.current?.editShape(edit)} />}
+        onStroke={stroke => session.current?.save(stroke)} onShapeEdit={edit => session.current?.editShape(edit)}
+        onCompensate={direction => session.current?.compensate(direction)}
+        canCompensate={board != null && board.headSequence > 0 && pending.length === 0} />}
 
       {!board && <section className="board-hint entry-status" aria-live="polite">
         <p>{unavailable}</p>
@@ -245,7 +257,7 @@ export function Workspace({ boardId, accountActions, accountError }: {
                 onClick={() => session.current?.refresh()}>Refresh board</button>
             </div>
           )}
-          {editConflict && <div className="feedback" role="status">Edit could not be applied.</div>}
+          {editConflict && <div className="feedback" role="status">{editConflict}</div>}
           {saveLabel && (
             <div className="feedback">
               <span role="status" className={saveProblem ? 'save-warning' : undefined}>
@@ -283,6 +295,11 @@ export function Workspace({ boardId, accountActions, accountError }: {
         onConfirm={() => session.current?.clear()} />}
       {fork && <ForkBoardDialog boardName={title} sequence={fork.sequence} phase={fork.phase}
         canConfirm={selectedForkVersion === fork.sequence} onDismiss={closeFork} onConfirm={confirmFork} />}
+      {board && activityOpen && <BoardActivity boardId={boardId} sequence={board.displayedSequence}
+        onClose={() => {
+          setActivityOpen(false);
+          workspaceMenuToggle.current?.focus();
+        }} />}
     </main>
   );
 }

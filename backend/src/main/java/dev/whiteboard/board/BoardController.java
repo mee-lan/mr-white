@@ -140,6 +140,58 @@ class BoardController {
                 csrfToken, response));
     }
 
+    @PostMapping("/boards/{boardId}/undo")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Operation(summary = "Undo the caller's latest action on this board",
+            parameters = @Parameter(name = "X-CSRF-TOKEN", in = ParameterIn.HEADER, required = true),
+            responses = {@ApiResponse(responseCode = "201", description = "Committed sequence or original receipt"),
+                    @ApiResponse(responseCode = "400", description = "Invalid idempotency key"),
+                    @ApiResponse(responseCode = "401", description = "Authentication required"),
+                    @ApiResponse(responseCode = "403", description = "Editor or owner access required"),
+                    @ApiResponse(responseCode = "404", description = "Unknown board"),
+                    @ApiResponse(responseCode = "409", description = "Unavailable undo or conflicting key")})
+    StrokeSaved undo(@PathVariable("boardId") UUID boardId, @RequestHeader("Idempotency-Key") String idempotencyKey,
+            Principal caller, @Parameter(hidden = true) CsrfToken csrfToken, HttpServletResponse response) {
+        return new StrokeSaved(append(() -> events.compensate(boardId, caller.getName(), false,
+                parseRequestKey(idempotencyKey)), csrfToken, response));
+    }
+
+    @PostMapping("/boards/{boardId}/redo")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Operation(summary = "Redo the caller's latest undone action on this board",
+            parameters = @Parameter(name = "X-CSRF-TOKEN", in = ParameterIn.HEADER, required = true),
+            responses = {@ApiResponse(responseCode = "201", description = "Committed sequence or original receipt"),
+                    @ApiResponse(responseCode = "400", description = "Invalid idempotency key"),
+                    @ApiResponse(responseCode = "401", description = "Authentication required"),
+                    @ApiResponse(responseCode = "403", description = "Editor or owner access required"),
+                    @ApiResponse(responseCode = "404", description = "Unknown board"),
+                    @ApiResponse(responseCode = "409", description = "Unavailable redo or conflicting key")})
+    StrokeSaved redo(@PathVariable("boardId") UUID boardId, @RequestHeader("Idempotency-Key") String idempotencyKey,
+            Principal caller, @Parameter(hidden = true) CsrfToken csrfToken, HttpServletResponse response) {
+        return new StrokeSaved(append(() -> events.compensate(boardId, caller.getName(), true,
+                parseRequestKey(idempotencyKey)), csrfToken, response));
+    }
+
+    @GetMapping("/boards/{boardId}/activity")
+    @Operation(summary = "List committed board activity from newest to oldest",
+            responses = {@ApiResponse(responseCode = "200", description = "Up to 50 activity entries and an exclusive cursor"),
+                    @ApiResponse(responseCode = "400", description = "Invalid cursor"),
+                    @ApiResponse(responseCode = "401", description = "Authentication required"),
+                    @ApiResponse(responseCode = "403", description = "Board membership required"),
+                    @ApiResponse(responseCode = "404", description = "Unknown board")})
+    ActivityRead activity(@PathVariable("boardId") UUID boardId,
+            @RequestParam(name = "beforeSequence", required = false) String beforeSequence, Principal caller) {
+        Long before = beforeSequence == null ? null : parseSequence(beforeSequence, "beforeSequence");
+        var page = events.activity(boardId, caller.getName(), before)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Board not found"));
+        if (page.role() == null) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Board membership required");
+        }
+        return new ActivityRead(page.entries(), page.nextBeforeSequence());
+    }
+
+    record ActivityRead(List<BoardEventStore.ActivityEntry> entries, Long nextBeforeSequence) { }
+
     private long append(Supplier<OptionalLong> write, CsrfToken csrfToken, HttpServletResponse response) {
         try {
             long sequence = write.get()
@@ -303,11 +355,12 @@ class BoardController {
 
     @Schema(requiredProperties = {"sequence", "type", "payload"})
     private record CatchUpEvent(long sequence,
-            @Schema(allowableValues = {"StrokeAdded", "BoardCleared", "ShapeCreated", "ShapeMoved", "ShapeDeleted"}) String type,
+            @Schema(allowableValues = {"StrokeAdded", "BoardCleared", "ShapeCreated", "ShapeMoved", "ShapeDeleted",
+                    "ActionUndone", "ActionRedone"}) String type,
             @Schema(type = "object", description = "Payload for the named event and its schema version.")
             JsonNode payload,
             @JsonInclude(JsonInclude.Include.NON_NULL)
-            @Schema(description = "Omitted for schema 1. Shape edits use schema 2.")
+            @Schema(description = "Omitted for schema 1. Shape edits use schema 2 and compensations use schema 3.")
             Integer schemaVersion) {
     }
 

@@ -14,10 +14,11 @@ This is the React workspace at `/workspace/{boardId}`. It uses TypeScript and Vi
 | Workspace design | The Slate frost layout has light and dark themes, a floating header and pen tray, and a History panel that overlays the canvas. History supports arrow keys, Home, End, Enter, and Escape. |
 | Full-viewport drawing and panning | Draw anywhere on the exposed canvas. Use **Hand** or hold Space and drag with the mouse to move the view. Hand also works with one finger. Viewers and replay can drag directly. Focus the canvas to pan with the arrow keys. **Reset view** restores the starting frame. |
 | Drawing tools and zoom | Draw rectangles and ellipses, place text, and select an object to move or delete it. Use Ctrl+wheel at the pointer or the zoom buttons to zoom from the viewport center. |
+| Undo, redo, and Activity | A live editor can use Undo and Redo for their own actions. Board members can open **Menu → Activity** to see the committed actions and any available author and time. |
 | Clear the live board | An editor can use the **Clear board** icon in the header and confirm to clear the live drawing for everyone. Earlier versions remain available in History. |
 | Fork a board version | An owner or editor can select a version in History and choose **Fork this version**. Confirmation opens a new board with the selected drawing. The child header shows its origin to readers who can also open the parent. |
 
-See [P07-M02](../docs/phases/07-drawing-and-history-tools.md#p07-m02) for drawing tools and zoom.
+See the [Phase 07 plan](../docs/phases/07-drawing-and-history-tools.md) for drawing tools, zoom, and per-user undo.
 
 ## How it works
 
@@ -85,6 +86,8 @@ Draw a second stroke as Maya. Open **History** as Lee and select the first strok
 For Vite development, keep Spring running and use `npm --prefix frontend run dev`. Open the same workspace path on Vite’s printed URL. The development server proxies `/boards/**` and `/auth/**` to Spring on port 8080. Set `WHITEBOARD_API_URL` before starting Vite if Spring uses another port.
 
 Use **Rectangle** or **Ellipse** to drag out a shape. Use **Text** to place a label, or **Select** to pick the topmost object and move or delete it. The focused canvas accepts the Delete key, and the toolbar provides **Delete selection**. Ctrl+wheel zooms around the pointer. The zoom buttons use the center, and **Reset view** restores default pan and zoom. [Gesture and camera walkthrough](../docs/learning/p07-m02-drawing-and-zoom/README.md)
+
+Draw as Maya and use **Undo** to remove the stroke. Check that Lee sees the new version. Reload Maya's workspace and use **Redo** to restore it. Open **Menu → Activity** from either account to see the create, undo, and redo entries. Choose the undo version in History to see the board as it was then. [Undo and activity walkthrough](../docs/learning/p07-m03-activity-and-undo/README.md)
 
 ## Verify the browser flow
 

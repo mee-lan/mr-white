@@ -141,6 +141,77 @@ class BoardEventStoreTest {
     }
 
     @Test
+    void compensationRestoresLayerOrderAndRespectsSnapshotForkClearAndRedoBoundaries() {
+        UUID board = createBoardWithEditors();
+        String stroke = """
+                {"points":[{"x":1,"y":2},{"x":3,"y":4}],"color":"#123456","width":3}
+                """;
+        assertThat(events.appendStroke(board, "maya", stroke, UUID.randomUUID())).hasValue(1L);
+        assertThat(events.appendStroke(board, "lee", stroke, UUID.randomUUID())).hasValue(2L);
+        var shapes = read(board, 2L).shapes();
+        var delete = JsonMapper.builder().build().createObjectNode().put("id", "legacy-1");
+        assertThat(events.appendShapeEdit(board, "maya", BoardEvent.SHAPE_DELETED, delete, UUID.randomUUID())).hasValue(3L);
+        assertThat(events.appendStroke(board, "lee", stroke, UUID.randomUUID())).hasValue(4L);
+        UUID undoKey = UUID.randomUUID();
+        assertThat(events.compensate(board, "maya", false, undoKey)).hasValue(5L);
+        var restored = read(board, 5L).shapes();
+        assertThat(restored.subList(0, 2)).isEqualTo(shapes);
+        assertThat(restored).extracting(BoardDrawing.Shape::id).containsExactly("legacy-1", "legacy-2", "legacy-4");
+        assertThat(read(board, 4L).shapes()).hasSize(2);
+        snapshots.generate(board, 4, 1);
+        assertThat(read(board, 5L).shapes()).isEqualTo(restored);
+        assertThat(read(board, 5L).snapshotSequence()).isEqualTo(4);
+
+        UUID child = forks.fork(board, 5, "maya").orElseThrow();
+        assertThat(read(child, null).shapes()).isEqualTo(restored);
+        assertThatThrownBy(() -> events.compensate(child, "maya", false, UUID.randomUUID()))
+                .isInstanceOf(BoardEventStore.ShapeConflictException.class);
+        assertThat(events.activity(child, "maya", null).orElseThrow().entries()).allSatisfy(entry -> {
+            assertThat(entry.inherited()).isTrue();
+            assertThat(entry.actor()).isNull();
+            assertThat(entry.recordedAt()).isNull();
+        });
+
+        assertThat(events.compensate(board, "maya", true, UUID.randomUUID())).hasValue(6L);
+        assertThat(read(board, 6L).shapes()).hasSize(2);
+        assertThat(events.compensate(board, "maya", false, UUID.randomUUID())).hasValue(7L);
+        assertThat(events.appendStroke(board, "maya", stroke, UUID.randomUUID())).hasValue(8L);
+        assertThatThrownBy(() -> events.compensate(board, "maya", true, UUID.randomUUID()))
+                .isInstanceOf(BoardEventStore.ShapeConflictException.class);
+        assertThat(events.appendClear(board, "lee", UUID.randomUUID())).hasValue(9L);
+        assertThatThrownBy(() -> events.compensate(board, "maya", false, UUID.randomUUID()))
+                .isInstanceOf(BoardEventStore.ShapeConflictException.class);
+        assertThat(events.compensate(board, "maya", false, undoKey)).hasValue(5L);
+        assertThat(read(board, null).shapes()).isEmpty();
+    }
+
+    @Test
+    void activityPaginatesBySequenceAndOnlyUsesRecordedLegacyAttribution() {
+        UUID board = createBoardWithEditors();
+        jdbc.update("""
+                INSERT INTO whiteboard.board_events (board_id, sequence, event_type, payload)
+                SELECT ?, number, 'BoardCleared', '{}'::jsonb FROM generate_series(1, 52) AS number
+                """, board);
+        jdbc.update("UPDATE whiteboard.boards SET last_sequence = 52 WHERE id = ?", board);
+        jdbc.update("""
+                UPDATE whiteboard.board_events
+                SET request_account_id = (SELECT id FROM whiteboard.accounts WHERE username = 'lee'), request_key = ?
+                WHERE board_id = ? AND sequence = 1
+                """, UUID.randomUUID(), board);
+
+        var newest = events.activity(board, "maya", null).orElseThrow();
+        assertThat(newest.entries()).hasSize(50);
+        assertThat(newest.entries().getFirst().sequence()).isEqualTo(52);
+        assertThat(newest.nextBeforeSequence()).isEqualTo(3L);
+        var older = events.activity(board, "maya", newest.nextBeforeSequence()).orElseThrow();
+        assertThat(older.entries()).extracting(BoardEventStore.ActivityEntry::sequence).containsExactly(2L, 1L);
+        assertThat(older.entries().getFirst().actor()).isNull();
+        assertThat(older.entries().getLast().actor()).isEqualTo("lee");
+        assertThat(older.entries().getLast().recordedAt()).isNull();
+        assertThat(older.nextBeforeSequence()).isNull();
+    }
+
+    @Test
     void rebuildsAnOlderStrokeSnapshotWithoutLosingLegacyIds() {
         UUID board = createBoardWithEditors();
         appendStrokes(board, 2);

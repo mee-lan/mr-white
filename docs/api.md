@@ -217,7 +217,7 @@ curl -b lee.cookies 'http://localhost:8080/boards/<board-id>/catch-up?afterSeque
 }
 ```
 
-Events arrive in ascending sequence. Version 1 remains implicit for `StrokeAdded` and `BoardCleared`. Shape edits carry `"schemaVersion":2`. A create payload contains the stored object. Move carries its ID and absolute coordinates, and delete carries its ID. Apply events in order and send the last successfully applied sequence as the next cursor. A request at the committed head returns `200` with that head and an empty `events` array. An SSE frame can prompt a catch-up read. A periodic check also recovers events when a final frame is missed and the stream stays open.
+Events arrive in ascending sequence. Version 1 remains implicit for `StrokeAdded` and `BoardCleared`. Shape edits carry `"schemaVersion":2`. A create payload contains the stored object. Move carries its ID and absolute coordinates, and delete carries its ID. `ActionUndone` and `ActionRedone` carry `"schemaVersion":3` and the resulting drawing effect described below. Apply events in order and send the last successfully applied sequence as the next cursor. A request at the committed head returns `200` with that head and an empty `events` array. An SSE frame can prompt a catch-up read. A periodic check also recovers events when a final frame is missed and the stream stays open.
 
 A successful catch-up read returns the current `X-BOARD-ROLE`, even for an empty event page. It also returns `X-CSRF-TOKEN` when the caller supplies an existing CSRF cookie. A client can obtain its first CSRF token with a full board read or the CSRF bootstrap endpoint.
 
@@ -227,6 +227,35 @@ A successful catch-up read returns the current `X-BOARD-ROLE`, even for an empty
 | `401` | The access cookie is missing, expired, or invalid. |
 | `403` | The caller lacks membership on an existing board. |
 | `404` | The board is unknown, or the cursor exceeds the head of an accessible board. |
+
+## Undo or redo a board action
+
+`POST /boards/{boardId}/undo` and `POST /boards/{boardId}/redo` take no body. Owners and editors send the session cookie, CSRF token, and a UUID idempotency key.
+
+```sh
+curl -b maya.cookies -X POST -H "X-CSRF-TOKEN: $csrf" \
+  -H "Idempotency-Key: $(uuidgen)" 'http://localhost:8080/boards/<board-id>/undo'
+```
+
+An accepted command returns `201` and `{"sequence":12}`. A retry with the same board, caller, key, and direction returns the same receipt. An unavailable action, a conflicting object edit, or key reuse for a different action returns `409`. A clear ends prior undo and redo history. A caller without write access receives `403`.
+
+Catch-up and SSE publish the committed compensation under its event name. The payload contains `targetSequence` for the original action, `id` for its object, and `shape` for the resulting object. Apply a null `shape` as removal. Replace an existing object in its current slot. When inserting a restored object, insert before `beforeId` if present or append otherwise.
+
+## Read board activity
+
+`GET /boards/{boardId}/activity` returns up to 50 committed events, newest first, for any current board member. Pass `beforeSequence` from `nextBeforeSequence` to fetch older entries. A null cursor means the feed has reached the beginning.
+
+```json
+{
+  "entries": [
+    {"sequence":12,"type":"ActionUndone","actor":"maya","recordedAt":"2026-12-12T12:30:00Z",
+     "inherited":false,"targetSequence":9}
+  ],
+  "nextBeforeSequence": null
+}
+```
+
+The actor and timestamp can be null for legacy events. Inherited fork entries omit source-board attribution by returning null for both fields. Only compensations have a target sequence.
 
 ## Subscribe to live updates
 
@@ -239,7 +268,7 @@ curl -i -N -b lee.cookies -H 'Accept: text/event-stream' \
   'http://localhost:8080/boards/<board-id>/events'
 ```
 
-The response is `200 OK` with `Content-Type: text/event-stream`. The server sends `ready` once the subscription is registered. A committed stroke sends its JSON in a `StrokeAdded` frame. A committed clear sends `{}` in a `BoardCleared` frame. Shape events use their type names and stored JSON payloads. All committed notices use the board sequence as the event ID.
+The response is `200 OK` with `Content-Type: text/event-stream`. The server sends `ready` once the subscription is registered. A committed stroke sends its JSON in a `StrokeAdded` frame. A committed clear sends `{}` in a `BoardCleared` frame. Shape and compensation events use their type names and stored JSON payloads. All committed notices use the board sequence as the event ID.
 
 ```text
 event:ready
