@@ -43,6 +43,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -128,7 +129,7 @@ class StrokeSaveReloadTest {
             String boardSchema = board.at("/responses/200/content/application~1json/schema/$ref").asString();
             assertThat(boardSchema).startsWith("#/components/schemas/");
             JsonNode boardFields = document.at(boardSchema.substring(1) + "/properties");
-            assertThat(Stream.of("strokes", "name", "role", "headSequence", "displayedSequence", "clearSequences",
+            assertThat(Stream.of("strokes", "shapes", "name", "role", "headSequence", "displayedSequence", "clearSequences",
                     "parentBoardId", "forkedAtSequence"))
                     .allMatch(boardFields::has);
             assertThat(save.path("parameters").toString()).contains(CSRF_HEADER, "Idempotency-Key")
@@ -153,6 +154,17 @@ class StrokeSaveReloadTest {
             assertThat(invite.path("parameters").toString()).contains(CSRF_HEADER);
             assertThat(paths.path("/boards/invitations/redeem").path("post").path("responses").has("404")).isTrue();
             assertThat(catchUp.path("parameters").toString()).contains("afterSequence");
+            JsonNode edit = paths.path("/boards/{boardId}/shape-edits").path("post");
+            assertThat(edit.path("parameters").toString()).contains("Idempotency-Key", CSRF_HEADER);
+            assertThat(edit.path("responses").has("409")).isTrue();
+            for (String direction : List.of("undo", "redo")) {
+                JsonNode compensation = paths.path("/boards/{boardId}/" + direction).path("post");
+                assertThat(compensation.path("parameters").toString()).contains("Idempotency-Key", CSRF_HEADER);
+                assertThat(Stream.of("201", "403", "409")).allMatch(compensation.path("responses")::has);
+            }
+            JsonNode activity = paths.path("/boards/{boardId}/activity").path("get");
+            assertThat(activity.path("parameters").toString()).contains("beforeSequence");
+            assertThat(Stream.of("200", "403", "404")).allMatch(activity.path("responses")::has);
             assertThat(document.at("/components/schemas/CatchUpPage/properties/headSequence/type").asString())
                     .isEqualTo("integer");
             assertThat(document.at("/components/schemas/CatchUpPage/properties/events/maxItems").asInt())
@@ -171,6 +183,172 @@ class StrokeSaveReloadTest {
             assertThat(JsonMapper.builder().build().readTree(uiConfig.body()).path("url").asString())
                     .isEqualTo("/v3/api-docs");
         }
+    }
+
+    @Test
+    void movingADeletedObjectRejectsTheEditWithoutAdvancingTheBoard() throws Exception {
+        UUID boardId = createBoard();
+        try (HttpClient editor = clientWithCookies()) {
+            assertThat(saveWithKey(editor, boardId, STROKE, UUID.randomUUID().toString()).statusCode()).isEqualTo(201);
+            jdbc.update("""
+                    INSERT INTO whiteboard.board_events (board_id, sequence, event_type, payload, schema_version)
+                    VALUES (?, 2, 'ShapeDeleted', '{"id":"legacy-1"}'::jsonb, 2)
+                    """, boardId);
+            jdbc.update("UPDATE whiteboard.boards SET last_sequence = 2 WHERE id = ?", boardId);
+            String csrf = loadCsrfToken(editor, boardId, "maya", MAYA_PASSWORD);
+            HttpRequest move = HttpRequest.newBuilder(URI.create(boardUrl(boardId) + "/shape-edits"))
+                    .header("Cookie", accessCookie("maya", MAYA_PASSWORD)).header(CSRF_HEADER, csrf)
+                    .header("Idempotency-Key", UUID.randomUUID().toString())
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString("""
+                            {"type":"ShapeMoved","id":"legacy-1","x":20,"y":30}
+                            """)).build();
+            assertThat(editor.send(move, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(409);
+            assertThat(jdbc.queryForObject("SELECT last_sequence FROM whiteboard.boards WHERE id = ?",
+                    Long.class, boardId)).isEqualTo(2L);
+        }
+    }
+
+    @Test
+    void streamsVersionedEditsAndKeepsRetriesAndClearInSequenceOrder() throws Exception {
+        UUID board = createBoard();
+        addMember(board, "lee", "VIEWER");
+        try (HttpClient editor = clientWithCookies(); HttpClient viewer = clientWithCookies();
+                BoardWatcher watcher = watcher(viewer, board);
+                BoardWatcher.Subscription stream = watcher.connect()) {
+            stream.ready().get(5, TimeUnit.SECONDS);
+            assertThat(saveWithKey(editor, board, STROKE, UUID.randomUUID().toString()).statusCode()).isEqualTo(201);
+            String move = """
+                    {"type":"ShapeMoved","id":"legacy-1","x":101,"y":102}
+                    """;
+            UUID key = UUID.randomUUID();
+            assertThat(sendEdit(viewer, board, "lee", LEE_PASSWORD, move, key).statusCode()).isEqualTo(403);
+            var moved = sendEdit(editor, board, "maya", MAYA_PASSWORD, move, key);
+            assertThat(moved.statusCode()).isEqualTo(201);
+            assertThat(moved.body()).isEqualTo("{\"sequence\":2}");
+            await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
+                var state = watcher.state().get(5, TimeUnit.SECONDS);
+                assertThat(state.cursor()).isEqualTo(2);
+                assertThat(state.shapes().getFirst().path("id").asString()).isEqualTo("legacy-1");
+                assertThat(state.strokes().getFirst().path("points").get(0).path("x").asDouble()).isEqualTo(101);
+            });
+            var page = viewer.send(catchUpRequest(board, "1").header("Cookie", accessCookie("lee", LEE_PASSWORD)).build(),
+                    HttpResponse.BodyHandlers.ofString());
+            JsonNode changed = JsonMapper.builder().build().readTree(page.body()).path("events").get(0);
+            assertThat(changed.path("schemaVersion").asInt()).isEqualTo(2);
+            assertThat(changed.path("type").asString()).isEqualTo("ShapeMoved");
+            assertThat(jdbc.queryForObject("""
+                    SELECT account.username FROM whiteboard.board_events event
+                    JOIN whiteboard.accounts account ON account.id = event.actor_account_id
+                    WHERE board_id = ? AND sequence = 2 AND recorded_at IS NOT NULL
+                    """, String.class, board)).isEqualTo("maya");
+
+            assertThat(clearWithKey(editor, board, "maya", MAYA_PASSWORD, UUID.randomUUID().toString()).statusCode())
+                    .isEqualTo(201);
+            assertThat(sendEdit(editor, board, "maya", MAYA_PASSWORD, move, key).body()).isEqualTo("{\"sequence\":2}");
+            assertThat(sendEdit(editor, board, "maya", MAYA_PASSWORD, move, UUID.randomUUID()).statusCode())
+                    .isEqualTo(409);
+            assertThat(jdbc.queryForObject("SELECT last_sequence FROM whiteboard.boards WHERE id = ?", Long.class, board))
+                    .isEqualTo(3L);
+            assertThat(viewer.send(loadBoardAtSequence(board, "1", "lee", LEE_PASSWORD),
+                    HttpResponse.BodyHandlers.ofString()).body()).contains("legacy-1");
+        }
+    }
+
+    @Test
+    void anInterveningEditorsMoveBlocksUndoWithoutSkippingToAnOlderAction() throws Exception {
+        UUID board = createBoard();
+        addMember(board, "lee", "EDITOR");
+        try (HttpClient maya = clientWithCookies(); HttpClient lee = clientWithCookies()) {
+            assertThat(saveWithKey(maya, board, STROKE, UUID.randomUUID().toString()).statusCode()).isEqualTo(201);
+            assertThat(saveWithKey(maya, board, STROKE, UUID.randomUUID().toString()).statusCode()).isEqualTo(201);
+            assertThat(sendEdit(maya, board, "maya", MAYA_PASSWORD,
+                    """
+                    {"type":"ShapeMoved","id":"legacy-1","x":10,"y":20}
+                    """, UUID.randomUUID()).statusCode()).isEqualTo(201);
+            assertThat(sendEdit(lee, board, "lee", LEE_PASSWORD,
+                    """
+                    {"type":"ShapeMoved","id":"legacy-1","x":30,"y":40}
+                    """, UUID.randomUUID()).statusCode()).isEqualTo(201);
+
+            var blocked = sendCompensation(maya, board, "maya", MAYA_PASSWORD, "undo", UUID.randomUUID());
+            assertThat(blocked.statusCode()).as("undo conflicts with Lee's later move").isEqualTo(409);
+            var live = lee.send(loadBoardRequest(board, "lee", LEE_PASSWORD), HttpResponse.BodyHandlers.ofString());
+            var drawing = JsonMapper.builder().build().readTree(live.body());
+            assertThat(drawing.path("headSequence").asLong()).isEqualTo(4);
+            assertThat(drawing.path("shapes").size()).isEqualTo(2);
+            assertThat(drawing.path("shapes").get(0).path("x").asDouble()).isEqualTo(30);
+
+            assertThat(sendCompensation(lee, board, "lee", LEE_PASSWORD, "undo", UUID.randomUUID()).body())
+                    .isEqualTo("{\"sequence\":5}");
+            assertThat(sendEdit(maya, board, "maya", MAYA_PASSWORD,
+                    """
+                    {"type":"ShapeMoved","id":"legacy-1","x":50,"y":60}
+                    """, UUID.randomUUID()).statusCode()).isEqualTo(201);
+            assertThat(sendCompensation(lee, board, "lee", LEE_PASSWORD, "redo", UUID.randomUUID()).statusCode())
+                    .isEqualTo(409);
+            assertThat(jdbc.queryForObject("SELECT last_sequence FROM whiteboard.boards WHERE id = ?", Long.class, board))
+                    .isEqualTo(6L);
+        }
+    }
+
+    @Test
+    void deliversCompensationThroughCatchUpAndRestrictsActivityAndWrites() throws Exception {
+        UUID board = createBoard();
+        addMember(board, "lee", "VIEWER");
+        UUID privateBoard = createBoard();
+        try (HttpClient maya = clientWithCookies(); HttpClient lee = clientWithCookies();
+                BoardWatcher watcher = watcher(lee, board);
+                BoardWatcher.Subscription stream = watcher.connect()) {
+            stream.ready().get(5, TimeUnit.SECONDS);
+            assertThat(saveWithKey(maya, board, STROKE, UUID.randomUUID().toString()).statusCode()).isEqualTo(201);
+            UUID key = UUID.randomUUID();
+            assertThat(sendCompensation(lee, board, "lee", LEE_PASSWORD, "undo", key).statusCode()).isEqualTo(403);
+            assertThat(sendCompensation(maya, board, "maya", MAYA_PASSWORD, "undo", key).body()).isEqualTo("{\"sequence\":2}");
+            assertThat(sendCompensation(maya, board, "maya", MAYA_PASSWORD, "undo", key).body()).isEqualTo("{\"sequence\":2}");
+            assertThat(sendCompensation(maya, board, "maya", MAYA_PASSWORD, "redo", key).statusCode()).isEqualTo(409);
+            await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
+                var state = watcher.state().get(5, TimeUnit.SECONDS);
+                assertThat(state.cursor()).isEqualTo(2);
+                assertThat(state.shapes()).isEmpty();
+            });
+            assertThat(sendCompensation(maya, board, "maya", MAYA_PASSWORD, "redo", UUID.randomUUID()).body())
+                    .isEqualTo("{\"sequence\":3}");
+            await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
+                var state = watcher.state().get(5, TimeUnit.SECONDS);
+                assertThat(state.cursor()).isEqualTo(3);
+                assertThat(state.shapes().getFirst().path("id").asString()).isEqualTo("legacy-1");
+            });
+            var activity = lee.send(HttpRequest.newBuilder(URI.create(boardUrl(board) + "/activity"))
+                    .header("Cookie", accessCookie("lee", LEE_PASSWORD)).build(), HttpResponse.BodyHandlers.ofString());
+            assertThat(activity.statusCode()).isEqualTo(200);
+            var newest = JsonMapper.builder().build().readTree(activity.body()).path("entries").get(0);
+            assertThat(newest.path("type").asString()).isEqualTo("ActionRedone");
+            assertThat(newest.path("actor").asString()).isEqualTo("maya");
+            assertThat(newest.path("targetSequence").asLong()).isEqualTo(1);
+            assertThat(newest.path("recordedAt").isString()).isTrue();
+            var forbidden = lee.send(HttpRequest.newBuilder(URI.create(boardUrl(privateBoard) + "/activity"))
+                    .header("Cookie", accessCookie("lee", LEE_PASSWORD)).build(), HttpResponse.BodyHandlers.discarding());
+            assertThat(forbidden.statusCode()).isEqualTo(403);
+        }
+    }
+
+    private HttpResponse<String> sendCompensation(HttpClient client, UUID board, String user, String password,
+            String action, UUID key) throws Exception {
+        String csrf = loadCsrfToken(client, board, user, password);
+        return client.send(HttpRequest.newBuilder(URI.create(boardUrl(board) + "/" + action))
+                .header("Cookie", accessCookie(user, password)).header(CSRF_HEADER, csrf)
+                .header("Idempotency-Key", key.toString()).POST(HttpRequest.BodyPublishers.noBody()).build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> sendEdit(HttpClient client, UUID board, String user, String password, String body, UUID key)
+            throws Exception {
+        String csrf = loadCsrfToken(client, board, user, password);
+        return client.send(HttpRequest.newBuilder(URI.create(boardUrl(board) + "/shape-edits"))
+                .header("Cookie", accessCookie(user, password)).header(CSRF_HEADER, csrf)
+                .header("Idempotency-Key", key.toString()).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
     }
 
     @Test
@@ -430,7 +608,7 @@ class StrokeSaveReloadTest {
             JSONAssert.assertEquals("""
                     {"strokes":[%s,%s],"name":"Board %s","role":"EDITOR","headSequence":2,"displayedSequence":2,"clearSequences":[],
                     "parentBoardId":null,"forkedAtSequence":null}
-                    """.formatted(STROKE, RED_LINE, boardId.toString().substring(0, 8)), board.body(), JSONCompareMode.STRICT);
+                    """.formatted(STROKE, RED_LINE, boardId.toString().substring(0, 8)), strokeOnlyView(board.body()), JSONCompareMode.STRICT);
         }
     }
 
@@ -475,7 +653,7 @@ class StrokeSaveReloadTest {
             JSONAssert.assertEquals("""
                     {"strokes":[%s,%s],"name":"Board %s","role":"VIEWER","headSequence":3,"displayedSequence":2,"clearSequences":[],
                     "parentBoardId":null,"forkedAtSequence":null}
-                    """.formatted(STROKE, RED_LINE, boardId.toString().substring(0, 8)), history.body(), JSONCompareMode.STRICT);
+                    """.formatted(STROKE, RED_LINE, boardId.toString().substring(0, 8)), strokeOnlyView(history.body()), JSONCompareMode.STRICT);
         }
     }
 
@@ -609,7 +787,7 @@ class StrokeSaveReloadTest {
             JSONAssert.assertEquals("""
                     {"strokes":[],"name":"Board %s","role":"EDITOR","headSequence":0,"displayedSequence":0,"clearSequences":[],
                     "parentBoardId":null,"forkedAtSequence":null}
-                    """.formatted(boardId.toString().substring(0, 8)), empty.body(), JSONCompareMode.STRICT);
+                    """.formatted(boardId.toString().substring(0, 8)), strokeOnlyView(empty.body()), JSONCompareMode.STRICT);
 
             HttpResponse<Void> unknown = reader.send(loadBoardRequest(UUID.randomUUID()),
                     HttpResponse.BodyHandlers.discarding());
@@ -1092,6 +1270,13 @@ class StrokeSaveReloadTest {
     private HttpRequest loadBoardAtSequence(UUID boardId, String sequence, String username, String password) {
         return HttpRequest.newBuilder(URI.create(boardUrl(boardId) + "?atSequence=" + sequence))
                 .header("Cookie", accessCookie(username, password)).GET().build();
+    }
+
+    private String strokeOnlyView(String response) {
+        ObjectNode board = (ObjectNode) JsonMapper.builder().build().readTree(response);
+        assertThat(board.path("shapes").isArray()).isTrue();
+        board.remove("shapes");
+        return board.toString();
     }
 
     private void assertBoardStrokes(HttpClient reader, HttpRequest request, String expectedStrokes)

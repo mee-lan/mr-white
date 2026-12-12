@@ -49,8 +49,8 @@ class BoardForkStore {
 
         // Preserve sequence numbers so the fork can replay its own history from zero.
         jdbc.update("""
-                INSERT INTO whiteboard.board_events (board_id, sequence, event_type, payload)
-                SELECT ?, sequence, event_type, payload
+                INSERT INTO whiteboard.board_events (board_id, sequence, event_type, payload, schema_version)
+                SELECT ?, sequence, event_type, payload, schema_version
                 FROM whiteboard.board_events
                 WHERE board_id = ? AND sequence <= ?
                 """, forkId, parentId, atSequence);

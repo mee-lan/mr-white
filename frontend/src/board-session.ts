@@ -1,6 +1,8 @@
-import { boardApi, BoardHttpError, canEdit, type Board, type CatchUpPage, type Stroke } from './board-api';
+import { boardApi, BoardHttpError, canEdit, type Board, type CatchUpPage, type DrawingShape, type ShapeEdit, type Stroke,
+  type UndoDirection } from './board-api';
 
-type BoardAction = { kind: 'stroke'; stroke: Stroke } | { kind: 'clear' };
+type BoardAction = { kind: 'stroke'; stroke: Stroke } | { kind: 'clear' } | { kind: 'shape'; edit: ShapeEdit }
+  | { kind: 'compensation'; direction: UndoDirection };
 
 type PendingAction = BoardAction & { key: string; hidePreview?: boolean } & (
   | { phase: 'queued' | 'saving' | 'failed' | 'unconfirmed' }
@@ -20,11 +22,12 @@ export type BoardSessionState = {
   history: HistoryView | null;
   connection: 'connecting' | 'live' | 'reconnecting';
   readError: number | null;
+  editConflict: string | null;
   pending: PendingAction[];
 };
 
 export const initialBoardState: BoardSessionState = {
-  board: null, history: null, connection: 'connecting', readError: null, pending: [],
+  board: null, history: null, connection: 'connecting', readError: null, editConflict: null, pending: [],
 };
 
 export function latestKnownVersion(state: BoardSessionState) {
@@ -48,7 +51,11 @@ function applyPage(board: Board, page: CatchUpPage, target: number): Board {
     throw new Error('Invalid catch-up page');
   }
   let cursor = start;
-  let strokes = board.strokes;
+  if (page.events.length === 0) {
+    if (start < target) throw new Error('Empty catch-up page before head');
+    return board;
+  }
+  let shapes = new Map(board.shapes.map(shape => [shape.id, shape]));
   let newClears: number[] | undefined;
   for (const event of page.events) {
     if (!Number.isSafeInteger(event.sequence) || event.sequence !== cursor + 1
@@ -65,14 +72,64 @@ function applyPage(board: Board, page: CatchUpPage, target: number): Board {
           || typeof stroke.color !== 'string' || !Number.isFinite(stroke.width) || stroke.width <= 0) {
           throw new Error('Invalid stroke in catch-up page');
         }
-        if (strokes === board.strokes) strokes = [...strokes];
-        strokes.push(stroke);
+        const id = `legacy-${event.sequence}`;
+        const { x, y } = stroke.points[0];
+        shapes.set(id, { id, kind: 'STROKE', x, y, data: stroke });
         break;
       }
       case 'BoardCleared':
-        strokes = [];
+        shapes.clear();
         (newClears ??= [...(board.clearSequences ?? [])]).push(event.sequence);
         break;
+      case 'ShapeCreated': {
+        const shape = event.payload;
+        if (event.schemaVersion !== 2 || !shape || shapes.has(shape.id)
+          || typeof shape.id !== 'string' || !Number.isFinite(shape.x) || !Number.isFinite(shape.y)
+          || !['RECTANGLE', 'ELLIPSE', 'TEXT'].includes(shape.kind) || typeof shape.data?.color !== 'string') {
+          throw new Error('Invalid shape creation');
+        }
+        if (shape.kind === 'TEXT' ? typeof shape.data.text !== 'string'
+          : !Number.isFinite(shape.data.width) || !Number.isFinite(shape.data.height)
+            || shape.data.width <= 0 || shape.data.height <= 0) {
+          throw new Error('Invalid shape geometry');
+        }
+        shapes.set(shape.id, shape);
+        break;
+      }
+      case 'ShapeMoved': {
+        const shape = shapes.get(event.payload?.id);
+        if (event.schemaVersion !== 2 || !shape || !Number.isFinite(event.payload.x) || !Number.isFinite(event.payload.y)) {
+          throw new Error('Invalid shape move');
+        }
+        shapes.set(shape.id, { ...shape, x: event.payload.x, y: event.payload.y });
+        break;
+      }
+      case 'ShapeDeleted':
+        if (event.schemaVersion !== 2 || !shapes.delete(event.payload?.id)) {
+          throw new Error('Invalid shape deletion');
+        }
+        break;
+      case 'ActionUndone':
+      case 'ActionRedone': {
+        const { id, shape, beforeId } = event.payload;
+        if (event.schemaVersion !== 3 || typeof id !== 'string' || (shape !== null && shape?.id !== id)) {
+          throw new Error('Invalid compensation');
+        }
+        if (shape === null) {
+          if (!shapes.delete(id)) throw new Error('Missing object for compensation');
+        } else if (shapes.has(id) || !beforeId) {
+          shapes.set(id, shape);
+        } else {
+          if (!shapes.has(beforeId)) throw new Error('Missing layer anchor for compensation');
+          const ordered = new Map<string, DrawingShape>();
+          for (const [key, current] of shapes) {
+            if (key === beforeId) ordered.set(id, shape);
+            ordered.set(key, current);
+          }
+          shapes = ordered;
+        }
+        break;
+      }
       default:
         throw new Error('Unknown event in catch-up page');
     }
@@ -80,8 +137,18 @@ function applyPage(board: Board, page: CatchUpPage, target: number): Board {
   }
   if (cursor === start && cursor < target) throw new Error('Empty catch-up page before head');
   if (cursor === start && page.headSequence <= board.headSequence) return board;
-  return { ...board, strokes, clearSequences: newClears ?? board.clearSequences, displayedSequence: cursor,
+  const drawing = [...shapes.values()];
+  const strokes = drawing.flatMap(shape => shape.kind === 'STROKE' ? [positionedStroke(shape)] : []);
+  return { ...board, shapes: drawing, strokes, clearSequences: newClears ?? board.clearSequences, displayedSequence: cursor,
     headSequence: Math.max(board.headSequence, page.headSequence) };
+}
+
+function positionedStroke(shape: Extract<DrawingShape, { kind: 'STROKE' }>): Stroke {
+  const origin = shape.data.points[0];
+  const dx = shape.x - origin.x;
+  const dy = shape.y - origin.y;
+  if (!dx && !dy) return shape.data;
+  return { ...shape.data, points: shape.data.points.map(point => ({ x: point.x + dx, y: point.y + dy })) };
 }
 
 export function startBoardSession(boardId: string, publish: (state: BoardSessionState) => void) {
@@ -112,6 +179,11 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
     });
     subscription.addEventListener('StrokeAdded', refresh);
     subscription.addEventListener('BoardCleared', refresh);
+    subscription.addEventListener('ShapeCreated', refresh);
+    subscription.addEventListener('ShapeMoved', refresh);
+    subscription.addEventListener('ShapeDeleted', refresh);
+    subscription.addEventListener('ActionUndone', refresh);
+    subscription.addEventListener('ActionRedone', refresh);
     subscription.onerror = () => {
       streamReady = false;
       update({ connection: 'reconnecting' });
@@ -153,7 +225,7 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
     csrf = null;
     wantsRead = false;
     historyToRead = null;
-    update({ board: null, history: null, pending: [], readError: status, connection: 'reconnecting' });
+    update({ board: null, history: null, pending: [], editConflict: null, readError: status, connection: 'reconnecting' });
   }
 
   async function readHistory(selection: HistoryView) {
@@ -240,12 +312,22 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
       if (isRetry || !csrf) await readBoard();
       if (!csrf || !canEdit(state.board?.role)) throw new Error('The board cannot accept this action.');
       sent = true;
-      const receipt = action.kind === 'clear' ? await api.clear(action.key, csrf) : await api.save(action.stroke, action.key, csrf);
+      const receipt = action.kind === 'clear' ? await api.clear(action.key, csrf)
+        : action.kind === 'shape' ? await api.editShape(action.edit, action.key, csrf)
+        : action.kind === 'compensation' ? await api.compensate(action.direction, action.key, csrf)
+        : await api.save(action.stroke, action.key, csrf);
       csrf = receipt.csrf;
       updatePending({ ...action, phase: 'accepted', sequence: receipt.value.sequence, hidePreview: false });
       wantsRead = true;
       return true;
     } catch (error) {
+      if ((action.kind === 'shape' || action.kind === 'compensation') && error instanceof BoardHttpError && error.status === 409) {
+        const message = action.kind === 'shape' ? 'Edit could not be applied.'
+          : action.direction === 'undo' ? 'Undo is unavailable for your latest action.' : 'Redo is unavailable.';
+        update({ pending: state.pending.filter(entry => entry.key !== action.key), editConflict: message });
+        wantsRead = true;
+        return true;
+      }
       const rejected = error instanceof BoardHttpError && error.status >= 400 && error.status < 500;
       const phase = !sent || rejected ? 'failed' : 'unconfirmed';
       updatePending({ ...action, phase, hidePreview: action.hidePreview || phase === 'unconfirmed' });
@@ -254,7 +336,7 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
   }
 
   function enqueue(action: BoardAction) {
-    update({ pending: [...state.pending, { ...action, key: crypto.randomUUID(), phase: 'queued' }] });
+    update({ editConflict: null, pending: [...state.pending, { ...action, key: crypto.randomUUID(), phase: 'queued' }] });
     void drainWrites();
   }
 
@@ -328,9 +410,19 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
         enqueue({ kind: 'stroke', stroke });
       }
     },
+    editShape(edit: ShapeEdit) {
+      if (state.board && canEdit(state.board.role) && !state.history && !state.pending.some(action => action.kind === 'clear')) {
+        enqueue({ kind: 'shape', edit });
+      }
+    },
     clear() {
-      if (state.board && canEdit(state.board.role) && state.board.strokes.length && !state.history && !state.pending.length) {
+      if (state.board && canEdit(state.board.role) && state.board.shapes.length && !state.history && !state.pending.length) {
         enqueue({ kind: 'clear' });
+      }
+    },
+    compensate(direction: UndoDirection) {
+      if (canEdit(state.board?.role) && !state.history && !state.pending.length) {
+        enqueue({ kind: 'compensation', direction });
       }
     },
     retry() {

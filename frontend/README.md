@@ -1,6 +1,6 @@
 # Whiteboard frontend
 
-This is the React workspace at `/workspace/{boardId}`. It uses TypeScript and Vite for the app, Konva for freehand drawing, and Spring Boot and PostgreSQL for saved strokes and board history.
+This is the React workspace at `/workspace/{boardId}`. It uses TypeScript and Vite for the app, Konva for the canvas, and Spring Boot and PostgreSQL for saved drawing events and board history.
 
 [What we built](#what-we-built) · [How it works](#how-it-works) · [Where to read the code](#where-to-read-the-code) · [Run the workspace](#run-the-workspace) · [Verify the browser flow](#verify-the-browser-flow)
 
@@ -10,19 +10,21 @@ This is the React workspace at `/workspace/{boardId}`. It uses TypeScript and Vi
 | --- | --- |
 | Live drawing and viewer access | Maya opens a board as an editor, draws with a mouse, pen, or touch, and saves on release. Lee opens the same board as a viewer and sees the saved stroke without reloading. It is still there after a refresh. The viewer has no drawing controls, and Spring returns `403` if Lee submits a save directly. |
 | Save queue and recovery | Released strokes keep their original appearance while queued, and you can keep drawing while they save in order. A save still in progress after two seconds shows one board-level message. An unconfirmed save hides its optimistic stroke. **Retry save** resends the oldest failed or unconfirmed stroke with its original idempotency key. |
-| History and Return to live | All board members can open History and select a version, including the empty version `0`. The drawing stays pinned while others make edits. **Return to live** catches up the live drawing and restores the pen for an editor. A failed history read keeps the last drawing visible and offers a retry. |
+| History and Return to live | All board members can open History and select a version, including the empty version `0`. The drawing stays pinned while others make edits. **Return to live** catches up the live drawing and restores the editor’s drawing tools. A failed history read keeps the last drawing visible and offers a retry. |
 | Workspace design | The Slate frost layout has light and dark themes, a floating header and pen tray, and a History panel that overlays the canvas. History supports arrow keys, Home, End, Enter, and Escape. |
 | Full-viewport drawing and panning | Draw anywhere on the exposed canvas. Use **Hand** or hold Space and drag with the mouse to move the view. Hand also works with one finger. Viewers and replay can drag directly. Focus the canvas to pan with the arrow keys. **Reset view** restores the starting frame. |
+| Drawing tools and zoom | Draw rectangles and ellipses, place text, and select an object to move or delete it. Use Ctrl+wheel at the pointer or the zoom buttons to zoom from the viewport center. |
+| Undo, redo, and Activity | A live editor can use Undo and Redo for their own actions. Board members can open **Menu → Activity** to see the committed actions and any available author and time. |
 | Clear the live board | An editor can use the **Clear board** icon in the header and confirm to clear the live drawing for everyone. Earlier versions remain available in History. |
 | Fork a board version | An owner or editor can select a version in History and choose **Fork this version**. Confirmation opens a new board with the selected drawing. The child header shows its origin to readers who can also open the parent. |
 
-See [browser recovery](../docs/phases/05-durable-recovery.md#p05-m02) for the current milestone.
+See the [Phase 07 plan](../docs/phases/07-drawing-and-history-tools.md) for drawing tools, zoom, and per-user undo.
 
 ## How it works
 
-1. **Open.** The browser reads `GET /boards/{boardId}`. The response includes the strokes, the caller’s `role`, the latest committed `headSequence`, and the `displayedSequence` represented by those strokes. The response header supplies the CSRF token for writes.
-2. **Draw and save.** Konva previews the line while Maya moves the pointer. The camera transform positions ink on screen, and its inverse converts the pointer position into saved world coordinates. On release, the browser adds the stroke to an in-memory queue. It posts one stroke at a time with the CSRF token and a generated idempotency key. Applying the sequence in the save receipt replaces the preview with the committed stroke. Unsent strokes live in the current tab, so keep it open until they save.
-3. **Follow live updates.** The initial board read supplies the browser's applied sequence. SSE readiness, stroke and clear notices, and a check every two seconds trigger `GET /boards/{boardId}/catch-up?afterSequence=N`. The browser applies contiguous events to the live drawing. A notice that arrives during a read queues a follow-up, and a periodic check can find a missed final notice while the stream stays open.
+1. **Open.** The browser reads `GET /boards/{boardId}`. The response includes the drawing objects, the caller’s `role`, the latest committed `headSequence`, and the `displayedSequence` represented by the drawing. The response header supplies the CSRF token for writes.
+2. **Draw and save.** Konva previews a gesture while Maya moves the pointer. The camera transform positions ink on screen, and its inverse converts the pointer position into saved world coordinates. The browser queues each completed action and posts it with the CSRF token and a generated idempotency key. Applying the sequence in the save receipt replaces the preview with the committed drawing. Unsent edits live in the current tab, so keep it open until they save.
+3. **Follow live updates.** The initial board read supplies the browser's applied sequence. SSE readiness, board event notices, and a check every two seconds trigger `GET /boards/{boardId}/catch-up?afterSequence=N`. The browser applies contiguous events to the live drawing. A notice that arrives during a read queues a follow-up, and a periodic check can find a missed final notice while the stream stays open.
 4. **Replay.** Selecting a History row reads `GET /boards/{boardId}?atSequence=N`. The session keeps the historical result separate from the live board. If Lee views version `1` while Maya saves through version `3`, Lee’s displayed version stays at `1` and Latest advances to `3`. If Lee makes another selection while a read is pending, only the current selection can replace the drawing.
 
 See the [board API reference](../docs/api.md) for request examples, authentication, and status codes.
@@ -33,7 +35,8 @@ See the [board API reference](../docs/api.md) for request examples, authenticati
 | --- | --- |
 | [`src/main.tsx`](src/main.tsx) | The browser entry point. Reads the board ID from the workspace URL and mounts React. |
 | [`src/Workspace.tsx`](src/Workspace.tsx) | The workspace UI. Connects the session to the canvas, theme, role controls, and save and connection feedback. |
-| [`src/BoardCanvas.tsx`](src/BoardCanvas.tsx) | Camera controls, pointer capture, coordinate conversion, and Konva rendering for the draft, pending, and saved strokes. |
+| [`src/BoardCanvas.tsx`](src/BoardCanvas.tsx) | Camera controls, pointer capture, coordinate conversion, and Konva rendering of draft, pending, and saved drawing objects. |
+| [`src/drawing-tools.ts`](src/drawing-tools.ts) | Camera anchoring, bounds, and rendering queued edits over the committed drawing. |
 | [`src/board-session.ts`](src/board-session.ts) | Live reads, SSE refreshes, ordered saves and retries, and the transition between live and replay. |
 | [`src/board-api.ts`](src/board-api.ts) | Typed board and stroke data, HTTP requests, CSRF headers, and the event stream URL. |
 | [`src/HistoryPanel.tsx`](src/HistoryPanel.tsx) | The newest-first History rail, focused and selected rows, and keyboard navigation. |
@@ -81,6 +84,10 @@ As Maya, select an earlier version in History, use **Fork this version**, and co
 Draw a second stroke as Maya. Open **History** as Lee and select the first stroke’s version. Maya can save a third stroke while Lee stays at the selected version. Check that the clock details and History show the latest version, then use **Return to live** to see all three strokes. In History, arrow keys move focus, Home and End jump to the latest and earliest rows, Enter selects a version, and Escape returns focus to the History button.
 
 For Vite development, keep Spring running and use `npm --prefix frontend run dev`. Open the same workspace path on Vite’s printed URL. The development server proxies `/boards/**` and `/auth/**` to Spring on port 8080. Set `WHITEBOARD_API_URL` before starting Vite if Spring uses another port.
+
+Use **Rectangle** or **Ellipse** to drag out a shape. Use **Text** to place a label, or **Select** to pick the topmost object and move or delete it. The focused canvas accepts the Delete key, and the toolbar provides **Delete selection**. Ctrl+wheel zooms around the pointer. The zoom buttons use the center, and **Reset view** restores default pan and zoom. [Gesture and camera walkthrough](../docs/learning/p07-m02-drawing-and-zoom/README.md)
+
+Draw as Maya and use **Undo** to remove the stroke. Check that Lee sees the new version. Reload Maya's workspace and use **Redo** to restore it. Open **Menu → Activity** from either account to see the create, undo, and redo entries. Choose the undo version in History to see the board as it was then. [Undo and activity walkthrough](../docs/learning/p07-m03-activity-and-undo/README.md)
 
 ## Verify the browser flow
 

@@ -36,7 +36,7 @@ export function HistoryPanel({ latest, clearSequences, viewing, loading, disable
       <ol>
         {Array.from({ length: latest + 1 }, (_, index) => {
           const sequence = latest - index;
-          const name = sequence === 0 ? 'Board created' : clears.has(sequence) ? 'Board cleared' : 'Stroke added';
+          const name = sequence === 0 ? 'Board created' : clears.has(sequence) ? 'Board cleared' : 'Board edited';
           const live = sequence === latest;
           const selected = sequence === viewing;
           const status = [live && 'Live', selected && 'Viewing', sequence === loading && 'Loading'].filter(Boolean);

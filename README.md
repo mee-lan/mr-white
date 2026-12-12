@@ -160,7 +160,7 @@ In IntelliJ IDEA, use a separate `WhiteboardApplication.main()` run configuratio
 --spring.profiles.active=local,snapshot --whiteboard.snapshot.board-id=<board-id> --whiteboard.snapshot.cutoff=2 --whiteboard.snapshot.interval=2
 ```
 
-Expect a log message that the snapshot at sequence `2` is available. A repeat leaves one snapshot for that board and cutoff. The command rejects nonpositive cutoffs, cutoffs that aren't multiples of the interval, and cutoffs above the committed head. With the normal app running, read versions `2` and `3` after the third stroke is saved. Both return the ordinary board response. In IntelliJ, run `BoardEventStoreTest.reconstructsHistoryFromSnapshotAndOnlyTheRequiredTail` to see the selected snapshot and verify that the event tail is empty at `2` and contains only event `3` at `3`.
+Expect a log message that the snapshot at sequence `2` is available. A repeat leaves one snapshot for that board and cutoff. Regenerate a legacy stroke-only snapshot at the same cutoff to store stable object IDs. The command rejects nonpositive cutoffs, cutoffs that aren't multiples of the interval, and cutoffs above the committed head. With the normal app running, read versions `2` and `3` after the third stroke is saved. Both return the ordinary board response. In IntelliJ, run `BoardEventStoreTest.reconstructsHistoryFromSnapshotAndOnlyTheRequiredTail` to see the selected snapshot and verify that the event tail is empty at `2` and contains only event `3` at `3`.
 
 ## Measure recovery and replay locally
 

@@ -4,13 +4,34 @@ export type Point = { x: number; y: number };
 export type Stroke = { points: Point[]; color: string; width: number };
 
 export type BoardRole = 'OWNER' | 'EDITOR' | 'VIEWER';
+export type UndoDirection = 'undo' | 'redo';
+
+export type ActivityPage = {
+  entries: { sequence: number; type: string; actor: string | null; recordedAt: string | null;
+    inherited: boolean; targetSequence: number | null }[];
+  nextBeforeSequence: number | null;
+};
 
 export function canEdit(role?: BoardRole) {
   return role === 'OWNER' || role === 'EDITOR';
 }
 
+export type DrawingShape =
+  | { id: string; kind: 'STROKE'; x: number; y: number; data: Stroke }
+  | { id: string; kind: 'RECTANGLE' | 'ELLIPSE'; x: number; y: number;
+      data: { width: number; height: number; color: string } }
+  | { id: string; kind: 'TEXT'; x: number; y: number; data: { text: string; color: string } };
+
+export type ShapeEdit =
+  | { type: 'ShapeCreated'; id: string; kind: 'RECTANGLE' | 'ELLIPSE'; x: number; y: number;
+      width: number; height: number; color: string }
+  | { type: 'ShapeCreated'; id: string; kind: 'TEXT'; x: number; y: number; text: string; color: string }
+  | { type: 'ShapeMoved'; id: string; x: number; y: number }
+  | { type: 'ShapeDeleted'; id: string };
+
 export type Board = {
   strokes: Stroke[];
+  shapes: DrawingShape[];
   role: BoardRole;
   name?: string;
   headSequence: number;
@@ -25,6 +46,11 @@ export type CatchUpPage = {
   events: (
     | { sequence: number; type: 'StrokeAdded'; payload: Stroke }
     | { sequence: number; type: 'BoardCleared'; payload: Record<string, never> }
+    | { sequence: number; schemaVersion: 2; type: 'ShapeCreated'; payload: Exclude<DrawingShape, { kind: 'STROKE' }> }
+    | { sequence: number; schemaVersion: 2; type: 'ShapeMoved'; payload: { id: string; x: number; y: number } }
+    | { sequence: number; schemaVersion: 2; type: 'ShapeDeleted'; payload: { id: string } }
+    | { sequence: number; schemaVersion: 3; type: 'ActionUndone' | 'ActionRedone';
+      payload: { targetSequence: number; id: string; shape: DrawingShape | null; beforeId?: string } }
   )[];
 };
 
@@ -51,13 +77,21 @@ export function boardApi(boardId: string, signal: AbortSignal) {
   return {
     read: (sequence?: number) => request<Board>(sequence === undefined ? '' : `?atSequence=${sequence}`),
     catchUp: (afterSequence: number) => request<CatchUpPage>(`/catch-up?afterSequence=${afterSequence}`),
+    activity: (before?: number) => request<ActivityPage>(before === undefined ? '/activity' : `/activity?beforeSequence=${before}`),
     subscribe: () => new EventSource(`${url}/events`),
     save: (stroke: Stroke, key: string, csrf: string) => request<{ sequence: number }>('/strokes', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key, [csrfHeader]: csrf },
       body: JSON.stringify(stroke),
     }),
+    editShape: (edit: ShapeEdit, key: string, csrf: string) => request<{ sequence: number }>('/shape-edits', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key, [csrfHeader]: csrf },
+      body: JSON.stringify(edit),
+    }),
     clear: (key: string, csrf: string) => request<{ sequence: number }>('/clear', {
+      method: 'POST', headers: { 'Idempotency-Key': key, [csrfHeader]: csrf },
+    }),
+    compensate: (direction: UndoDirection, key: string, csrf: string) => request<{ sequence: number }>(`/${direction}`, {
       method: 'POST', headers: { 'Idempotency-Key': key, [csrfHeader]: csrf },
     }),
     fork: (atSequence: number, csrf: string) => request<{ boardId: string }>('/forks', {

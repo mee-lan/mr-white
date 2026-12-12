@@ -4,14 +4,19 @@ import java.util.UUID;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import tools.jackson.databind.json.JsonMapper;
 
 @Repository
 class BoardSnapshotStore {
 
     private final JdbcTemplate jdbc;
+    private final BoardEventStore events;
+    private final JsonMapper json;
 
-    BoardSnapshotStore(JdbcTemplate jdbc) {
+    BoardSnapshotStore(JdbcTemplate jdbc, BoardEventStore events, JsonMapper json) {
         this.jdbc = jdbc;
+        this.events = events;
+        this.json = json;
     }
 
     void generate(UUID boardId, long cutoff, long interval) {
@@ -22,35 +27,14 @@ class BoardSnapshotStore {
             throw new IllegalArgumentException("Snapshot cutoff must be a positive interval boundary");
         }
 
-        // Check the head and read the ordered strokes from the same committed database view.
-        Boolean eligible = jdbc.queryForObject("""
-                WITH target AS (
-                    SELECT id, CAST(? AS bigint) AS cutoff
-                    FROM whiteboard.boards WHERE id = ?
-                ), eligible AS (
-                    SELECT target.id, target.cutoff
-                    FROM target JOIN whiteboard.boards board ON board.id = target.id
-                    WHERE target.cutoff <= board.last_sequence
-                ), created AS (
-                    INSERT INTO whiteboard.board_snapshots (board_id, sequence, strokes)
-                    SELECT eligible.id, eligible.cutoff,
-                        COALESCE(jsonb_agg(event.payload ORDER BY event.sequence)
-                            FILTER (WHERE event.sequence IS NOT NULL), '[]'::jsonb)
-                    FROM eligible
-                    CROSS JOIN LATERAL (
-                        SELECT COALESCE(MAX(sequence), 0) AS sequence FROM whiteboard.board_events
-                        WHERE board_id = eligible.id AND event_type = 'BoardCleared' AND sequence <= eligible.cutoff
-                    ) last_clear
-                    LEFT JOIN whiteboard.board_events event
-                        ON event.board_id = eligible.id AND event.sequence <= eligible.cutoff
-                        AND event.sequence > last_clear.sequence AND event.event_type = 'StrokeAdded'
-                    GROUP BY eligible.id, eligible.cutoff
-                    ON CONFLICT (board_id, sequence) DO NOTHING
-                )
-                SELECT EXISTS (SELECT 1 FROM eligible)
-                """, Boolean.class, cutoff, boardId);
-        if (!Boolean.TRUE.equals(eligible)) {
-            throw new IllegalArgumentException("Board is unknown or snapshot cutoff exceeds the committed head");
-        }
+        // An accepted cutoff is an immutable prefix, even if new writes commit before the insert.
+        var board = events.readForSnapshot(boardId, cutoff).filter(read -> cutoff <= read.headSequence())
+                .orElseThrow(() -> new IllegalArgumentException("Board is unknown or snapshot cutoff exceeds the committed head"));
+        jdbc.update("""
+                INSERT INTO whiteboard.board_snapshots (board_id, sequence, strokes, drawing)
+                VALUES (?, ?, CAST(? AS jsonb), CAST(? AS jsonb))
+                ON CONFLICT (board_id, sequence) DO UPDATE SET drawing = EXCLUDED.drawing, strokes = EXCLUDED.strokes
+                    WHERE board_snapshots.drawing IS NULL
+                """, boardId, cutoff, json.writeValueAsString(board.drawing().strokes()), json.writeValueAsString(board.shapes()));
     }
 }

@@ -8,7 +8,7 @@ The completion target is a versioned portfolio release deployed to a separate en
 
 ## Start here
 
-[05 — Durable recovery](docs/phases/05-durable-recovery.md) is complete. The active product phase is [06 — Accounts and board management](docs/phases/06-accounts-and-board-management.md). The current milestone is [P06-M02 — Boards, ownership, and invitations](docs/phases/06-accounts-and-board-management.md#p06-m02). Task status lives in phase plans. Read the [workflow and Definition of Done](docs/README.md) before execution and the [architecture](docs/architecture.md) for implemented behavior.
+[06 — Accounts and board management](docs/phases/06-accounts-and-board-management.md) is complete. The active phase is [07 — Drawing and history tools](docs/phases/07-drawing-and-history-tools.md). [P07-M03 — Activity and per-user undo/redo](docs/phases/07-drawing-and-history-tools.md#p07-m03) follows the event model and drawing tools. Task status lives in phase plans. Read the [workflow and Definition of Done](docs/README.md) before execution and the [architecture](docs/architecture.md) for implemented behavior.
 
 ## Requirements and scope
 

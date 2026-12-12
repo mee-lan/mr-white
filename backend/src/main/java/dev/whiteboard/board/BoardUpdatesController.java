@@ -32,7 +32,7 @@ class BoardUpdatesController {
 
     @GetMapping(path = "/boards/{boardId}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     @Operation(summary = "Subscribe to board updates",
-            description = "Streams ready, StrokeAdded, and BoardCleared events for up to five minutes, subject to JWT expiry and board membership. "
+            description = "Streams ready and committed drawing events for up to five minutes, subject to JWT expiry and board membership. "
                     + "Use the catch-up endpoint to recover committed events after the last applied sequence.",
             responses = {
                 @ApiResponse(responseCode = "200", description = "Server-sent events with the board sequence as the event ID.",
