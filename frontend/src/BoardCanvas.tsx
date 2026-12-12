@@ -1,16 +1,20 @@
 import type Konva from 'konva';
 import 'konva/lib/shapes/Circle';
+import 'konva/lib/shapes/Ellipse';
 import 'konva/lib/shapes/Line';
-import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { Circle, Group, Layer, Line, Stage } from 'react-konva/lib/ReactKonvaCore.js';
-import type { Point, Stroke } from './board-api';
+import 'konva/lib/shapes/Rect';
+import 'konva/lib/shapes/Text';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { Circle, Ellipse, Group, Layer, Line, Rect, Stage, Text } from 'react-konva/lib/ReactKonvaCore.js';
+import type { DrawingShape, Point, ShapeEdit, Stroke } from './board-api';
+import { BoardTextDialog } from './BoardTextDialog';
+import { anchorZoom, dragBounds, fromCreation, initialCamera, initialFrame, maxZoom, minZoom, previewDrawing,
+  type Bounds, type DrawingPreview } from './drawing-tools';
 import { activateOnTouchEnd } from './touch-activation';
 import { WorkspaceIcon } from './WorkspaceIcon';
 import penDark from './assets/pen-dark.svg';
 import penLight from './assets/pen-light.svg';
 
-const initialFrame = { width: 1440, height: 900 };
-const initialCenter = { x: initialFrame.width / 2, y: initialFrame.height / 2 };
 const keyboardPanStep = 80;
 const arrowDirections: Record<string, Point | undefined> = {
   ArrowLeft: { x: -1, y: 0 },
@@ -22,16 +26,40 @@ const penColor = '#285fc8';
 const penWidth = 8;
 
 type Props = {
-  strokes: Stroke[];
-  pending: { key: string; stroke: Stroke }[];
+  shapes: DrawingShape[];
+  pending: DrawingPreview[];
   editable: boolean;
   dark: boolean;
   emptyHint?: string;
   onStroke: (stroke: Stroke) => void;
+  onShapeEdit: (edit: ShapeEdit) => void;
 };
 
-type Draft = { kind: 'draw'; pointerId: number; points: Point[] };
-type Pan = { kind: 'pan'; pointerId: number; previous: Point };
+type Tool = 'pen' | 'rectangle' | 'ellipse' | 'text' | 'select' | 'hand';
+type Gesture = { pointerId: number } & (
+  | { kind: 'draw'; points: Point[] }
+  | { kind: 'pan'; previous: Point }
+  | { kind: 'shape'; shapeKind: 'RECTANGLE' | 'ELLIPSE'; start: Point }
+  | { kind: 'text'; start: Point }
+  | { kind: 'move'; id: string; start: Point; position: Point }
+);
+type DragPreview =
+  | { kind: 'shape'; shape: DrawingShape }
+  | { kind: 'move'; id: string; x: number; y: number };
+
+const toolGlyphs: { tool: Exclude<Tool, 'pen'>; label: string }[] = [
+  { tool: 'rectangle', label: 'Rectangle' }, { tool: 'ellipse', label: 'Ellipse' },
+  { tool: 'text', label: 'Text' }, { tool: 'select', label: 'Select' }, { tool: 'hand', label: 'Hand' },
+];
+
+function Control({ label, action, children, pressed, disabled }: {
+  label: string; action: () => void; children: ReactNode; pressed?: boolean; disabled?: boolean;
+}) {
+  return <button type="button" className="icon-target canvas-tool" aria-label={label} aria-pressed={pressed}
+    title={label} disabled={disabled} onClick={action} onTouchEnd={event => activateOnTouchEnd(event, action)}>
+    <span className="icon-surface">{children}</span>
+  </button>;
+}
 
 const DrawnStroke = memo(function DrawnStroke({ stroke }: { stroke: Stroke }) {
   if (stroke.points.length === 1) {
@@ -42,16 +70,42 @@ const DrawnStroke = memo(function DrawnStroke({ stroke }: { stroke: Stroke }) {
     strokeWidth={stroke.width} lineCap="round" lineJoin="round" />;
 });
 
-export function BoardCanvas({ strokes, pending, editable, dark, emptyHint, onStroke }: Props) {
+const DrawnObject = memo(function DrawnObject({ shape, listening }: { shape: DrawingShape; listening: boolean }) {
+  const { id, x, y } = shape;
+  return <Group x={x} y={y} id={id} name="drawing-object" listening={listening}>
+    {shape.kind === 'STROKE' && <Group x={-shape.data.points[0].x} y={-shape.data.points[0].y}>
+      <DrawnStroke stroke={shape.data} />
+    </Group>}
+    {shape.kind === 'RECTANGLE' && <Rect width={shape.data.width} height={shape.data.height} fill={shape.data.color} />}
+    {shape.kind === 'ELLIPSE' && <Ellipse x={shape.data.width / 2} y={shape.data.height / 2}
+      radiusX={shape.data.width / 2} radiusY={shape.data.height / 2} fill={shape.data.color} />}
+    {shape.kind === 'TEXT' && <Text text={shape.data.text} fill={shape.data.color} fontFamily="Inter, sans-serif" fontSize={24} />}
+  </Group>;
+});
+
+export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStroke, onShapeEdit }: Props) {
   const surface = useRef<HTMLDivElement>(null);
-  const preview = useRef<Konva.Line>(null);
-  const gesture = useRef<Draft | Pan | null>(null);
-  const [gestureKind, setGestureKind] = useState<'draw' | 'pan' | null>(null);
-  const [tool, setTool] = useState<'pen' | 'hand'>('pen');
+  const stage = useRef<Konva.Stage>(null);
+  const world = useRef<Konva.Group>(null);
+  const penPreview = useRef<Konva.Line>(null);
+  const gesture = useRef<Gesture | null>(null);
+  const [gestureKind, setGestureKind] = useState<Gesture['kind'] | null>(null);
+  const [dragPreview, setDragPreview] = useState<DragPreview | null>(null);
+  const [tool, setTool] = useState<Tool>('pen');
+  const [selectedId, setSelectedId] = useState<string>();
+  const [outline, setOutline] = useState<Bounds | null>(null);
+  const [textPosition, setTextPosition] = useState<Point | null>(null);
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [size, setSize] = useState({ width: 0, height: 0 });
-  const [center, setCenter] = useState(initialCenter);
-  const canDraw = editable && tool === 'pen';
+  const [camera, setCamera] = useState(initialCamera);
+  const fit = Math.min(size.width / initialFrame.width, size.height / initialFrame.height);
+  const scale = fit * camera.zoom;
+  const left = size.width / 2 - camera.center.x * scale;
+  const top = size.height / 2 - camera.center.y * scale;
+  const visible = useMemo(() => previewDrawing(shapes, pending), [shapes, pending]);
+  const committedIds = useMemo(() => new Set(shapes.map(shape => shape.id)), [shapes]);
+  const selected = editable && tool === 'select' && committedIds.has(selectedId ?? '')
+    ? visible.find(shape => shape.id === selectedId) : undefined;
 
   useLayoutEffect(() => {
     const element = surface.current!;
@@ -67,9 +121,39 @@ export function BoardCanvas({ strokes, pending, editable, dark, emptyHint, onStr
   }, []);
 
   useLayoutEffect(() => {
-    // A draft must use one input transform throughout its gesture.
-    if (gesture.current?.kind === 'draw') clearGesture();
-  }, [canDraw, size]);
+    // A draft must use one input transform and permission level throughout its gesture.
+    if (gesture.current && gesture.current.kind !== 'pan') clearGesture();
+    if (!editable) {
+      setTextPosition(null);
+      setSelectedId(undefined);
+    }
+  }, [editable, size]);
+
+  useLayoutEffect(() => {
+    const active = gesture.current;
+    if (active?.kind === 'move' && !committedIds.has(active.id)) clearGesture();
+    if (selectedId && !committedIds.has(selectedId)) setSelectedId(undefined);
+  }, [committedIds, selectedId]);
+
+  useLayoutEffect(() => {
+    const group = world.current;
+    const node = selected && group?.findOne((node: Konva.Node) => node.hasName('drawing-object') && node.id() === selected.id);
+    setOutline(node && group ? node.getClientRect({ relativeTo: group }) : null);
+  }, [selected, dragPreview, scale]);
+
+  useEffect(() => {
+    const element = surface.current!;
+    function wheel(event: WheelEvent) {
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      if (!fit || gesture.current || event.deltaY === 0) return;
+      const rect = element.getBoundingClientRect();
+      const anchor = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+      setCamera(current => anchorZoom(current, size, fit, anchor, event.deltaY < 0 ? 1 : -1));
+    }
+    element.addEventListener('wheel', wheel, { passive: false });
+    return () => element.removeEventListener('wheel', wheel);
+  }, [fit, size]);
 
   useEffect(() => {
     function pressSpace(event: globalThis.KeyboardEvent) {
@@ -92,15 +176,27 @@ export function BoardCanvas({ strokes, pending, editable, dark, emptyHint, onStr
     };
   }, []);
 
-  const scale = Math.min(size.width / initialFrame.width, size.height / initialFrame.height);
-  const left = size.width / 2 - center.x * scale;
-  const top = size.height / 2 - center.y * scale;
-
   function shiftView(x: number, y: number) {
-    setCenter(current => ({ x: current.x + x / scale, y: current.y + y / scale }));
+    setCamera(current => ({ ...current, center: { x: current.center.x + x / scale, y: current.center.y + y / scale } }));
+  }
+
+  function removeSelection() {
+    if (!selected || gesture.current) return;
+    onShapeEdit({ type: 'ShapeDeleted', id: selected.id });
+    setSelectedId(undefined);
   }
 
   function navigate(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'Escape') {
+      clearGesture();
+      setSelectedId(undefined);
+      return;
+    }
+    if (event.key === 'Delete' && selected && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      event.preventDefault();
+      removeSelection();
+      return;
+    }
     const direction = arrowDirections[event.key];
     if (!direction || event.altKey || event.ctrlKey || event.metaKey || !scale) return;
     event.preventDefault();
@@ -108,34 +204,49 @@ export function BoardCanvas({ strokes, pending, editable, dark, emptyHint, onStr
     shiftView(direction.x * keyboardPanStep, direction.y * keyboardPanStep);
   }
 
-  function addPoint(event: PointerEvent<HTMLDivElement>, active: Draft) {
+  function pixel(event: PointerEvent<HTMLDivElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
-    const point = {
-      x: (event.clientX - rect.left - left) / scale,
-      y: (event.clientY - rect.top - top) / scale,
-    };
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  }
+
+  function worldPoint(point: Point) {
+    return { x: (point.x - left) / scale, y: (point.y - top) / scale };
+  }
+
+  function addPoint(point: Point, active: Extract<Gesture, { kind: 'draw' }>) {
     const previous = active.points.at(-1);
     if (previous?.x === point.x && previous.y === point.y) return;
     active.points.push(point);
-    preview.current?.points(active.points.flatMap(({ x, y }) => [x, y]));
+    penPreview.current?.points(active.points.flatMap(({ x, y }) => [x, y]));
   }
 
   function begin(event: PointerEvent<HTMLDivElement>) {
-    if (!scale || !event.isPrimary || event.button !== 0 || gesture.current) return;
+    if (!scale || !event.isPrimary || event.button !== 0 || gesture.current || textPosition) return;
     event.currentTarget.focus({ preventScroll: true });
-    event.currentTarget.setPointerCapture(event.pointerId);
-    if (!canDraw || (spaceHeld && event.pointerType === 'mouse')) {
-      gesture.current = { kind: 'pan', pointerId: event.pointerId, previous: { x: event.clientX, y: event.clientY } };
-      setGestureKind('pan');
-      return;
+    const pointerId = event.pointerId;
+    const screen = pixel(event);
+    const start = worldPoint(screen);
+    if (!editable || tool === 'hand' || (spaceHeld && event.pointerType === 'mouse')) {
+      gesture.current = { kind: 'pan', pointerId, previous: { x: event.clientX, y: event.clientY } };
+    } else if (tool === 'select') {
+      const id = stage.current?.getIntersection(screen)?.findAncestor('.drawing-object')?.id();
+      const object = id && committedIds.has(id) ? visible.find(shape => shape.id === id) : undefined;
+      setSelectedId(object?.id);
+      if (!object) return;
+      gesture.current = { kind: 'move', pointerId, id: object.id, start, position: { x: object.x, y: object.y } };
+    } else if (tool === 'pen') {
+      gesture.current = { kind: 'draw', pointerId, points: [] };
+      addPoint(start, gesture.current);
+    } else if (tool === 'text') {
+      gesture.current = { kind: 'text', pointerId, start };
+    } else {
+      gesture.current = { kind: 'shape', pointerId, shapeKind: tool === 'rectangle' ? 'RECTANGLE' : 'ELLIPSE', start };
     }
-    const active: Draft = { kind: 'draw', pointerId: event.pointerId, points: [] };
-    gesture.current = active;
-    setGestureKind('draw');
-    addPoint(event, active);
+    event.currentTarget.setPointerCapture(pointerId);
+    setGestureKind(gesture.current.kind);
   }
 
-  function panTo(event: PointerEvent<HTMLDivElement>, active: Pan) {
+  function panTo(event: PointerEvent<HTMLDivElement>, active: Extract<Gesture, { kind: 'pan' }>) {
     const next = { x: event.clientX, y: event.clientY };
     if (scale && (next.x !== active.previous.x || next.y !== active.previous.y)) {
       shiftView(active.previous.x - next.x, active.previous.y - next.y);
@@ -143,25 +254,71 @@ export function BoardCanvas({ strokes, pending, editable, dark, emptyHint, onStr
     active.previous = next;
   }
 
+  function movedPosition(active: Extract<Gesture, { kind: 'move' }>, point: Point) {
+    return { x: active.position.x + (point.x - active.start.x), y: active.position.y + (point.y - active.start.y) };
+  }
+
   function move(event: PointerEvent<HTMLDivElement>) {
     const active = gesture.current;
     if (active?.pointerId !== event.pointerId) return;
-    if (active.kind === 'pan') panTo(event, active);
-    else addPoint(event, active);
+    const point = worldPoint(pixel(event));
+    switch (active.kind) {
+      case 'pan':
+        panTo(event, active);
+        break;
+      case 'draw':
+        addPoint(point, active);
+        break;
+      case 'shape':
+        setDragPreview({ kind: 'shape', shape: fromCreation({ type: 'ShapeCreated', id: 'draft', kind: active.shapeKind,
+          color: penColor, ...dragBounds(active.start, point) }) });
+        break;
+      case 'move':
+        setDragPreview({ kind: 'move', id: active.id, ...movedPosition(active, point) });
+        break;
+    }
   }
 
   function finish(event: PointerEvent<HTMLDivElement>) {
     const active = gesture.current;
     if (active?.pointerId !== event.pointerId) return;
-    if (active.kind === 'pan') panTo(event, active);
-    else if (canDraw) addPoint(event, active);
+    const point = worldPoint(pixel(event));
     clearGesture();
-    if (active.kind === 'draw' && canDraw) onStroke({ points: active.points, color: penColor, width: penWidth });
+    if (active.kind === 'pan') {
+      panTo(event, active);
+      return;
+    }
+    if (!editable) return;
+    switch (active.kind) {
+      case 'draw':
+        addPoint(point, active);
+        penPreview.current?.points([]);
+        onStroke({ points: active.points, color: penColor, width: penWidth });
+        break;
+      case 'shape': {
+        const bounds = dragBounds(active.start, point);
+        if (bounds.width * scale >= 3 && bounds.height * scale >= 3) {
+          onShapeEdit({ type: 'ShapeCreated', id: crypto.randomUUID(), kind: active.shapeKind, color: penColor, ...bounds });
+        }
+        break;
+      }
+      case 'text':
+        setTextPosition(active.start);
+        break;
+      case 'move': {
+        const position = movedPosition(active, point);
+        if (committedIds.has(active.id) && (position.x !== active.position.x || position.y !== active.position.y)) {
+          onShapeEdit({ type: 'ShapeMoved', id: active.id, ...position });
+        }
+        break;
+      }
+    }
   }
 
   function clearGesture() {
     gesture.current = null;
-    preview.current?.points([]);
+    penPreview.current?.points([]);
+    setDragPreview(null);
     setGestureKind(null);
   }
 
@@ -169,53 +326,87 @@ export function BoardCanvas({ strokes, pending, editable, dark, emptyHint, onStr
     if (gesture.current?.pointerId === event.pointerId) clearGesture();
   }
 
-  function resetView() {
+  function chooseTool(next: Tool) {
     clearGesture();
-    setCenter(initialCenter);
+    setSelectedId(undefined);
+    setTool(next);
   }
 
-  const cursor = gestureKind === 'pan' ? 'grabbing' : (gestureKind === 'draw' || (canDraw && !spaceHeld))
-    ? 'crosshair' : 'grab';
+  function buttonZoom(direction: 1 | -1) {
+    clearGesture();
+    setCamera(current => anchorZoom(current, size, fit, { x: size.width / 2, y: size.height / 2 }, direction));
+  }
+
+  function resetView() {
+    clearGesture();
+    setCamera(initialCamera);
+  }
+
+  function closeText() {
+    setTextPosition(null);
+    surface.current?.focus({ preventScroll: true });
+  }
+
+  const cursor = gestureKind === 'pan' ? 'grabbing' : gestureKind === 'move' ? 'move'
+    : !editable || tool === 'hand' || spaceHeld ? 'grab' : tool === 'select' ? 'default' : 'crosshair';
   const hint = emptyHint && editable && tool === 'hand' ? 'Select Pen to draw' : emptyHint;
+  const strokeCount = shapes.filter(shape => shape.kind === 'STROKE').length;
+  const shapeCount = shapes.length - strokeCount;
+  const drawingLabel = `Whiteboard drawing, ${strokeCount} ${strokeCount === 1 ? 'stroke' : 'strokes'}`
+    + (shapeCount ? `, ${shapeCount} ${shapeCount === 1 ? 'shape' : 'shapes'}` : '');
 
   return (
     <>
       <div ref={surface} className="drawing-surface" role="region" aria-label="Whiteboard canvas"
-        aria-description={editable ? 'Use arrow keys to pan. Hold Space and drag with the mouse to pan.' : 'Drag or use arrow keys to pan.'}
+        aria-description={editable ? 'Use arrow keys to pan, Ctrl plus wheel to zoom, and Delete for a selected object.'
+          : 'Drag or use arrow keys to pan. Use Ctrl plus wheel to zoom.'}
         tabIndex={0} onKeyDown={navigate} onPointerDown={begin} onPointerMove={move} onPointerUp={finish}
         onPointerCancel={cancel} onLostPointerCapture={cancel}
-        style={{ cursor, backgroundPosition: `${(initialCenter.x - center.x) * scale}px ${(initialCenter.y - center.y) * scale}px` }}>
-        <div className="canvas-ink" role="img"
-          aria-label={`Whiteboard drawing, ${strokes.length} ${strokes.length === 1 ? 'stroke' : 'strokes'}`}>
-          {scale > 0 && <Stage width={size.width} height={size.height} listening={false}>
-            <Layer listening={false}>
-              <Group x={left} y={top} scaleX={scale} scaleY={scale}>
-                {strokes.map((stroke, index) => <DrawnStroke key={index} stroke={stroke} />)}
-                {pending.map(({ key, stroke }) => <DrawnStroke key={key} stroke={stroke} />)}
-                <Line ref={preview} points={[]} stroke={penColor} strokeWidth={penWidth}
+        style={{ cursor, backgroundPosition: `${left}px ${top}px`,
+          backgroundSize: scale ? `${initialFrame.width * scale}px ${initialFrame.height * scale}px` : undefined }}>
+        <div className="canvas-ink" role="img" aria-label={drawingLabel}>
+          {scale > 0 && <Stage ref={stage} width={size.width} height={size.height}>
+            <Layer>
+              <Group ref={world} x={left} y={top} scaleX={scale} scaleY={scale}>
+                {visible.map(shape => <DrawnObject key={shape.id} listening={editable && committedIds.has(shape.id)}
+                  shape={dragPreview?.kind === 'move' && shape.id === dragPreview.id
+                    ? { ...shape, x: dragPreview.x, y: dragPreview.y } : shape} />)}
+                {dragPreview?.kind === 'shape' && <DrawnObject shape={dragPreview.shape} listening={false} />}
+                {selected && outline && <Rect listening={false} {...outline} stroke={dark ? '#93c5fd' : '#1d4ed8'}
+                  strokeScaleEnabled={false} strokeWidth={1.5} dash={[4, 3]} />}
+                <Line ref={penPreview} listening={false} points={[]} stroke={penColor} strokeWidth={penWidth}
                   lineCap="round" lineJoin="round" />
               </Group>
             </Layer>
           </Stage>}
         </div>
-        {hint && gestureKind !== 'draw' && <p className="board-hint">{hint}</p>}
+        {hint && !gestureKind && <p className="board-hint">{hint}</p>}
       </div>
       <div className="canvas-controls frost" role="group" aria-label="Canvas controls">
-        {editable && <>
-          <button type="button" className="icon-target canvas-tool" aria-label="Pen" aria-pressed={tool === 'pen'}
-            title="Pen" onClick={() => setTool('pen')} onTouchEnd={event => activateOnTouchEnd(event, () => setTool('pen'))}>
-            <span className="icon-surface"><img src={dark ? penDark : penLight} alt="" /></span>
-          </button>
-          <button type="button" className="icon-target canvas-tool" aria-label="Hand" title="Hand" aria-pressed={tool === 'hand'}
-            onClick={() => setTool('hand')} onTouchEnd={event => activateOnTouchEnd(event, () => setTool('hand'))}>
-            <span className="icon-surface"><WorkspaceIcon name="hand" /></span>
-          </button>
-        </>}
-        <button type="button" className="icon-target" aria-label="Reset view" title="Reset view" onClick={resetView}
-          onTouchEnd={event => activateOnTouchEnd(event, resetView)}>
-          <span className="icon-surface"><WorkspaceIcon name="reset" /></span>
-        </button>
+        {editable && <div className="canvas-control-group">
+          <Control label="Pen" pressed={tool === 'pen'} action={() => chooseTool('pen')}>
+            <img src={dark ? penDark : penLight} alt="" />
+          </Control>
+          {toolGlyphs.map(({ tool: key, label }) => <Control key={key} label={label} pressed={tool === key}
+            action={() => chooseTool(key)}><WorkspaceIcon name={key} /></Control>)}
+          {tool === 'select' && <Control label="Delete selection" disabled={!selected} action={removeSelection}>
+            <WorkspaceIcon name="clear" />
+          </Control>}
+        </div>}
+        <div className="canvas-control-group">
+          <Control label="Zoom out" disabled={!fit || camera.zoom <= minZoom} action={() => buttonZoom(-1)}>
+            <WorkspaceIcon name="zoomOut" />
+          </Control>
+          <Control label="Zoom in" disabled={!fit || camera.zoom >= maxZoom} action={() => buttonZoom(1)}>
+            <WorkspaceIcon name="zoomIn" />
+          </Control>
+          <Control label="Reset view" action={resetView}><WorkspaceIcon name="reset" /></Control>
+        </div>
       </div>
+      {editable && textPosition && <BoardTextDialog onCancel={closeText} onSubmit={text => {
+        onShapeEdit({ type: 'ShapeCreated', id: crypto.randomUUID(), kind: 'TEXT', text, color: penColor, ...textPosition });
+        closeText();
+      }} />}
     </>
   );
 }

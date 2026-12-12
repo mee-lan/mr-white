@@ -17,7 +17,7 @@ A completed stroke enters a browser FIFO with its UUID idempotency key. One writ
 
 ## Browser viewport
 
-Saved points and widths use world coordinates. The viewport fits the original 1440 × 900 frame initially, and the full canvas can display and collect points beyond that frame. Konva positions saved, queued, and draft ink with the same camera transform. Pointer input applies its inverse before it reaches the save queue. The viewport center lives in browser memory across live and historical views of the board and resets on reload. Panning changes the camera only, so board reads, writes, event sequences, and replay all continue to use the existing stroke contract.
+Saved points and widths use world coordinates. The viewport fits the original 1440 × 900 frame initially, and the full canvas can display and collect points beyond that frame. Konva positions saved, queued, and draft ink with the same camera transform. Pointer input applies its inverse before it reaches the save queue. The viewport center lives in browser memory across live and historical views of the board and resets on reload. Panning and zoom change the camera only, so board reads, writes, event sequences, and replay all continue to use the existing stroke contract.
 
 ## Durable ordering and identity
 
@@ -58,5 +58,6 @@ Compose starts PostgreSQL by default and offers an optional Redis profile. The P
 - [ADR 0009](adr/0009-persist-accounts-and-rotate-browser-sessions.md) records persistent identities and browser token lifecycle.
 - [ADR 0010](adr/0010-own-boards-and-redeem-invitations.md) records ownership, legacy assignment, and invitation acceptance.
 - [ADR 0011](adr/0011-identify-and-replay-board-objects.md) records stable object identities, event versions, and move/delete ordering.
+- [ADR 0012](adr/0012-canvas-gestures-and-camera-zoom.md) records drawing gestures, ordered edits, and camera zoom.
 
 See the [API reference](api.md) for wire details and the [learning notes](learning-notes.md) for transaction, retry, and replay examples.

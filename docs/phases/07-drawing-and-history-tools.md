@@ -43,9 +43,9 @@ Dependencies — P07-M01.
 
 | Task | State | Work and deliverable |
 | --- | --- | --- |
-| P07-M02-T01 | backlog | Implement rectangle, ellipse, and text creation as individual testable browser/API increments. |
-| P07-M02-T02 | backlog | Implement selection, move, and delete with camera-aware input and history/recovery coverage. |
-| P07-M02-T03 | backlog | Add accessible Zoom in and Zoom out controls to the board camera and extend Reset view to restore the default framing. Decide zoom bounds, the zoom anchor, and whether wheel or pinch gestures belong in the first release. |
+| P07-M02-T01 | review | Create rectangles, ellipses, and text through the canvas and the versioned shape command. |
+| P07-M02-T02 | review | Select the topmost object, move it by dragging, or delete it with a button or the Delete key. The save queue handles lost receipts and competing deletes. |
+| P07-M02-T03 | review | Anchor Ctrl+wheel at the pointer and the zoom buttons at the viewport center. Clamp to 50%–400% of the responsive fit. Reset view restores the camera. Touch pinch zoom is deferred. |
 
 **Technical approach and trade-offs.** Reuse Konva rendering and established input transforms. Treat edits as immutable events and keep user feedback responsive through the ordered save mechanism.
 
@@ -53,7 +53,11 @@ Dependencies — P07-M01.
 
 For zoom, verify that existing ink keeps its world geometry, new pointer input still saves the intended world coordinates at each scale, and zoom alone leaves the board version unchanged. Exercise keyboard controls and Reset view in live and historical views at desktop and narrow sizes.
 
-**Evidence or first check.** Create one browser acceptance scenario per capability and a two-client conflict scenario for editing.
+**Evidence.** The initial browser check failed waiting for the Rectangle tool. All 21 browser tests passed locally on 12 December 2026 with Chrome and disposable PostgreSQL. The new scenarios cover creating all three shapes, receiving them in a live viewer, restoring them in a History fork, topmost selection, a same-key retry after a lost move receipt, an HTTP 409 on a move after a competing delete, earlier History, and keyboard delete. The zoom scenario checks rendered ink at anchored positions, persisted world coordinates after zoom, an unchanged board version from zoom alone, and button zoom and reset by keyboard and touch in live and History.
+
+Run `WHITEBOARD_E2E_BROWSER=chrome npm --prefix frontend run test:e2e` with Docker and Google Chrome. Append `-- --grep 'draws rectangle|selects the topmost|anchors Ctrl-wheel'` for the three milestone scenarios. [Learning README](../learning/p07-m02-drawing-and-zoom/README.md) · [ADR 0012](../adr/0012-canvas-gestures-and-camera-zoom.md)
+
+The backend regression run, `./backend/mvnw -f backend/pom.xml -B verify`, passed 58 tests with three opt-in checks skipped and zero Checkstyle violations.
 
 <a id="p07-m03"></a>
 
@@ -80,7 +84,7 @@ Excluded — CRDT/OT implementation, per-field conflict resolution, and destruct
 
 ## Decisions and next action
 
-P07-M01 is in local review. Next is the drawing tools milestone.
+P07-M01 and P07-M02 are in local review. Next is the P07-M03 design discussion.
 
 ## Change record
 
@@ -90,3 +94,4 @@ P07-M01 is in local review. Next is the drawing tools milestone.
 | 2026-12-08 | Assign board zoom to P07-M02-T03. | Follow-up to the [P04-M02 camera milestone](04-browser-workspace.md#p04-m02). |
 | 2026-12-12 | Approve object identity, event versioning, and move conflicts. | [ADR 0011](../adr/0011-identify-and-replay-board-objects.md) |
 | 2026-12-12 | Verify mixed replay, versioned catch-up, and concurrent edit ordering. | [P07-M01 evidence](#p07-m01) |
+| 2026-12-12 | Approve pointer and viewport zoom anchors and defer touch pinch. | [ADR 0012](../adr/0012-canvas-gestures-and-camera-zoom.md) |

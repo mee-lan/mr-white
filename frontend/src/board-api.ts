@@ -14,6 +14,13 @@ export type DrawingShape =
       data: { width: number; height: number; color: string } }
   | { id: string; kind: 'TEXT'; x: number; y: number; data: { text: string; color: string } };
 
+export type ShapeEdit =
+  | { type: 'ShapeCreated'; id: string; kind: 'RECTANGLE' | 'ELLIPSE'; x: number; y: number;
+      width: number; height: number; color: string }
+  | { type: 'ShapeCreated'; id: string; kind: 'TEXT'; x: number; y: number; text: string; color: string }
+  | { type: 'ShapeMoved'; id: string; x: number; y: number }
+  | { type: 'ShapeDeleted'; id: string };
+
 export type Board = {
   strokes: Stroke[];
   shapes: DrawingShape[];
@@ -65,6 +72,10 @@ export function boardApi(boardId: string, signal: AbortSignal) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key, [csrfHeader]: csrf },
       body: JSON.stringify(stroke),
+    }),
+    editShape: (edit: ShapeEdit, key: string, csrf: string) => request<{ sequence: number }>('/shape-edits', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key, [csrfHeader]: csrf },
+      body: JSON.stringify(edit),
     }),
     clear: (key: string, csrf: string) => request<{ sequence: number }>('/clear', {
       method: 'POST', headers: { 'Idempotency-Key': key, [csrfHeader]: csrf },

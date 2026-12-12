@@ -1,4 +1,10 @@
 const glyphs = {
+  rectangle: 'M4 5h16v14H4z',
+  ellipse: 'M20 12a8 6 0 1 1-16 0 8 6 0 1 1 16 0z',
+  text: 'M5 7V4h14v3m-7-3v16m-4 0h8',
+  select: 'm5 3 14 9-7 1-3 7z',
+  zoomIn: 'M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12zm4 10 5 5m-12-9h6m-3-3v6',
+  zoomOut: 'M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12zm4 10 5 5m-12-9h6',
   hand: 'M8 13V5a2 2 0 0 1 4 0V3a2 2 0 0 1 4 0v2a2 2 0 0 1 4 0v5a2 2 0 0 1 4 0v5a7 7 0 0 1-7 7h-2a7 7 0 0 1-5-2l-6-6a2 2 0 0 1 3-3l1 2m4-8v6m4-6v6m4-1v3',
   reset: 'M9 4H5a1 1 0 0 0-1 1v4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4M10 12h4m-2-2v4',
   clear: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7',

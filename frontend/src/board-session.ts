@@ -1,6 +1,6 @@
-import { boardApi, BoardHttpError, canEdit, type Board, type CatchUpPage, type DrawingShape, type Stroke } from './board-api';
+import { boardApi, BoardHttpError, canEdit, type Board, type CatchUpPage, type DrawingShape, type ShapeEdit, type Stroke } from './board-api';
 
-type BoardAction = { kind: 'stroke'; stroke: Stroke } | { kind: 'clear' };
+type BoardAction = { kind: 'stroke'; stroke: Stroke } | { kind: 'clear' } | { kind: 'shape'; edit: ShapeEdit };
 
 type PendingAction = BoardAction & { key: string; hidePreview?: boolean } & (
   | { phase: 'queued' | 'saving' | 'failed' | 'unconfirmed' }
@@ -20,11 +20,12 @@ export type BoardSessionState = {
   history: HistoryView | null;
   connection: 'connecting' | 'live' | 'reconnecting';
   readError: number | null;
+  editConflict: boolean;
   pending: PendingAction[];
 };
 
 export const initialBoardState: BoardSessionState = {
-  board: null, history: null, connection: 'connecting', readError: null, pending: [],
+  board: null, history: null, connection: 'connecting', readError: null, editConflict: false, pending: [],
 };
 
 export function latestKnownVersion(state: BoardSessionState) {
@@ -199,7 +200,7 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
     csrf = null;
     wantsRead = false;
     historyToRead = null;
-    update({ board: null, history: null, pending: [], readError: status, connection: 'reconnecting' });
+    update({ board: null, history: null, pending: [], editConflict: false, readError: status, connection: 'reconnecting' });
   }
 
   async function readHistory(selection: HistoryView) {
@@ -287,12 +288,18 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
       if (!csrf || !canEdit(state.board?.role)) throw new Error('The board cannot accept this action.');
       sent = true;
       const receipt = action.kind === 'clear' ? await api.clear(action.key, csrf)
+        : action.kind === 'shape' ? await api.editShape(action.edit, action.key, csrf)
         : await api.save(action.stroke, action.key, csrf);
       csrf = receipt.csrf;
       updatePending({ ...action, phase: 'accepted', sequence: receipt.value.sequence, hidePreview: false });
       wantsRead = true;
       return true;
     } catch (error) {
+      if (action.kind === 'shape' && error instanceof BoardHttpError && error.status === 409) {
+        update({ pending: state.pending.filter(entry => entry.key !== action.key), editConflict: true });
+        wantsRead = true;
+        return true;
+      }
       const rejected = error instanceof BoardHttpError && error.status >= 400 && error.status < 500;
       const phase = !sent || rejected ? 'failed' : 'unconfirmed';
       updatePending({ ...action, phase, hidePreview: action.hidePreview || phase === 'unconfirmed' });
@@ -301,7 +308,7 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
   }
 
   function enqueue(action: BoardAction) {
-    update({ pending: [...state.pending, { ...action, key: crypto.randomUUID(), phase: 'queued' }] });
+    update({ editConflict: false, pending: [...state.pending, { ...action, key: crypto.randomUUID(), phase: 'queued' }] });
     void drainWrites();
   }
 
@@ -375,8 +382,13 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
         enqueue({ kind: 'stroke', stroke });
       }
     },
+    editShape(edit: ShapeEdit) {
+      if (state.board && canEdit(state.board.role) && !state.history && !state.pending.some(action => action.kind === 'clear')) {
+        enqueue({ kind: 'shape', edit });
+      }
+    },
     clear() {
-      if (state.board && canEdit(state.board.role) && state.board.strokes.length && !state.history && !state.pending.length) {
+      if (state.board && canEdit(state.board.role) && state.board.shapes.length && !state.history && !state.pending.length) {
         enqueue({ kind: 'clear' });
       }
     },

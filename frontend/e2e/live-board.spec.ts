@@ -17,6 +17,8 @@ const recoveryBoardId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const reconnectBoardId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const accessBoardId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 const shapeReplayBoardId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+const toolEditBoardId = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+const zoomBoardId = '01234567-89ab-4cde-8fab-0123456789ab';
 
 function runFixtureSql(sql: string) {
   const database = process.env.WHITEBOARD_E2E_DB;
@@ -47,7 +49,7 @@ test.beforeAll(() => {
       INSERT INTO whiteboard.boards (id) VALUES ('${boardId}'), ('${touchBoardId}'), ('${historyBoardId}'),
         ('${queueBoardId}'), ('${edgeBoardId}'), ('${panBoardId}'), ('${touchPanBoardId}'), ('${clearBoardId}'),
         ('${forkBoardId}'), ('${sharedBoardId}'), ('${recoveryBoardId}'), ('${reconnectBoardId}'), ('${accessBoardId}'),
-        ('${shapeReplayBoardId}')
+        ('${shapeReplayBoardId}'), ('${toolEditBoardId}'), ('${zoomBoardId}')
       ON CONFLICT DO NOTHING;
       UPDATE whiteboard.boards SET name = 'Workshop board' WHERE id = '${boardId}';
       INSERT INTO whiteboard.board_memberships (board_id, account_id, role)
@@ -62,7 +64,9 @@ test.beforeAll(() => {
              ('${sharedBoardId}', 'maya', 'EDITOR'), ('${sharedBoardId}', 'lee', 'EDITOR'),
              ('${recoveryBoardId}', 'maya', 'EDITOR'), ('${recoveryBoardId}', 'lee', 'VIEWER'),
              ('${reconnectBoardId}', 'lee', 'VIEWER'), ('${accessBoardId}', 'lee', 'VIEWER'),
-             ('${shapeReplayBoardId}', 'maya', 'EDITOR'), ('${shapeReplayBoardId}', 'lee', 'VIEWER'))
+             ('${shapeReplayBoardId}', 'maya', 'EDITOR'), ('${shapeReplayBoardId}', 'lee', 'VIEWER'),
+             ('${toolEditBoardId}', 'maya', 'EDITOR'), ('${toolEditBoardId}', 'lee', 'EDITOR'),
+             ('${zoomBoardId}', 'maya', 'EDITOR'), ('${zoomBoardId}', 'lee', 'VIEWER'))
       AS fixture(board_id, username, role)
       JOIN whiteboard.accounts account ON account.username = fixture.username ON CONFLICT DO NOTHING;
   `);
@@ -1132,5 +1136,195 @@ test('versioned edits move an existing stroke live while the original version re
     await expect.poll(() => inkAt(drawing, 730, 450)).toBe(0);
   } finally {
     await Promise.all([editor.close(), viewer.close()]);
+  }
+});
+
+test('draws rectangle, ellipse, and text through versioned creation commands', async ({ browser, baseURL }) => {
+  const editor = await accountContext(browser, 'maya', { baseURL });
+  const viewer = await accountContext(browser, 'lee', { baseURL });
+  try {
+    const page = await editor.newPage();
+    const observing = await viewer.newPage();
+    const url = `/workspace/${boardId}`;
+    await Promise.all([page.goto(url), observing.goto(url)]);
+    const path = `/boards/${boardId}`;
+    const before = await (await viewer.request.get(path)).json();
+    const startingVersion = `Live, version ${before.headSequence}`;
+    await expect(page.getByRole('button', { name: startingVersion })).toBeVisible();
+    await expect(observing.getByRole('button', { name: startingVersion })).toBeVisible();
+    await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
+    await drag(page, [470, 360], [550, 405]);
+    await page.getByRole('button', { name: 'Ellipse', exact: true }).click();
+    await drag(page, [640, 370], [730, 440]);
+    await page.getByRole('button', { name: 'Text', exact: true }).click();
+    await page.mouse.click(680, 515);
+    await page.getByRole('textbox', { name: 'Board text' }).fill('Sketch notes');
+    await page.getByRole('button', { name: 'Place text' }).click();
+    const sequence = before.headSequence + 3;
+    await expect(observing.getByRole('button', { name: `Live, version ${sequence}` })).toBeVisible();
+    await expect(observing.getByRole('img', { name: /Whiteboard drawing/ })).toHaveAccessibleName(/, 3 shapes$/);
+    const board = await (await viewer.request.get(path)).json();
+    expect(board.shapes.slice(-3)).toEqual([
+      expect.objectContaining({ kind: 'RECTANGLE', x: 470, y: 360, data: expect.objectContaining({ width: 80, height: 45 }) }),
+      expect.objectContaining({ kind: 'ELLIPSE', x: 640, y: 370, data: expect.objectContaining({ width: 90, height: 70 }) }),
+      expect.objectContaining({ kind: 'TEXT', x: 680, y: 515, data: expect.objectContaining({ text: 'Sketch notes' }) }),
+    ]);
+    await expect(page.getByRole('button', { name: `Live, version ${sequence}` })).toBeVisible();
+    await page.getByRole('button', { name: 'Open History' }).click();
+    await page.getByRole('button', { name: new RegExp(`^Version ${sequence},`) }).click();
+    await page.getByRole('button', { name: 'Fork this version' }).click();
+    await Promise.all([
+      page.waitForURL(destination => destination.pathname.startsWith('/workspace/') && destination.pathname !== url),
+      page.getByRole('button', { name: 'Create fork' }).click(),
+    ]);
+    const forkId = new URL(page.url()).pathname.split('/').at(-1);
+    const fork = await (await editor.request.get(`/boards/${forkId}`)).json();
+    expect(fork.shapes).toEqual(board.shapes);
+  } finally {
+    await Promise.all([editor.close(), viewer.close()]);
+  }
+});
+
+test('selects the topmost object, retries a lost move receipt, and handles a competing delete', async ({ browser, baseURL }) => {
+  const maya = await accountContext(browser, 'maya', { baseURL });
+  const lee = await accountContext(browser, 'lee', { baseURL });
+  try {
+    const page = await maya.newPage();
+    const path = `/boards/${toolEditBoardId}`;
+    const write = async (account: typeof maya, data: object) => {
+      const before = await account.request.get(path);
+      return account.request.post(`${path}/shape-edits`, {
+        data, headers: { 'X-CSRF-TOKEN': before.headers()['x-csrf-token'],
+          'Idempotency-Key': globalThis.crypto.randomUUID() },
+      });
+    };
+    const bottom = globalThis.crypto.randomUUID();
+    const top = globalThis.crypto.randomUUID();
+    for (const id of [bottom, top]) {
+      expect((await write(maya, { type: 'ShapeCreated', id, kind: 'RECTANGLE', x: 450, y: 350,
+        width: 90, height: 80, color: 'blue' })).status()).toBe(201);
+    }
+    await page.goto(`/workspace/${toolEditBoardId}`);
+    await expect(page.getByRole('button', { name: 'Live, version 2' })).toBeVisible();
+    await page.getByRole('button', { name: 'Select', exact: true }).click();
+    await page.mouse.click(475, 375);
+    await expect(page.getByRole('button', { name: 'Delete selection' })).toBeEnabled();
+    expect((await (await lee.request.get(path)).json()).headSequence).toBe(2);
+
+    const keys: string[] = [];
+    await page.route(`**${path}/shape-edits`, async route => {
+      keys.push(route.request().headers()['idempotency-key']);
+      if (keys.length === 1) {
+        expect((await route.fetch()).status()).toBe(201);
+        await route.abort();
+      } else await route.continue();
+    });
+    await drag(page, [475, 375], [625, 425]);
+    await expect(page.getByText('Edit unconfirmed')).toBeVisible();
+    const [retry] = await Promise.all([
+      page.waitForResponse(response => new URL(response.url()).pathname === `${path}/shape-edits`),
+      page.getByRole('button', { name: 'Retry edit' }).click(),
+    ]);
+    expect(retry.status()).toBe(201);
+    await expect(page.getByRole('button', { name: 'Live, version 3' })).toBeVisible();
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+    expect((await (await lee.request.get(path)).json()).shapes).toEqual([
+      expect.objectContaining({ id: bottom, x: 450, y: 350 }),
+      expect.objectContaining({ id: top, x: 600, y: 400 }),
+    ]);
+
+    await page.unroute(`**${path}/shape-edits`);
+    let resume!: () => void;
+    const gate = new Promise<void>(resolve => { resume = resolve; });
+    let observed!: () => void;
+    const requestHeld = new Promise<void>(resolve => { observed = resolve; });
+    await page.route(`**${path}/shape-edits`, async route => {
+      observed();
+      await gate;
+      await route.continue();
+    }, { times: 1 });
+    const moveResponse = page.waitForResponse(response => new URL(response.url()).pathname === `${path}/shape-edits`);
+    try {
+      await drag(page, [625, 425], [720, 470]);
+      await requestHeld;
+      expect((await write(lee, { type: 'ShapeDeleted', id: top })).status()).toBe(201);
+    } finally {
+      resume();
+    }
+    expect((await moveResponse).status()).toBe(409);
+    await expect(page.getByText('Edit could not be applied.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Live, version 4' })).toBeVisible();
+    await page.mouse.click(475, 375);
+    await page.keyboard.press('Delete');
+    await expect(page.getByRole('button', { name: 'Live, version 5' })).toBeVisible();
+    expect((await (await lee.request.get(path)).json()).shapes).toEqual([]);
+    const earlier = await (await lee.request.get(`${path}?atSequence=3`)).json();
+    expect(earlier.shapes).toHaveLength(2);
+  } finally {
+    await Promise.all([maya.close(), lee.close()]);
+  }
+});
+
+test('anchors Ctrl-wheel at the pointer, centers button zoom, and saves unscaled world coordinates', async ({ browser, baseURL }) => {
+  const maya = await accountContext(browser, 'maya', { baseURL, viewport: { width: 1440, height: 900 } });
+  const lee = await accountContext(browser, 'lee', { baseURL, viewport: { width: 390, height: 844 }, hasTouch: true });
+  try {
+    const page = await maya.newPage();
+    const path = `/boards/${zoomBoardId}`;
+    const url = `/workspace/${zoomBoardId}`;
+    await page.goto(url);
+    const drawing = page.getByRole('img', { name: /Whiteboard drawing/ });
+    await expect(page.getByRole('button', { name: 'Live, version 0' })).toBeVisible();
+    await drag(page, [500, 300], [560, 300]);
+    await expect(page.getByRole('button', { name: 'Live, version 1' })).toBeVisible();
+    const before = await (await lee.request.get(path)).json();
+
+    await page.mouse.move(500, 300);
+    await page.keyboard.down('Control');
+    try { await page.mouse.wheel(0, -100); } finally { await page.keyboard.up('Control'); }
+    await expect.poll(() => inkAt(drawing, 500, 300)).toBeGreaterThan(0);
+    await expect.poll(() => inkAt(drawing, 570, 300)).toBeGreaterThan(0);
+    expect(await (await lee.request.get(path)).json()).toEqual(before);
+
+    const [saved] = await Promise.all([
+      page.waitForResponse(response => new URL(response.url()).pathname === `${path}/strokes`),
+      drag(page, [600, 400], [650, 400]),
+    ]);
+    expect(saved.status()).toBe(201);
+    await expect(page.getByRole('button', { name: 'Live, version 2' })).toBeVisible();
+    const after = await (await lee.request.get(path)).json();
+    expect(after.strokes[1].points[0]).toEqual({ x: 580, y: 380 });
+    expect(after.strokes[1].points.at(-1)).toEqual({ x: 620, y: 380 });
+
+    await page.getByRole('button', { name: 'Reset view' }).click();
+    await expect.poll(() => inkAt(drawing, 530, 300)).toBeGreaterThan(0);
+    await page.getByRole('button', { name: 'Open History' }).click();
+    await page.getByRole('button', { name: /^Version 1,/ }).click();
+    await expect(drawing).toHaveAccessibleName('Whiteboard drawing, 1 stroke');
+    await page.getByRole('button', { name: 'Zoom in', exact: true }).press('Enter');
+    await expect.poll(() => inkAt(drawing, 470, 263)).toBeGreaterThan(0);
+    await page.getByRole('button', { name: 'Reset view' }).press('Enter');
+    await expect.poll(() => inkAt(drawing, 530, 300)).toBeGreaterThan(0);
+    expect((await (await lee.request.get(path)).json()).headSequence).toBe(2);
+
+    const narrow = await lee.newPage();
+    await narrow.goto(url);
+    const narrowDrawing = narrow.getByRole('img', { name: /Whiteboard drawing/ });
+    await expect(narrow.getByRole('button', { name: 'Live, version 2' })).toBeVisible();
+    await expect(narrow.getByRole('button', { name: 'Select', exact: true })).toHaveCount(0);
+    await narrow.getByRole('button', { name: 'Zoom in', exact: true }).tap();
+    await expect.poll(() => inkAt(narrowDrawing, 131, 371)).toBeGreaterThan(0);
+    await narrow.getByRole('button', { name: 'Zoom out', exact: true }).tap();
+    await expect.poll(() => inkAt(narrowDrawing, 144, 381)).toBeGreaterThan(0);
+    await narrow.getByRole('button', { name: 'Open History' }).tap();
+    await narrow.getByRole('button', { name: /^Version 1,/ }).tap();
+    await expect(narrowDrawing).toHaveAccessibleName('Whiteboard drawing, 1 stroke');
+    await narrow.getByRole('button', { name: 'Zoom in', exact: true }).tap();
+    await expect.poll(() => inkAt(narrowDrawing, 131, 371)).toBeGreaterThan(0);
+    await narrow.getByRole('button', { name: 'Reset view' }).tap();
+    await expect.poll(() => inkAt(narrowDrawing, 144, 381)).toBeGreaterThan(0);
+  } finally {
+    await Promise.all([maya.close(), lee.close()]);
   }
 });
