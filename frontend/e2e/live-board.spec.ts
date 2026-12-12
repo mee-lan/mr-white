@@ -680,7 +680,7 @@ test('pans without saving, draws at the transformed coordinates, and carries the
     await page.getByRole('button', { name: /^Version 1,/ }).click();
     await expect(drawing).toHaveAccessibleName('Whiteboard drawing, 1 stroke');
     await expect.poll(() => inkAt(drawing, 430, 350)).toBeGreaterThan(0);
-    expect(await inkAt(drawing, 430, 390)).toBe(0);
+    await expect.poll(() => inkAt(drawing, 430, 390)).toBe(0);
     await drag(page, [400, 550], [450, 550]);
     await page.getByRole('button', { name: 'Return to live' }).click();
     await expect.poll(() => inkAt(drawing, 480, 390)).toBeGreaterThan(0);
