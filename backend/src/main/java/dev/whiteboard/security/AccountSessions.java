@@ -97,7 +97,7 @@ public class AccountSessions {
         Instant expiresAt = Instant.now().plus(SESSION_LIFETIME);
         jdbc.update("INSERT INTO whiteboard.account_sessions (id, account_id, expires_at) VALUES (?, ?, ?)",
                 sessionId, owner.id(), atUtc(expiresAt));
-        return Optional.of(issueRefresh(sessionId, owner.id(), expiresAt));
+        return Optional.of(issueRefresh(sessionId, owner.id(), owner.username(), expiresAt));
     }
 
     @Transactional
@@ -107,12 +107,14 @@ public class AccountSessions {
         }
         byte[] hash = digest(token);
         var session = jdbc.query("""
-                SELECT session.id, session.account_id, session.expires_at, session.revoked_at
+                SELECT session.id, session.account_id, account.username, session.expires_at, session.revoked_at
                 FROM whiteboard.refresh_tokens token
                 JOIN whiteboard.account_sessions session ON session.id = token.session_id
-                WHERE token.digest = ? FOR UPDATE OF session
+                JOIN whiteboard.accounts account ON account.id = session.account_id
+                WHERE token.digest = ? AND account.password_hash IS NOT NULL FOR UPDATE OF session
                 """, (row, index) -> new Session(row.getObject("id", UUID.class),
-                row.getObject("account_id", UUID.class), row.getObject("expires_at", OffsetDateTime.class).toInstant(),
+                row.getObject("account_id", UUID.class), row.getString("username"),
+                row.getObject("expires_at", OffsetDateTime.class).toInstant(),
                 row.getObject("revoked_at", OffsetDateTime.class) != null), hash).stream().findFirst();
         if (session.isEmpty() || session.get().revoked() || !Instant.now().isBefore(session.get().expiresAt())) {
             return Optional.empty();
@@ -128,7 +130,7 @@ public class AccountSessions {
             // Return normally so the revocation commits before the controller returns 401.
             return Optional.empty();
         }
-        return Optional.of(issueRefresh(current.id(), current.accountId(), current.expiresAt()));
+        return Optional.of(issueRefresh(current.id(), current.accountId(), current.username(), current.expiresAt()));
     }
 
     @Transactional
@@ -148,34 +150,17 @@ public class AccountSessions {
         jdbc.update("UPDATE whiteboard.account_sessions SET revoked_at = now() WHERE id = ? AND revoked_at IS NULL", session);
     }
 
-    Optional<Access> activeAccess(UUID sessionId, UUID accountId, Instant expiresAt) {
-        if (!Instant.now().isBefore(expiresAt)) {
-            return Optional.empty();
-        }
-        return jdbc.query("""
-                SELECT account.username FROM whiteboard.account_sessions session
-                JOIN whiteboard.accounts account ON account.id = session.account_id
-                WHERE session.id = ? AND account.id = ? AND session.revoked_at IS NULL
-                    AND session.expires_at > now() AND account.password_hash IS NOT NULL
-                """, (row, index) -> new Access(sessionId, accountId, row.getString("username"), expiresAt),
-                sessionId, accountId).stream().findFirst();
-    }
-
-    public boolean active(Access access) {
-        return activeAccess(access.sessionId(), access.accountId(), access.expiresAt()).isPresent();
-    }
-
     @Scheduled(fixedDelayString = "PT1H", initialDelayString = "PT1H")
     void removeExpiredSessions() {
         jdbc.update("DELETE FROM whiteboard.account_sessions WHERE expires_at <= now()");
     }
 
-    private Credentials issueRefresh(UUID sessionId, UUID accountId, Instant expiresAt) {
+    private Credentials issueRefresh(UUID sessionId, UUID accountId, String username, Instant expiresAt) {
         byte[] bytes = new byte[32];
         random.nextBytes(bytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         jdbc.update("INSERT INTO whiteboard.refresh_tokens (digest, session_id) VALUES (?, ?)", digest(token), sessionId);
-        return new Credentials(sessionId, accountId, token, expiresAt);
+        return new Credentials(sessionId, accountId, username, token, expiresAt);
     }
 
     private static boolean validRefresh(String token) {
@@ -197,13 +182,17 @@ public class AccountSessions {
     private record Account(UUID id, String username, String passwordHash) {
     }
 
-    private record Session(UUID id, UUID accountId, Instant expiresAt, boolean revoked) {
+    private record Session(UUID id, UUID accountId, String username, Instant expiresAt, boolean revoked) {
     }
 
-    record Credentials(UUID sessionId, UUID accountId, String refreshToken, Instant expiresAt) {
+    record Credentials(UUID sessionId, UUID accountId, String username, String refreshToken, Instant expiresAt) {
     }
 
     public record Access(UUID sessionId, UUID accountId, String username, Instant expiresAt) implements Principal {
+        public boolean isExpired() {
+            return !Instant.now().isBefore(expiresAt);
+        }
+
         @Override
         public String getName() {
             return username;

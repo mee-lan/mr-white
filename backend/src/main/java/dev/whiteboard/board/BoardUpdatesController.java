@@ -24,17 +24,15 @@ class BoardUpdatesController {
 
     private final BoardEventStore events;
     private final BoardUpdates updates;
-    private final AccountSessions sessions;
 
-    BoardUpdatesController(BoardEventStore events, BoardUpdates updates, AccountSessions sessions) {
+    BoardUpdatesController(BoardEventStore events, BoardUpdates updates) {
         this.events = events;
         this.updates = updates;
-        this.sessions = sessions;
     }
 
     @GetMapping(path = "/boards/{boardId}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     @Operation(summary = "Subscribe to board updates",
-            description = "Streams ready, StrokeAdded, and BoardCleared events on this instance for up to five minutes. "
+            description = "Streams ready, StrokeAdded, and BoardCleared events for up to five minutes, subject to JWT expiry and board membership. "
                     + "Use the catch-up endpoint to recover committed events after the last applied sequence.",
             responses = {
                 @ApiResponse(responseCode = "200", description = "Server-sent events with the board sequence as the event ID.",
@@ -65,7 +63,7 @@ class BoardUpdatesController {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Board membership required");
         }
 
-        return updates.subscribe(boardId, () -> sessions.active(caller)
+        return updates.subscribe(boardId, () -> !caller.isExpired()
                 && events.findBoardMembership(boardId, caller.getName()).orElse(false));
     }
 }

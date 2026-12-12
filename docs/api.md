@@ -21,9 +21,9 @@ Board requests use the `WB_ACCESS` cookie. An owner or editor can read, subscrib
 | `POST /auth/login` | `204` and access and refresh cookies for valid credentials, `401` for rejected credentials |
 | `GET /auth/me` | `200` and `{"username":"maya"}` for a valid session, `401` otherwise |
 | `POST /auth/refresh` | `204` and a new pair, `401` for an expired, revoked, invalid, or reused refresh token |
-| `POST /auth/logout` | `204`, revoke the current login and expire its authentication cookies |
+| `POST /auth/logout` | `204`, revoke refresh for the current login and expire its authentication cookies |
 
-All account and board POSTs require the CSRF cookie and matching header. Register and login take JSON with `username` and `password`. Refresh and logout use cookies and take an empty body. In the examples, `board.cookies` holds Maya's cookies and `lee.cookies` holds Lee's cookies, created with separate logins.
+All account and board POSTs require the CSRF cookie and matching header. Register and login take JSON with `username` and `password`. Refresh and logout use cookies and take an empty body. A copied access JWT can remain usable until its ten-minute expiry even after logout or refresh reuse. In the examples, `board.cookies` holds Maya's cookies and `lee.cookies` holds Lee's cookies, created with separate logins.
 
 To sign in from curl, obtain the cookie and copy the `X-CSRF-TOKEN` response value into `CSRF_TOKEN`. Send your local login JSON on stdin. Use the same cookie jar for reads and writes.
 
@@ -96,7 +96,7 @@ After the example stroke is saved, requesting the same URL with `?atSequence=1` 
 | Status | Condition |
 | --- | --- |
 | `400` | The board ID is malformed or `atSequence` is empty, negative, or outside the signed 64-bit integer format or range. |
-| `401` | The access cookie is missing, expired, invalid, or revoked. |
+| `401` | The access cookie is missing, expired, or invalid. |
 | `403` | The caller lacks membership on an existing board. |
 | `404` | The board is unknown, or the requested sequence is above the head of a board the caller can read. |
 
@@ -125,7 +125,7 @@ The response is `201 Created` with an `X-CSRF-TOKEN` header and the committed bo
 | Status | Condition |
 | --- | --- |
 | `400` | The board ID, stroke body, or idempotency key is invalid. |
-| `401` | The access cookie is missing, expired, invalid, or revoked and the CSRF check passes. |
+| `401` | The access cookie is missing, expired, or invalid and the CSRF check passes. |
 | `403` | The CSRF check fails, or the caller lacks owner or editor access on an existing board. |
 | `404` | The board is unknown. |
 | `409` | The same user and board already used this key for a different board action. |
@@ -148,7 +148,7 @@ The response is `201 Created` with an `X-CSRF-TOKEN` header and the committed se
 | Status | Condition |
 | --- | --- |
 | `400` | The board ID or key is invalid, or the key is missing. |
-| `401` | The access cookie is missing, expired, invalid, or revoked and the CSRF check passes. |
+| `401` | The access cookie is missing, expired, or invalid and the CSRF check passes. |
 | `403` | The CSRF check fails, or the caller lacks owner or editor access on an existing board. |
 | `404` | The board is unknown. |
 | `409` | The same user and board already used this key for a different board action. |
@@ -177,7 +177,7 @@ A repeated fork request can create a second child, including when the first resp
 | Status | Condition |
 | --- | --- |
 | `400` | The board ID or request body is invalid, including a missing, negative, fractional, or out-of-range `atSequence`. |
-| `401` | The access cookie is missing, expired, invalid, or revoked and the CSRF check passes. |
+| `401` | The access cookie is missing, expired, or invalid and the CSRF check passes. |
 | `403` | The CSRF check fails, or the caller lacks owner or editor access on an existing board. |
 | `404` | The board is unknown, or the requested sequence is above the head of a board the caller can fork. |
 
@@ -208,7 +208,7 @@ A successful catch-up read returns the current `X-BOARD-ROLE`, even for an empty
 | Status | Condition |
 | --- | --- |
 | `400` | The board ID is malformed, or the cursor is missing, malformed, negative, or outside the signed 64-bit integer range. |
-| `401` | The access cookie is missing, expired, invalid, or revoked. |
+| `401` | The access cookie is missing, expired, or invalid. |
 | `403` | The caller lacks membership on an existing board. |
 | `404` | The board is unknown, or the cursor exceeds the head of an accessible board. |
 
@@ -238,12 +238,12 @@ event:BoardCleared
 data:{}
 ```
 
-The stream lasts up to five minutes and closes when the access token expires, its session is revoked, or board membership is removed. Authorization is checked before forwarding a notice and periodically while idle. Local mode delivers notices committed on the connected instance. In Redis mode, the connected instance forwards notices for the board from all instances sharing the Redis channel. After reconnecting, the Java watcher and browser use the catch-up endpoint from their last applied cursor.
+The stream lasts up to five minutes and closes when an authorization check sees an expired access JWT or removed board membership. Authorization is checked before forwarding a notice and periodically while idle. Local mode delivers notices committed on the connected instance. In Redis mode, the connected instance forwards notices for the board from all instances sharing the Redis channel. After reconnecting, the Java watcher and browser use the catch-up endpoint from their last applied cursor.
 
 | Status | Condition |
 | --- | --- |
 | `400` | The board ID is malformed. |
-| `401` | The access cookie is missing, expired, invalid, or revoked. |
+| `401` | The access cookie is missing, expired, or invalid. |
 | `403` | The caller lacks membership on an existing board. |
 | `404` | The board is unknown. |
 

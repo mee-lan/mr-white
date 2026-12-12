@@ -76,7 +76,7 @@ class AccountLifecycleTest {
     }
 
     @Test
-    void refreshSurvivesAccessExpiryAndReplayRevokesTheWholeSession() throws Exception {
+    void refreshSurvivesAccessExpiryAndReplayRevokesRenewal() throws Exception {
         try (HttpClient client = HttpClient.newHttpClient()) {
             var csrf = csrf(client);
             var first = registerAndLogin(client, csrf);
@@ -93,7 +93,7 @@ class AccountLifecycleTest {
             assertThat(me(client, secondAccess).statusCode()).isEqualTo(200);
             assertThat(call(client, csrf, "/refresh", original, HttpRequest.BodyPublishers.noBody()).statusCode())
                     .isEqualTo(401);
-            assertThat(me(client, secondAccess).statusCode()).isEqualTo(401);
+            assertThat(me(client, secondAccess).statusCode()).isEqualTo(200);
             assertThat(call(client, csrf, "/refresh", successor, HttpRequest.BodyPublishers.noBody()).statusCode())
                     .isEqualTo(401);
         }
@@ -111,7 +111,9 @@ class AccountLifecycleTest {
             var results = List.of(a.get(5, TimeUnit.SECONDS), b.get(5, TimeUnit.SECONDS));
             assertThat(results.stream().map(HttpResponse::statusCode)).containsExactlyInAnyOrder(204, 401);
             var winner = results.stream().filter(result -> result.statusCode() == 204).findFirst().orElseThrow();
-            assertThat(me(client, cookie(winner, "WB_ACCESS")).statusCode()).isEqualTo(401);
+            assertThat(me(client, cookie(winner, "WB_ACCESS")).statusCode()).isEqualTo(200);
+            assertThat(call(client, csrf, "/refresh", cookie(winner, "WB_REFRESH"), HttpRequest.BodyPublishers.noBody())
+                    .statusCode()).isEqualTo(401);
             assertThat(jdbc.queryForObject("""
                     SELECT count(*) FROM whiteboard.refresh_tokens
                     WHERE session_id = (SELECT session_id FROM whiteboard.refresh_tokens WHERE digest = sha256(?::bytea))
@@ -120,7 +122,7 @@ class AccountLifecycleTest {
     }
 
     @Test
-    void expiredRefreshAndLogoutWithoutAnAccessCookieDenyFurtherUse() throws Exception {
+    void logoutWithoutAnAccessCookieRevokesRefreshButLeavesTheJwtValid() throws Exception {
         try (HttpClient client = HttpClient.newHttpClient()) {
             var csrf = csrf(client);
             var expired = registerAndLogin(client, csrf);
@@ -138,7 +140,7 @@ class AccountLifecycleTest {
             assertThat(logout.statusCode()).isEqualTo(204);
             assertThat(logout.headers().allValues("Set-Cookie")).hasSize(2)
                     .allSatisfy(cookie -> assertThat(cookie).contains("Max-Age=0"));
-            assertThat(me(client, cookie(active, "WB_ACCESS")).statusCode()).isEqualTo(401);
+            assertThat(me(client, cookie(active, "WB_ACCESS")).statusCode()).isEqualTo(200);
             assertThat(call(client, csrf, "/refresh", nextRefresh, HttpRequest.BodyPublishers.noBody()).statusCode())
                     .isEqualTo(401);
         }

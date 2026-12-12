@@ -680,7 +680,7 @@ test('pans without saving, draws at the transformed coordinates, and carries the
     await page.getByRole('button', { name: /^Version 1,/ }).click();
     await expect(drawing).toHaveAccessibleName('Whiteboard drawing, 1 stroke');
     await expect.poll(() => inkAt(drawing, 430, 350)).toBeGreaterThan(0);
-    expect(await inkAt(drawing, 430, 390)).toBe(0);
+    await expect.poll(() => inkAt(drawing, 430, 390)).toBe(0);
     await drag(page, [400, 550], [450, 550]);
     await page.getByRole('button', { name: 'Return to live' }).click();
     await expect.poll(() => inkAt(drawing, 480, 390)).toBeGreaterThan(0);
@@ -991,6 +991,12 @@ test('signs in on a workspace URL and returns there after authentication', async
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Pen', exact: true })).toBeEnabled();
   await expect(page).toHaveURL(new RegExp(`/workspace/${boardId}$`));
+
+  await page.locator('summary').filter({ hasText: 'Menu' }).click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await expect(page.getByRole('img', { name: /Whiteboard drawing/ })).toHaveCount(0);
+  expect((await page.request.get('/auth/me')).status()).toBe(401);
 });
 
 test('creates and lists a board, accepts a username invite, and applies live access changes', async ({ browser, baseURL }) => {

@@ -66,6 +66,10 @@ If Lee views version 1 while live catch-up reaches version 105, History still sh
 
 A save receipt tells Maya which committed sequence belongs to her queued stroke. Applying that event and removing its optimistic copy in the same state update prevents double drawing. If the receipt is lost, the browser hides the uncertain preview until a retry with the original key returns the sequence. Identical stroke geometry can belong to two independent saves. [Browser recovery decision](adr/0007-recover-from-the-board-event-log.md#browser-integration)
 
+## Revoke renewal across instances
+
+Lee's access JWT names his account and one login session. B verifies its signature and expiry locally. When A signs Lee out, PostgreSQL blocks renewal on both instances, and his browser clears its cookies. A copied access JWT remains usable until its original expiry. Refresh spends the previous credential and writes its replacement in one transaction so reuse can revoke further renewal. [JWT and logout walkthrough](learning/p06-m01-jwt-sessions/README.md)
+
 ## Test the boundary that can fail
 
 The web startup test checks that Spring can start an HTTP server. The PostgreSQL startup test uses Testcontainers to start a fresh database, then checks that Flyway applied `V1` and created the `whiteboard` schema. Use the second test when the question is whether the app starts against an empty PostgreSQL database.
