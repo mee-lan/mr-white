@@ -43,9 +43,17 @@ Undo and redo append compensating events under the board lock. The server recons
 
 The catch-up endpoint reads membership, the committed head, and up to 100 ordered events from one PostgreSQL statement snapshot. The Java watcher and browser request catch-up on SSE readiness, notices, and a two-second periodic check. The browser starts at the sequence represented by its initial full board read. It shares one read/write order for CSRF and reconciliation, applies each contiguous page to the live cache, and retains the cursor when the stream reconnects. An open stream checks JWT expiry and board membership before notices and periodically while idle. A catch-up read returns the current board role, plus a CSRF header token when the caller already has a CSRF cookie. [Durable catch-up decision](adr/0007-recover-from-the-board-event-log.md)
 
+## Presence socket and lease lifecycle
+
+In the Redis profile, a board-scoped WebSocket validates the same-origin upgrade, the access JWT, and current PostgreSQL membership. The handler binds the socket to the board, account, and login session. A join opens or resumes a Redis lease, heartbeats renew it, and an explicit leave releases it if the socket still owns the current generation. A transport disconnect leaves the lease eligible for takeover by the same login on another app instance.
+
+Cursor messages are coalesced per socket and applied to Redis after the board batch checks current membership. Instances publish board UUIDs on `whiteboard:local:presence-notices` by default. The listener marks the board for refresh, and each serving instance also reconciles every five seconds from Redis. Before dispatch, a board-level PostgreSQL lookup filters both senders and recipients. Leases and their connection generations keep stale sockets from receiving further snapshots. A complete snapshot can replace any pending snapshot for that socket. A bounded presence worker pool handles snapshot sends. [Presence API](api.md#open-a-presence-websocket) · [Presence decision](adr/0014-separate-ephemeral-presence-from-durable-collaboration.md)
+
+The browser starts the presence session after an authorized board read advertises the feature. It publishes primary pointer positions in world coordinates and projects remote positions through the local camera for a separate overlay. The roster renders one row per account and each tab can show a separate cursor. Selecting History ends participation for that tab while durable catch-up continues. Returning Live joins again and waits for a fresh snapshot. A closed or silent presence socket clears stale presence and retries independently of the drawing session. [Workspace design](design/workspace.md#live-presence)
+
 ## Build and operation boundaries
 
-Compose starts PostgreSQL by default and offers an optional Redis profile. The PR workflow defines the Maven tests and Checkstyle job and a separate browser job that builds the frontend and exercises Spring with Playwright Chromium and disposable PostgreSQL. Browser checks can also run locally through the Vite proxy. Full application images, staging, backups, and rollback are Phase 10 work. [CI workflow](../.github/workflows/ci.yml) · [P04-M04 evidence](phases/04-browser-workspace.md#p04-m04)
+Compose starts PostgreSQL by default and offers an optional Redis profile. The PR workflow defines the Maven tests and Checkstyle job and a separate browser job that builds the frontend and exercises Spring with Playwright Chromium, disposable PostgreSQL, and disposable Redis. Browser checks can also run locally through the Vite proxy or with PostgreSQL only. Full application images, staging, backups, and rollback are Phase 10 work. [CI workflow](../.github/workflows/ci.yml) · [Browser verification](../frontend/README.md#verify-the-browser-flow)
 
 ## Decision index
 
@@ -61,5 +69,7 @@ Compose starts PostgreSQL by default and offers an optional Redis profile. The P
 - [ADR 0010](adr/0010-own-boards-and-redeem-invitations.md) records ownership, legacy assignment, and invitation acceptance.
 - [ADR 0011](adr/0011-identify-and-replay-board-objects.md) records stable object identities, event versions, and move/delete ordering.
 - [ADR 0012](adr/0012-canvas-gestures-and-camera-zoom.md) records drawing gestures, ordered edits, and camera zoom.
+- [ADR 0013](adr/0013-compensate-board-actions-per-user.md) records per-user compensation and Activity attribution.
+- [ADR 0014](adr/0014-separate-ephemeral-presence-from-durable-collaboration.md) records the hybrid presence design.
 
 See the [API reference](api.md) for wire details and the [learning notes](learning-notes.md) for transaction, retry, and replay examples.

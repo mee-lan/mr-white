@@ -20,6 +20,9 @@ const shapeReplayBoardId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 const toolEditBoardId = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
 const zoomBoardId = '01234567-89ab-4cde-8fab-0123456789ab';
 const undoBoardId = '11234567-89ab-4cde-8fab-0123456789ab';
+const presenceBoardId = '21234567-89ab-4cde-8fab-0123456789ab';
+const presenceTabsBoardId = '31234567-89ab-4cde-8fab-0123456789ab';
+const presenceOutageBoardId = '41234567-89ab-4cde-8fab-0123456789ab';
 
 function runFixtureSql(sql: string) {
   const database = process.env.WHITEBOARD_E2E_DB;
@@ -50,7 +53,8 @@ test.beforeAll(() => {
       INSERT INTO whiteboard.boards (id) VALUES ('${boardId}'), ('${touchBoardId}'), ('${historyBoardId}'),
         ('${queueBoardId}'), ('${edgeBoardId}'), ('${panBoardId}'), ('${touchPanBoardId}'), ('${clearBoardId}'),
         ('${forkBoardId}'), ('${sharedBoardId}'), ('${recoveryBoardId}'), ('${reconnectBoardId}'), ('${accessBoardId}'),
-        ('${shapeReplayBoardId}'), ('${toolEditBoardId}'), ('${zoomBoardId}'), ('${undoBoardId}')
+        ('${shapeReplayBoardId}'), ('${toolEditBoardId}'), ('${zoomBoardId}'), ('${undoBoardId}'),
+        ('${presenceBoardId}'), ('${presenceTabsBoardId}'), ('${presenceOutageBoardId}')
       ON CONFLICT DO NOTHING;
       UPDATE whiteboard.boards SET name = 'Workshop board' WHERE id = '${boardId}';
       INSERT INTO whiteboard.board_memberships (board_id, account_id, role)
@@ -68,10 +72,173 @@ test.beforeAll(() => {
              ('${shapeReplayBoardId}', 'maya', 'EDITOR'), ('${shapeReplayBoardId}', 'lee', 'VIEWER'),
              ('${toolEditBoardId}', 'maya', 'EDITOR'), ('${toolEditBoardId}', 'lee', 'EDITOR'),
              ('${zoomBoardId}', 'maya', 'EDITOR'), ('${zoomBoardId}', 'lee', 'VIEWER'),
-             ('${undoBoardId}', 'maya', 'EDITOR'), ('${undoBoardId}', 'lee', 'VIEWER'))
+             ('${undoBoardId}', 'maya', 'EDITOR'), ('${undoBoardId}', 'lee', 'VIEWER'),
+             ('${presenceBoardId}', 'maya', 'EDITOR'), ('${presenceBoardId}', 'lee', 'VIEWER'),
+             ('${presenceTabsBoardId}', 'maya', 'EDITOR'), ('${presenceTabsBoardId}', 'lee', 'VIEWER'),
+             ('${presenceOutageBoardId}', 'maya', 'EDITOR'), ('${presenceOutageBoardId}', 'lee', 'VIEWER'))
       AS fixture(board_id, username, role)
       JOIN whiteboard.accounts account ON account.username = fixture.username ON CONFLICT DO NOTHING;
   `);
+});
+
+test('hides the live roster and cursors in History and restores them on return to live', async ({ browser, baseURL }) => {
+  test.skip(!process.env.WHITEBOARD_E2E_REDIS, 'Presence requires Redis');
+  const editor = await accountContext(browser, 'maya', { baseURL, viewport: { width: 1440, height: 900 } });
+  const viewer = await accountContext(browser, 'lee', { baseURL, viewport: { width: 390, height: 844 } });
+  try {
+    const maya = await editor.newPage();
+    const lee = await viewer.newPage();
+    const path = `/workspace/${presenceBoardId}`;
+    await Promise.all([maya.goto(path), lee.goto(path)]);
+    const mayaRoster = maya.getByRole('region', { name: 'Live collaborators' });
+    const leeRoster = lee.getByRole('region', { name: 'Live collaborators' });
+    const mayaCursor = lee.getByTestId('presence-cursor').filter({ hasText: 'maya' });
+    await expect(leeRoster.getByText('maya', { exact: true })).toBeVisible();
+    await expect(mayaRoster.getByText('lee', { exact: true })).toBeVisible();
+
+    await drag(maya, [500, 370], [560, 370]);
+    await expect(lee.getByRole('button', { name: 'Live, version 1' })).toBeVisible();
+    await lee.getByRole('button', { name: 'Zoom in', exact: true }).click();
+    await maya.mouse.move(540, 405);
+    await expect(mayaCursor).toBeVisible();
+    await expect.poll(() => mayaCursor.evaluate(element => parseFloat(element.style.left))).toBeCloseTo(134.0625, 1);
+    await expect.poll(() => mayaCursor.evaluate(element => parseFloat(element.style.top))).toBeCloseTo(406.765625, 1);
+    const canvas = lee.getByRole('region', { name: 'Whiteboard canvas' });
+    await canvas.press('ArrowRight');
+    await expect.poll(() => mayaCursor.evaluate(element => parseFloat(element.style.left))).toBeCloseTo(54.0625, 1);
+    await canvas.press('ArrowLeft');
+
+    await lee.getByRole('button', { name: 'Open History' }).click();
+    await lee.getByRole('button', { name: /^Version 0,/ }).click();
+    await expect(lee.getByRole('img', { name: 'Whiteboard drawing, 0 strokes' })).toBeVisible();
+    await expect(leeRoster).toHaveCount(0);
+    await expect(mayaCursor).toHaveCount(0);
+    await expect(mayaRoster.getByText('lee', { exact: true })).toHaveCount(0);
+    await drag(maya, [600, 390], [660, 390]);
+    await expect(maya.getByRole('button', { name: 'Live, version 2' })).toBeVisible();
+    await expect(lee.getByRole('img', { name: 'Whiteboard drawing, 0 strokes' })).toBeVisible();
+    await expect(mayaCursor).toHaveCount(0);
+
+    await lee.getByRole('button', { name: /Return to live/i }).click();
+    await expect(lee.getByRole('img', { name: 'Whiteboard drawing, 2 strokes' })).toBeVisible();
+    await expect(leeRoster.getByText('maya', { exact: true })).toBeVisible();
+    await expect(mayaRoster.getByText('lee', { exact: true })).toBeVisible();
+    await maya.mouse.move(550, 410);
+    await expect.poll(() => mayaCursor.evaluate(element => parseFloat(element.style.left))).toBeCloseTo(137.4479, 1);
+    const saved = await viewer.request.get(`/boards/${presenceBoardId}`);
+    expect(saved.headers()['x-board-presence']).toBe('true');
+    expect((await saved.json()).headSequence).toBe(2);
+    const activity = await (await viewer.request.get(`/boards/${presenceBoardId}/activity`)).json();
+    expect(activity.entries.map((entry: { type: string }) => entry.type)).toEqual(['StrokeAdded', 'StrokeAdded']);
+
+    await maya.getByRole('button', { name: 'Open History' }).click();
+    await maya.getByRole('button', { name: /^Version 1,/ }).click();
+    await maya.getByRole('button', { name: 'Fork this version' }).click();
+    await Promise.all([
+      maya.waitForURL(url => url.pathname.startsWith('/workspace/') && url.pathname !== path),
+      maya.getByRole('dialog', { name: 'Fork this version?' }).getByRole('button', { name: 'Create fork' }).click(),
+    ]);
+    await expect(mayaRoster.getByRole('listitem')).toHaveText(['maya']);
+    await expect(leeRoster.getByRole('listitem')).toHaveText(['lee']);
+    await expect(mayaCursor).toHaveCount(0);
+  } finally {
+    await Promise.all([editor.close(), viewer.close()]);
+  }
+});
+
+test('groups tabs by account and a viewer touch cursor clears on release', async ({ browser, baseURL }) => {
+  test.skip(!process.env.WHITEBOARD_E2E_REDIS, 'Presence requires Redis');
+  const editor = await accountContext(browser, 'maya', { baseURL, viewport: { width: 1440, height: 900 } });
+  const viewer = await accountContext(browser, 'lee', { baseURL, viewport: { width: 390, height: 844 }, hasTouch: true });
+  try {
+    const maya = await editor.newPage();
+    const second = await editor.newPage();
+    const lee = await viewer.newPage();
+    const path = `/workspace/${presenceTabsBoardId}`;
+    await Promise.all([maya.goto(path), second.goto(path), lee.goto(path)]);
+    const roster = lee.getByRole('region', { name: 'Live collaborators' });
+    await expect(roster.getByRole('listitem')).toHaveCount(2);
+    await expect(roster.getByText('maya', { exact: true })).toHaveCount(1);
+    await expect(second.getByRole('region', { name: 'Live collaborators' }).getByText('lee', { exact: true })).toBeVisible();
+
+    await maya.mouse.move(500, 380);
+    await second.mouse.move(650, 480);
+    const mayaCursors = lee.getByTestId('presence-cursor').filter({ hasText: 'maya' });
+    await expect(mayaCursors).toHaveCount(2);
+    await expect(maya.getByTestId('presence-cursor').filter({ hasText: 'maya' })).toHaveCount(1);
+    // Moving onto the floating header leaves the canvas and clears only that tab's cursor.
+    await second.mouse.move(400, 45);
+    await expect(mayaCursors).toHaveCount(1);
+    await expect(roster.getByText('maya', { exact: true })).toBeVisible();
+
+    const touch = await viewer.newCDPSession(lee);
+    const leeCursor = maya.getByTestId('presence-cursor').filter({ hasText: 'lee' });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 200, y: 435 }] });
+    await expect(leeCursor).toBeVisible();
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect(leeCursor).toHaveCount(0);
+    expect((await (await viewer.request.get(`/boards/${presenceTabsBoardId}`)).json()).headSequence).toBe(0);
+  } finally {
+    await Promise.all([editor.close(), viewer.close()]);
+  }
+});
+
+test('clears presence during a Redis state outage and rejoins after recovery', async ({ browser, baseURL }) => {
+  test.skip(!process.env.WHITEBOARD_E2E_REDIS, 'Presence requires Redis');
+  const editor = await accountContext(browser, 'maya', { baseURL, viewport: { width: 1440, height: 900 } });
+  const viewer = await accountContext(browser, 'lee', { baseURL, viewport: { width: 1440, height: 900 } });
+  const redis = process.env.WHITEBOARD_E2E_REDIS;
+  if (!redis) throw new Error('Run this test with the disposable services from npm run test:e2e.');
+  const permissions = (permission: '+' | '-') => {
+    return execFileSync('docker', ['exec', redis, 'redis-cli', 'ACL', 'SETUSER', 'default',
+      `${permission}eval`, `${permission}evalsha`, `${permission}publish`], { encoding: 'utf8' }).trim();
+  };
+  try {
+    const maya = await editor.newPage();
+    const lee = await viewer.newPage();
+    const path = `/workspace/${presenceOutageBoardId}`;
+    await Promise.all([maya.goto(path), lee.goto(path)]);
+    const roster = lee.getByRole('region', { name: 'Live collaborators' });
+    await expect(roster.getByText('maya', { exact: true })).toBeVisible();
+    await maya.mouse.move(480, 370);
+    const cursor = lee.getByTestId('presence-cursor').filter({ hasText: 'maya' });
+    await expect(cursor).toBeVisible();
+
+    expect(permissions('-')).toBe('OK');
+    await expect(roster.getByRole('status')).toHaveText('Presence temporarily unavailable.', { timeout: 8000 });
+    await expect(cursor).toHaveCount(0);
+    await expect(roster.getByText('maya', { exact: true })).toHaveCount(0);
+    await drag(maya, [640, 440], [700, 440]);
+    await expect(lee.getByRole('img', { name: 'Whiteboard drawing, 1 stroke' })).toBeVisible();
+
+    expect(permissions('+')).toBe('OK');
+    await expect(roster.getByText('maya', { exact: true })).toBeVisible({ timeout: 8000 });
+    await expect(maya.getByRole('region', { name: 'Live collaborators' }).getByText('lee', { exact: true })).toBeVisible();
+    await maya.mouse.move(500, 380);
+    await expect(cursor).toBeVisible();
+  } finally {
+    permissions('+');
+    await Promise.all([editor.close(), viewer.close()]);
+  }
+});
+
+test('keeps presence disabled in PostgreSQL-only mode while drawing works', async ({ browser, baseURL }) => {
+  test.skip(!!process.env.WHITEBOARD_E2E_REDIS, 'Run with WHITEBOARD_E2E_PRESENCE=0');
+  const editor = await accountContext(browser, 'maya', { baseURL });
+  try {
+    const page = await editor.newPage();
+    const sockets: string[] = [];
+    page.on('websocket', socket => sockets.push(socket.url()));
+    await page.goto(`/workspace/${presenceBoardId}`);
+    const response = await editor.request.get(`/boards/${presenceBoardId}`);
+    expect(response.headers()['x-board-presence']).toBe('false');
+    await drag(page, [500, 360], [560, 360]);
+    await expect(page.getByRole('button', { name: 'Live, version 1' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Live collaborators' })).toHaveCount(0);
+    expect(sockets).toEqual([]);
+  } finally {
+    await editor.close();
+  }
 });
 
 test('history stays pinned as live advances and Return to live restores the latest board', async ({ browser, baseURL }, testInfo) => {

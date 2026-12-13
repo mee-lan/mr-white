@@ -17,6 +17,15 @@ The [Workspace page](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Tr
 - **Sketch study** is a sample existing child in Figma. Parent History needs data about children the caller can see before it can draw their branch lanes. The planned board response provides parent lineage on the child. Use the single parent rail when visible child lineage is unavailable and review any additional API work during implementation planning.
 - Keep the board identity and actionable recovery cues visible. During replay, show **Return to live** and a plain clock with a dot when a newer known version exists. Use the arrow-clock to open History, the eye to indicate viewer permissions, and a live dot for the live state. Give each icon an accessible name. Show exact versions, viewer permissions, and optional details on hover, keyboard focus, and tap. Reveal the full child-board name when truncated. Use dialog focus containment and restore focus on dismissal. Version navigation needs arrow keys, Home and End, and explicit selection.
 
+## Live presence
+
+- Place the **Live collaborators** roster below the left edge of the workspace header, opposite the History and recovery panels. Use the existing frost surface and compact metadata type. Keep a single row per account and allow longer rosters to scroll. Keep names readable at the narrow width.
+- Show a small labeled marker for each remote tab on the drawing surface. Keep labels at a constant screen size and use the same camera offset and scale as the drawing. Ignore the markers in pointer hit testing and screen-reader navigation. The roster supplies collaborator names to assistive technology.
+- Owners, editors, and viewers share pointers while viewing Live. Clear a pointer on canvas exit, touch end, or cancellation. Selecting a History version hides the roster and cursor overlay and ends that tab's presence lease. Merely opening the History panel leaves the live view active. **Return to live** rejoins and renders the new snapshot. A fork shows collaborators on the child board.
+- Clear stale presence when delivery is unavailable and use a short status within the roster. In PostgreSQL-only mode the workspace omits this feature. Presence does not advance the board version or change the drawing or History selection.
+
+These presence states extend the browser workspace. The linked Figma matrix represents the earlier workspace baseline.
+
 ## State and API contract
 
 | User action or state | Browser behavior and server contract |

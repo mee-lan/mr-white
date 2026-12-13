@@ -35,5 +35,6 @@ Open with the project announcement and the durable-stroke demo. Follow with the 
 | — | P07-M01 stable object IDs and drawing replay | System design | [Drawing events devlog](../devlog/2026-12-12-drawing-events.md) | Devlog only | — | — |
 | — | P07-M02 drawing tools and camera zoom | Product milestones | [Drawing tools devlog](../devlog/2026-12-12-drawing-tools.md) | Devlog only | — | — |
 | — | P07-M03 undo, redo, and activity | System design | [Board undo devlog](../devlog/2026-12-12-board-undo.md) | Devlog only | — | — |
+| — | P08-M01 live presence and cursors | System design | [Presence devlog](../devlog/2026-12-14-presence-and-cursors.md) | Devlog only | — | — |
 
 Documentation consolidation is recorded in the [devlog](../devlog/documentation-consolidation.md). Sharing decision is Devlog only.

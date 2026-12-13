@@ -26,3 +26,4 @@ Use the [Build in Public strategy](../build-in-public/strategy.md) at handoff an
 - [Stable object IDs and ordered drawing edits](2026-12-12-drawing-events.md) records move ordering, replay equivalence, and legacy snapshots.
 - [Drawing tools and camera zoom](2026-12-12-drawing-tools.md) records canvas gestures, save recovery, and both zoom anchors.
 - [Per-user undo on a shared board](2026-12-12-board-undo.md) records compensation, the two-editor conflict, and the retry behavior.
+- [Live presence and cursors](2026-12-14-presence-and-cursors.md) records the browser behavior, missed-notice recovery, and stalled-reader check.

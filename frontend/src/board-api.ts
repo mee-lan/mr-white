@@ -71,7 +71,8 @@ export function boardApi(boardId: string, signal: AbortSignal) {
     const value: T = await response.json();
     const role = response.headers.get('X-BOARD-ROLE');
     const currentRole: BoardRole | undefined = role === 'OWNER' || role === 'EDITOR' || role === 'VIEWER' ? role : undefined;
-    return { value, csrf: response.headers.get(csrfHeader), role: currentRole };
+    return { value, csrf: response.headers.get(csrfHeader), role: currentRole,
+      presenceEnabled: response.headers.get('X-BOARD-PRESENCE') === 'true' };
   }
 
   return {

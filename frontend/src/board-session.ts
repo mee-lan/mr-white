@@ -19,6 +19,7 @@ type ForkResult = { kind: 'created'; boardId: string } | { kind: 'rejected' | 'u
 
 export type BoardSessionState = {
   board: Board | null;
+  presenceEnabled: boolean;
   history: HistoryView | null;
   connection: 'connecting' | 'live' | 'reconnecting';
   readError: number | null;
@@ -27,7 +28,8 @@ export type BoardSessionState = {
 };
 
 export const initialBoardState: BoardSessionState = {
-  board: null, history: null, connection: 'connecting', readError: null, editConflict: null, pending: [],
+  board: null, presenceEnabled: false, history: null, connection: 'connecting',
+  readError: null, editConflict: null, pending: [],
 };
 
 export function latestKnownVersion(state: BoardSessionState) {
@@ -190,16 +192,16 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
     };
   }
 
-  function applyLiveBoard(board: Board) {
-    if (board === state.board) return;
-    update({ board, pending: canEdit(board.role) ? reconcile(state.pending, board.displayedSequence) : [] });
+  function applyLiveBoard(board: Board, presenceEnabled = state.presenceEnabled) {
+    if (board === state.board && presenceEnabled === state.presenceEnabled) return;
+    update({ board, presenceEnabled, pending: canEdit(board.role) ? reconcile(state.pending, board.displayedSequence) : [] });
   }
 
   async function readBoard() {
     const response = await api.read();
     if (controller.signal.aborted) return;
     csrf = response.csrf;
-    applyLiveBoard(response.value);
+    applyLiveBoard(response.value, response.presenceEnabled);
     connect();
   }
 
@@ -225,7 +227,8 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
     csrf = null;
     wantsRead = false;
     historyToRead = null;
-    update({ board: null, history: null, pending: [], editConflict: null, readError: status, connection: 'reconnecting' });
+    update({ board: null, presenceEnabled: false, history: null, pending: [], editConflict: null, readError: status,
+      connection: 'reconnecting' });
   }
 
   async function readHistory(selection: HistoryView) {

@@ -20,8 +20,8 @@ Dependencies — Phases 03–06.
 
 | Task | State | Work and deliverable |
 | --- | --- | --- |
-| P07-M01-T01 | review | Approve shape identity, event schemas/versioning, move/delete conflict rules, authorship, and compatibility for existing StrokeAdded events. |
-| P07-M01-T02 | review | Extend replay, snapshots, forks, catch-up, authorization, and idempotency to the approved event types with migration fixtures. |
+| P07-M01-T01 | completed | Approve shape identity, event schemas/versioning, move/delete conflict rules, authorship, and compatibility for existing StrokeAdded events. |
+| P07-M01-T02 | completed | Extend replay, snapshots, forks, catch-up, authorization, and idempotency to the approved event types with migration fixtures. |
 
 **Owner decision on 12 December 2026.** Stable IDs and versioned shape events preserve the earlier stroke contract. The last committed move sets the position. Moves after delete or clear are rejected before a sequence is reserved. Retry lookup runs before object validation. [ADR 0011](../adr/0011-identify-and-replay-board-objects.md)
 
@@ -43,9 +43,9 @@ Dependencies — P07-M01.
 
 | Task | State | Work and deliverable |
 | --- | --- | --- |
-| P07-M02-T01 | review | Create rectangles, ellipses, and text through the canvas and the versioned shape command. |
-| P07-M02-T02 | review | Select the topmost object, move it by dragging, or delete it with a button or the Delete key. The save queue handles lost receipts and competing deletes. |
-| P07-M02-T03 | review | Anchor Ctrl+wheel at the pointer and the zoom buttons at the viewport center. Clamp to 50%–400% of the responsive fit. Reset view restores the camera. Touch pinch zoom is deferred. |
+| P07-M02-T01 | completed | Create rectangles, ellipses, and text through the canvas and the versioned shape command. |
+| P07-M02-T02 | completed | Select the topmost object, move it by dragging, or delete it with a button or the Delete key. The save queue handles lost receipts and competing deletes. |
+| P07-M02-T03 | completed | Anchor Ctrl+wheel at the pointer and the zoom buttons at the viewport center. Clamp to 50%–400% of the responsive fit. Reset view restores the camera. Touch pinch zoom is deferred. |
 
 **Technical approach and trade-offs.** Reuse Konva rendering and established input transforms. Treat edits as immutable events and keep user feedback responsive through the ordered save mechanism.
 
@@ -67,8 +67,8 @@ Dependencies — P07-M01..M02.
 
 | Task | State | Work and deliverable |
 | --- | --- | --- |
-| P07-M03-T01 | review | Approved per-user undo and redo, conflict without skipping, clear as a boundary, and legacy attribution. See ADR 0013. |
-| P07-M03-T02 | review | Implement compensating events, activity history, and browser controls with permission and replay checks. |
+| P07-M03-T01 | completed | Approved per-user undo and redo, conflict without skipping, clear as a boundary, and legacy attribution. See ADR 0013. |
+| P07-M03-T02 | completed | Implement compensating events, activity history, and browser controls with permission and replay checks. |
 
 **Technical approach and trade-offs.** Undo appends compensating events. It preserves the event log and historical versions. Activity identifies actor, action, and time without fabricating authors for legacy rows that lack them.
 
@@ -92,7 +92,7 @@ Excluded — CRDT/OT implementation, per-field conflict resolution, and destruct
 
 ## Decisions and next action
 
-All three Phase 07 milestones are in local review. Integrate Phase 07 before starting the [P08-M01 transport and presence discussion](08-presence-and-cursors.md#p08-m01).
+All three Phase 07 milestones integrated on 12 December 2026 in [PR #22](https://github.com/mee-lan/mr-white/pull/22). GitHub confirmed merge commit [`9046b60`](https://github.com/mee-lan/mr-white/commit/9046b608fff3a19ac29634ba25d64f28ac69951a) on `main` and successful CI for Phase 07 head `9a6e961`. Continue with [P08-M01](08-presence-and-cursors.md#p08-m01).
 
 ## Change record
 
@@ -105,3 +105,4 @@ All three Phase 07 milestones are in local review. Integrate Phase 07 before sta
 | 2026-12-12 | Approve pointer and viewport zoom anchors and defer touch pinch. | [ADR 0012](../adr/0012-canvas-gestures-and-camera-zoom.md) |
 | 2026-12-12 | Approve per-user compensation, clear as a boundary, and conflict without skipping. | [ADR 0013](../adr/0013-compensate-board-actions-per-user.md) |
 | 2026-12-12 | Verify compensation, activity, and replay across the browser and backend suites. | [P07-M03 evidence](#p07-m03) |
+| 2026-12-13 | Verify Phase 07 integration and close its tasks. | [PR #22](https://github.com/mee-lan/mr-white/pull/22) merged at `9046b60`. |

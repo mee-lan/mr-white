@@ -50,7 +50,7 @@ Use `P04-M02` for milestones and `P04-M02-T01` for tasks. Never reuse retired ID
 
 An integrated increment satisfies its acceptance criteria, relevant regression checks, reviewed diff, required CI, and merge. Affected documentation and significant decisions are recorded. There are no concealed failing checks or unverified completion claims. Deployment milestones additionally identify the deployed revision and smoke, restore, or rollback evidence specified by their acceptance criteria.
 
-The pull request workflow defines separate Maven and Chromium jobs. The browser job runs the same frontend build and disposable PostgreSQL suite used for local verification. P04-M04 tracks the first GitHub Actions run of the browser job. [CI workflow](../.github/workflows/ci.yml) · [Browser verification](../frontend/README.md#verify-the-browser-flow)
+The pull request workflow defines separate Maven and Chromium jobs. The browser job runs the same frontend build and disposable PostgreSQL and Redis suite used for local verification. P04-M04 tracks the first GitHub Actions run of the browser job. [CI workflow](../.github/workflows/ci.yml) · [Browser verification](../frontend/README.md#verify-the-browser-flow)
 
 ## Change management
 

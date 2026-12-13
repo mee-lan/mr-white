@@ -200,16 +200,6 @@ class BoardEventStore {
         }, type, payload == null, payload, boardId, username, requestKey);
     }
 
-    Optional<Boolean> findBoardMembership(UUID boardId, String username) {
-        return jdbc.queryForList("""
-                SELECT EXISTS (
-                    SELECT 1 FROM whiteboard.board_memberships membership
-                    WHERE membership.board_id = board.id AND membership.account_id = (SELECT id FROM whiteboard.accounts WHERE username = ?)
-                )
-                FROM whiteboard.boards board WHERE board.id = ?
-                """, Boolean.class, username, boardId).stream().findFirst();
-    }
-
     Optional<EventPage> findEventsAfter(UUID boardId, String username, long afterSequence) {
         // The membership, head, and events all come from one PostgreSQL statement snapshot.
         return jdbc.query("""

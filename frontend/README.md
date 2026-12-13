@@ -89,6 +89,8 @@ Use **Rectangle** or **Ellipse** to drag out a shape. Use **Text** to place a la
 
 Draw as Maya and use **Undo** to remove the stroke. Check that Lee sees the new version. Reload Maya's workspace and use **Redo** to restore it. Open **Menu → Activity** from either account to see the create, undo, and redo entries. Choose the undo version in History to see the board as it was then. [Undo and activity walkthrough](../docs/learning/p07-m03-activity-and-undo/README.md)
 
+To try live presence, use the [Redis profile setup](../README.md#run-two-instances-with-redis-notices) and open the same board as Maya and Lee in separate browser profiles. Move on the board and check that the other window shows a labeled cursor. Select a version in **History**, then choose **Return to live** to see the roster and cursors return. The Vite development proxy also supports WebSocket upgrades on `/boards/**`.
+
 ## Verify the browser flow
 
 From the repository root, install the Playwright Chromium browser and run the tests with JDK 21 and Docker available.
@@ -99,7 +101,7 @@ npm --prefix frontend exec -- playwright install chromium
 npm --prefix frontend run test:e2e
 ```
 
-Set `WHITEBOARD_E2E_BROWSER=chrome` on the test command to use installed Google Chrome. The runner starts disposable PostgreSQL and Spring Boot on port 8085. Isolated browser sessions verify overlapping editor saves, viewer permissions, drawing and panning, pinned and failed history reads, clear, and fork recovery. Set `WHITEBOARD_E2E_BACKEND_PORT` when 8085 is occupied.
+Set `WHITEBOARD_E2E_BROWSER=chrome` on the test command to use installed Google Chrome. The runner starts disposable PostgreSQL, Redis, and Spring Boot on port 8085. Isolated browser sessions verify drawing, History, fork recovery, live presence, and Redis state and notification failure. Set `WHITEBOARD_E2E_BACKEND_PORT` when 8085 is occupied. Set `WHITEBOARD_E2E_PRESENCE=0` to use PostgreSQL only and run the case that verifies drawing works with presence disabled.
 
 Set `WHITEBOARD_E2E_USE_VITE=1` to run the same checks through the Vite development proxy. The default Vite port is 5173. This command uses alternate ports for both servers.
 
@@ -108,4 +110,4 @@ WHITEBOARD_E2E_USE_VITE=1 WHITEBOARD_E2E_BACKEND_PORT=18085 WHITEBOARD_E2E_VITE_
   npm --prefix frontend run test:e2e
 ```
 
-The pull request workflow defines a separate **Browser E2E (Chromium)** job. It installs Playwright's Chromium build and system dependencies, then runs `npm run test:e2e` against Spring and disposable PostgreSQL. On failure, check the job log and the `browser-test-results` artifact for available screenshots and error context. [CI workflow](../.github/workflows/ci.yml) · [Playwright CI setup](https://playwright.dev/docs/ci)
+The pull request workflow defines a separate **Browser E2E (Chromium)** job. It installs Playwright's Chromium build and system dependencies, then runs `npm run test:e2e` against Spring and disposable PostgreSQL and Redis. On failure, check the job log and the `browser-test-results` artifact for available screenshots and error context. [CI workflow](../.github/workflows/ci.yml) · [Playwright CI setup](https://playwright.dev/docs/ci)

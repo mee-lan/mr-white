@@ -5,8 +5,10 @@ import { BoardActivity } from './BoardActivity';
 import { ClearBoardDialog } from './ClearBoardDialog';
 import { ForkBoardDialog, type ForkPhase } from './ForkBoardDialog';
 import { HistoryPanel } from './HistoryPanel';
+import { PresenceRoster } from './PresenceRoster';
 import { WorkspaceIcon } from './WorkspaceIcon';
 import { forkableSequence, initialBoardState, latestKnownVersion, startBoardSession } from './board-session';
+import { startPresence, type PresenceState } from './board-presence';
 import { activateOnTouchEnd } from './touch-activation';
 import eyeDark from './assets/eye-dark.svg';
 import eyeLight from './assets/eye-light.svg';
@@ -53,7 +55,9 @@ export function Workspace({ boardId, accountActions, accountError }: {
   const [clearOpen, setClearOpen] = useState(false);
   const [fork, setFork] = useState<{ sequence: number; phase: ForkPhase } | null>(null);
   const [slowSave, setSlowSave] = useState(false);
+  const [presence, setPresence] = useState<PresenceState>({ phase: 'connecting' });
   const session = useRef<ReturnType<typeof startBoardSession> | null>(null);
+  const presenceSession = useRef<ReturnType<typeof startPresence> | null>(null);
   const historyToggle = useRef<HTMLButtonElement>(null);
   const clearToggle = useRef<HTMLButtonElement>(null);
   const forkToggle = useRef<HTMLButtonElement>(null);
@@ -62,6 +66,10 @@ export function Workspace({ boardId, accountActions, accountError }: {
   const restoreFocus = useRef(false);
   const dark = theme === 'dark';
   const { board, history, pending, connection, readError, editConflict } = state;
+  const livePresence = board !== null && state.presenceEnabled && history === null;
+  const remoteCursors = livePresence && presence.phase === 'ready' ? presence.members.flatMap(member =>
+    member.tabs.flatMap(tab => tab.cursor && tab.cursorId !== presence.ownCursorId
+      ? [{ id: tab.cursorId, name: member.username, point: tab.cursor }] : [])) : [];
   const saveProblem = pending.find(entry => entry.phase === 'failed' || entry.phase === 'unconfirmed');
   const clearPending = pending.some(entry => entry.kind === 'clear');
   const saving = !saveProblem && pending.some(entry => entry.phase === 'queued' || entry.phase === 'saving');
@@ -83,6 +91,19 @@ export function Workspace({ boardId, accountActions, accountError }: {
       session.current = null;
     };
   }, [boardId]);
+
+  useEffect(() => {
+    if (!livePresence) {
+      setPresence({ phase: 'connecting' });
+      return;
+    }
+    const active = startPresence(boardId, setPresence);
+    presenceSession.current = active;
+    return () => {
+      presenceSession.current = null;
+      active.close();
+    };
+  }, [boardId, livePresence]);
 
   useEffect(() => {
     if (!state.history && restoreFocus.current) {
@@ -230,12 +251,15 @@ export function Workspace({ boardId, accountActions, accountError }: {
         </div>
       </header>
       {accountError && <p className="board-hint" role="alert">{accountError}</p>}
+      {livePresence && <PresenceRoster state={presence} />}
 
       {displayed && <BoardCanvas key={boardId} shapes={displayed.shapes}
         pending={history ? [] : pending.filter(entry => entry.kind === 'stroke' || entry.kind === 'shape')
           .filter(entry => !entry.hidePreview)}
         editable={editor && !history && !clearPending && !clearOpen} dark={dark} emptyHint={emptyHint}
         onStroke={stroke => session.current?.save(stroke)} onShapeEdit={edit => session.current?.editShape(edit)}
+        remoteCursors={remoteCursors}
+        onPresencePoint={livePresence ? point => presenceSession.current?.point(point) : undefined}
         onCompensate={direction => session.current?.compensate(direction)}
         canCompensate={board != null && board.headSequence > 0 && pending.length === 0} />}
 

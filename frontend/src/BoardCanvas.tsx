@@ -7,6 +7,7 @@ import 'konva/lib/shapes/Text';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { Circle, Ellipse, Group, Layer, Line, Rect, Stage, Text } from 'react-konva/lib/ReactKonvaCore.js';
 import type { DrawingShape, Point, ShapeEdit, Stroke, UndoDirection } from './board-api';
+import type { PresenceCursor } from './board-presence';
 import { BoardTextDialog } from './BoardTextDialog';
 import { anchorZoom, dragBounds, fromCreation, initialCamera, initialFrame, maxZoom, minZoom, previewDrawing,
   type Bounds, type DrawingPreview } from './drawing-tools';
@@ -31,6 +32,8 @@ type Props = {
   editable: boolean;
   dark: boolean;
   emptyHint?: string;
+  remoteCursors: PresenceCursor[];
+  onPresencePoint?: (point: Point | null) => void;
   onStroke: (stroke: Stroke) => void;
   onShapeEdit: (edit: ShapeEdit) => void;
   onCompensate: (direction: UndoDirection) => void;
@@ -86,7 +89,7 @@ const DrawnObject = memo(function DrawnObject({ shape, listening }: { shape: Dra
 });
 
 export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStroke, onShapeEdit,
-  onCompensate, canCompensate }: Props) {
+  onCompensate, canCompensate, remoteCursors, onPresencePoint }: Props) {
   const surface = useRef<HTMLDivElement>(null);
   const stage = useRef<Konva.Stage>(null);
   const world = useRef<Konva.Group>(null);
@@ -216,6 +219,13 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
     return { x: (point.x - left) / scale, y: (point.y - top) / scale };
   }
 
+  function reportPointer(event: PointerEvent<HTMLDivElement>) {
+    if (!onPresencePoint || !scale || !event.isPrimary) return;
+    const point = pixel(event);
+    const inside = point.x >= 0 && point.y >= 0 && point.x < size.width && point.y < size.height;
+    onPresencePoint(inside ? worldPoint(point) : null);
+  }
+
   function addPoint(point: Point, active: Extract<Gesture, { kind: 'draw' }>) {
     const previous = active.points.at(-1);
     if (previous?.x === point.x && previous.y === point.y) return;
@@ -224,6 +234,7 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
   }
 
   function begin(event: PointerEvent<HTMLDivElement>) {
+    reportPointer(event);
     if (!scale || !event.isPrimary || event.button !== 0 || gesture.current || textPosition) return;
     event.currentTarget.focus({ preventScroll: true });
     const pointerId = event.pointerId;
@@ -262,6 +273,7 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
   }
 
   function move(event: PointerEvent<HTMLDivElement>) {
+    reportPointer(event);
     const active = gesture.current;
     if (active?.pointerId !== event.pointerId) return;
     const point = worldPoint(pixel(event));
@@ -283,6 +295,8 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
   }
 
   function finish(event: PointerEvent<HTMLDivElement>) {
+    if (event.isPrimary && event.pointerType === 'touch') onPresencePoint?.(null);
+    else reportPointer(event);
     const active = gesture.current;
     if (active?.pointerId !== event.pointerId) return;
     const point = worldPoint(pixel(event));
@@ -364,7 +378,11 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
         aria-description={editable ? 'Use arrow keys to pan, Ctrl plus wheel to zoom, and Delete for a selected object.'
           : 'Drag or use arrow keys to pan. Use Ctrl plus wheel to zoom.'}
         tabIndex={0} onKeyDown={navigate} onPointerDown={begin} onPointerMove={move} onPointerUp={finish}
-        onPointerCancel={cancel} onLostPointerCapture={cancel}
+        onPointerLeave={event => { if (event.isPrimary) onPresencePoint?.(null); }}
+        onPointerCancel={event => {
+          if (event.isPrimary) onPresencePoint?.(null);
+          cancel(event);
+        }} onLostPointerCapture={cancel}
         style={{ cursor, backgroundPosition: `${left}px ${top}px`,
           backgroundSize: scale ? `${initialFrame.width * scale}px ${initialFrame.height * scale}px` : undefined }}>
         <div className="canvas-ink" role="img" aria-label={drawingLabel}>
@@ -383,6 +401,14 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
             </Layer>
           </Stage>}
         </div>
+        {scale > 0 && remoteCursors.length > 0 && <div className="presence-overlay" aria-hidden="true">
+          {remoteCursors.map(({ id, name, point }) => (
+            <div key={id} className="presence-cursor" data-testid="presence-cursor"
+              style={{ left: left + point.x * scale, top: top + point.y * scale }}>
+              <span>{name}</span>
+            </div>
+          ))}
+        </div>}
         {hint && !gestureKind && <p className="board-hint">{hint}</p>}
       </div>
       <div className="canvas-controls frost" role="group" aria-label="Canvas controls">
