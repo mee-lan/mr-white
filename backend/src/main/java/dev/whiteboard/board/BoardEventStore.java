@@ -7,6 +7,7 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.UUID;
 
+import dev.whiteboard.operations.OperationalMetrics;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -23,10 +24,14 @@ class BoardEventStore {
 
     private final JdbcTemplate jdbc;
     private final ApplicationEventPublisher publisher;
+    private final BoardWriteLimits limits;
+    private final OperationalMetrics metrics;
 
-    BoardEventStore(JdbcTemplate jdbc, ApplicationEventPublisher publisher) {
+    BoardEventStore(JdbcTemplate jdbc, ApplicationEventPublisher publisher, BoardWriteLimits limits, OperationalMetrics metrics) {
+        this.metrics = metrics;
         this.jdbc = jdbc;
         this.publisher = publisher;
+        this.limits = limits;
     }
 
     @Transactional
@@ -138,9 +143,12 @@ class BoardEventStore {
         if (requestKey != null) {
             OptionalLong prior = findPriorEvent(boardId, username, requestKey, type, payload);
             if (prior.isPresent()) {
+                metrics.retried();
                 return prior;
             }
         }
+
+        limits.admit(boardId, username);
 
         int version = BoardEvent.versionFor(type);
         if (version == 3) {
@@ -247,6 +255,19 @@ class BoardEventStore {
     }
 
     private Optional<BoardRead> read(UUID boardId, String username, Long atSequence, boolean forSnapshot) {
+        long started = System.nanoTime();
+        boolean success = false;
+        try {
+            var result = readDrawing(boardId, username, atSequence, forSnapshot);
+            result.filter(board -> board.role() != null).ifPresent(board -> metrics.replayed(board.eventSequences().size()));
+            success = true;
+            return result;
+        } finally {
+            metrics.finished(OperationalMetrics.Operation.REPLAY, started, success);
+        }
+    }
+
+    private Optional<BoardRead> readDrawing(UUID boardId, String username, Long atSequence, boolean forSnapshot) {
         return jdbc.query("""
                 SELECT membership.role, %s AS board_name, board.last_sequence AS head_sequence, cutoff.sequence AS displayed_sequence,
                     COALESCE(snapshot.sequence, 0) AS snapshot_sequence, clears.sequences AS clear_sequences,

@@ -147,6 +147,65 @@ Run the P5-D1 and P5-D2 failover scenario by itself with the command below, or r
   '-Dtest=CrossInstanceBoardUpdatesTest#watcherRetainsItsCursorAfterInstanceLossAndRetryKeepsTheOriginalSequence' test
 ```
 
+## Configure durable drawing write budgets
+
+The `local` profile enables shared PostgreSQL token buckets for strokes, clear, shape edits, undo, and redo. Other profiles opt in with `whiteboard.limits.enabled=true`; keep all limit settings identical across instances. The first Phase 09 slice is a committed-event budget, not comprehensive request or connection flood protection.
+
+| Property | Initial value | Meaning |
+| --- | --- | --- |
+| `whiteboard.limits.user-per-second` | `20` | Refill per authenticated account across boards |
+| `whiteboard.limits.user-burst` | `40` | Maximum saved account tokens |
+| `whiteboard.limits.board-per-second` | `100` | Refill shared by writers on a board |
+| `whiteboard.limits.board-burst` | `200` | Maximum saved board tokens |
+
+Each new drawing event spends one token from both budgets. Refill uses PostgreSQL time. A `429` response includes `Retry-After` in seconds. Retry with the same idempotency key and unchanged payload after that delay. An already committed matching retry returns its original receipt even when the budgets are empty. The browser retains a rejected action for its existing manual Retry flow; it does not automatically schedule a retry from this header. Limits are provisional until P09-M02 capacity measurements.
+
+Run the boundary checks with Docker and JDK 21:
+
+```sh
+./backend/mvnw -f backend/pom.xml -B \
+  '-Dtest=CrossInstanceBoardUpdatesTest#sharesWriteBudgetsAcrossInstancesWithoutChargingRetriesOrConsumingSequences+boardBudgetRollsBackRefillsAndSerializesCompetingInstances' test
+```
+
+In IntelliJ run those two methods from `CrossInstanceBoardUpdatesTest`. They start isolated PostgreSQL, Redis, and two app instances. [Policy and trade-offs](docs/adr/0015-limit-new-drawing-events-in-postgresql.md)
+
+## Inspect operational metrics locally
+
+Add `observability` to the app profiles, for example `--spring.profiles.active=local,redis,observability`. The optional profile exposes health and Prometheus on **127.0.0.1:9091**, separate from the application port, and formats console logs as JSON. Start the Linux monitoring stack:
+
+```sh
+docker compose -f ops/observability/compose.yaml up -d
+```
+
+Open [Whiteboard operations](http://127.0.0.1:3000/d/whiteboard-operations) or [Prometheus targets](http://127.0.0.1:9090/targets). Both monitoring services bind to loopback. The dashboard permits local anonymous viewing. It is a local operator setup, not a deployment access policy. The stack uses Linux host networking to scrape the management listener; Docker Desktop needs host-network support enabled or a separately reviewed network configuration. Stop it with `docker compose -f ops/observability/compose.yaml down`.
+
+For two apps, keep the first management port at 9091, give the second `--management.server.port=9092`, and add `127.0.0.1:9092` to the target list in `ops/observability/prometheus.yaml`. Restart Prometheus after changing that file. Do not point targets at the HTTP application port or expose the management listener publicly.
+
+The bounded automated dashboard exercise starts disposable PostgreSQL, Redis, two app instances, Prometheus, and Grafana. It commits and retries a stroke, rejects a new write, replays, generates a snapshot, and verifies the provisioned dashboard can query its commit count. It also reads the known rejection and replay timing samples, and checks every dashboard PromQL expression against Prometheus. Run with Docker and JDK 21:
+
+```sh
+./backend/mvnw -f backend/pom.xml -B -Dwhiteboard.verifyDashboard=true \
+  '-Dtest=CrossInstanceBoardUpdatesTest#exportsBoundedOperationalSignalsOnTheManagementPort' verify
+```
+
+In IntelliJ run that method with `-Dwhiteboard.verifyDashboard=true` in VM options. Without the flag it still verifies the real management endpoint, metric content, application-port isolation, and JSON diagnostic fields; it skips starting the two monitoring containers. For a manual demonstration, draw with Maya and Lee, select History, and generate a snapshot. Observe connections, committed events, replay work, and latency panels. Low traffic may leave rate/percentile panels empty until enough scrape samples exist.
+
+| Signal | Definition |
+| --- | --- |
+| `whiteboard.events.committed` | Events observed after commit on the writing instance; rollback and matching retries do not increment it. Resets on restart; PostgreSQL remains the history authority. |
+| `whiteboard.writes.retried` | Matching committed-key lookups, including calls inside an eventual rollback. |
+| `whiteboard.writes.rejected{scope}` | Admission denials, tagged only `user` or `board`; attempts remain counted when the transaction rolls back. |
+| `whiteboard.connections{transport}` | Open SSE subscriptions or presence sockets (including sockets waiting to join). |
+| `whiteboard.operation{operation,outcome}` | Count, elapsed seconds, and fixed histogram buckets for notice publication, SSE send, presence state refresh, presence snapshot send, replay, and snapshot generation. |
+| `whiteboard.replay.rows` | Number of event-tail rows processed per authorized reconstruction. Snapshot objects and clear-boundary rows are excluded. |
+| Spring/Micrometer metrics | HTTP request rates/status/latency, Hikari active/pending/max connections, JVM memory/GC, and process CPU. |
+
+Notice timing covers publication calls. Send timing covers the local send call; it does not include the full queue, commit-to-recipient latency, or browser rendering. Replay timing includes the SQL query and reducer; snapshot timing includes reconstruction and insert. P09-M02 owns end-to-end measurements. Operation failures are separate from committed-event counts: a failed Redis notice leaves the committed event available for catch-up.
+
+Custom metric labels use fixed operation, outcome, scope, and transport values. They contain no board/account IDs, usernames, keys, URLs, credentials, or content. Application failure diagnostics use fixed JSON fields `event`, `operation`, and `outcome`, without attaching exception text or drawing payloads. The observability profile changes the console format for all logs; third-party startup/runtime messages remain outside that application-field contract.
+
+Configuration follows [Spring management ports](https://docs.spring.io/spring-boot/reference/actuator/monitoring.html), [Micrometer histograms](https://docs.micrometer.io/micrometer/reference/concepts/histogram-quantiles.html), and [Grafana provisioning](https://grafana.com/docs/grafana/latest/administration/provisioning/). Fixed histogram buckets support aggregation across instances without averaging client percentiles.
+
 ## Generate a local board snapshot
 
 With the local PostgreSQL service running, use an existing board with at least two committed strokes. Replace `<board-id>` with its UUID. The `snapshot` profile generates one snapshot and runs without an HTTP server.

@@ -20,9 +20,9 @@ Dependencies — P05-M03 and P06-M02.
 
 | Task | State | Work and deliverable |
 | --- | --- | --- |
-| P08-M01-T01 | review | Owner approved transport, lifecycle, ordering, visibility, revocation, delivery limits, and failure behavior. See [ADR 0014](../adr/0014-separate-ephemeral-presence-from-durable-collaboration.md). |
-| P08-M01-T02 | review | Redis leases, authorized WebSockets, cross-instance snapshots, and the browser roster and cursor overlay implemented. |
-| P08-M01-T03 | review | Browser and two-instance acceptance verified locally, including Redis failure, stale leases, mixed traffic, and send deadlines. |
+| P08-M01-T01 | completed | Owner approved transport, lifecycle, ordering, visibility, revocation, delivery limits, and failure behavior. See [ADR 0014](../adr/0014-separate-ephemeral-presence-from-durable-collaboration.md). |
+| P08-M01-T02 | completed | Redis leases, authorized WebSockets, cross-instance snapshots, and the browser roster and cursor overlay implemented. |
+| P08-M01-T03 | completed | Browser and two-instance acceptance verified locally, including Redis failure, stale leases, mixed traffic, and send deadlines. |
 
 **Implementation order.** Begin with a failing lease takeover check against real Redis. Implement atomic generation, ordering, and expiry transitions. Then verify the cookie-authenticated, origin-checked WebSocket, board authorization, and snapshot delivery across two instances. Wire the browser roster and world-coordinate cursors into the live workspace after the backend contract is exercised. Update the wire and setup reference, controller annotations for affected HTTP paths, and workspace design where behavior changes.
 
@@ -80,7 +80,7 @@ Excluded — Voice/video, durable cursor replay, and arbitrary presence history.
 
 ## Decisions and next action
 
-Review the Phase 08 branch and verify integration before marking the milestone completed. Then start [P09-M01 — Limits and operational signals](09-performance-and-resilience.md#p09-m01).
+PR [#23](https://github.com/mee-lan/mr-white/pull/23) merged on 15 December 2026 as `6702f4b365ecd026f5ca6c183b37624ace569e36`. Review found no blocking issues. [CI run 25](https://github.com/mee-lan/mr-white/actions/runs/49146292589) passed both Maven verify and Chromium E2E for head `9e129e9`. These are verified CI results; the full suites were not rerun during merge review. All P08-M01 tasks are integrated. Next: [P09-M01 — Limits and operational signals](09-performance-and-resilience.md#p09-m01).
 
 ## Change record
 
@@ -92,3 +92,4 @@ Review the Phase 08 branch and verify integration before marking the milestone c
 | 2026-12-13 | Verify board authorization and lease lifecycle over WebSocket. | [WebSocket slice](#websocket-authorization-and-lifecycle-evidence) |
 | 2026-12-13 | Verify cross-instance presence snapshots and missed-notice recovery. | [Snapshot slice](#cross-instance-snapshots-and-reconciliation-evidence) |
 | 2026-12-14 | Verify browser presence and mixed-traffic failure behavior and move the milestone to review. | [Milestone verification](#milestone-verification) |
+| 2026-12-15 | Mark P08-M01 completed after review and merge. | PR #23, merge `6702f4b`, and passing Maven/Chromium CI. |

@@ -1,0 +1,19 @@
+# ADR 0015 — Limit new drawing events in PostgreSQL
+
+**Status** — Adopted for the first P09-M01 slice following the owner's 15 December 2026 implementation go-ahead. Initial numeric limits are provisional, not measured capacity claims.
+
+Use shared token buckets keyed by account and by board for new stroke, clear, shape edit, undo, and redo events. Check current authorization and existing idempotency keys first. Then spend one token from each bucket inside the event transaction, before replay validation and sequence allocation. Acquire user and then board budget rows consistently. Existing board locking still orders writes and membership changes. A failed second budget, invalid command, or rollback restores both budgets. A matching committed retry costs no additional token, while conflicting keys retain their 409 response.
+
+PostgreSQL owns both budgets and history. Read its clock after acquiring each bucket lock, refill continuously up to the configured burst, and reject insufficient tokens with HTTP 429 plus Retry-After rounded up to whole seconds. Clock regression cannot add tokens or move the stored refill origin backward. Retry-After is guidance rather than a reservation. Keep policy configuration identical across instances. The initial rates are 20 events/second per account with burst 40, and 100 per board with burst 200. The local profile enables enforcement; other profiles explicitly opt in while operational rollout remains in progress.
+
+This adds database round trips and serializes one account's concurrent writes across boards. Redis would reduce admission work on PostgreSQL but require a new outage guarantee: failing closed would stop durable saves when Redis is down, and failing open would abandon the shared limit. PostgreSQL preserves the existing durable availability model. The first implementation stores at most one budget row per participating account or board; lifecycle cleanup must accompany any future account or board deletion feature.
+
+This limits committed drawing work, not arbitrary request volume. Invalid requests, retries, authentication, reads, management, forks, and connection admission require separate policies if used as abuse protection. Existing presence message and lease limits remain independent. Dashboards and structured diagnostics are included below. Additional endpoint policies remain a separate scope decision. Snapshot scheduling and final capacity budgets remain P09-M02 decisions.
+
+[Phase plan](../phases/09-performance-and-resilience.md#p09-m01) · [Implementation](../../backend/src/main/java/dev/whiteboard/board/BoardWriteLimits.java) · [Two-instance checks](../../backend/src/test/java/dev/whiteboard/board/CrossInstanceBoardUpdatesTest.java)
+
+## Operational signals
+
+The authorized P09-M01 observability slice uses Micrometer with the dependency-managed Prometheus registry and a provisioned Grafana dashboard. Custom labels are limited to fixed operations/outcomes, write-budget scope, and connection transport. Timers publish fixed histogram boundaries for aggregate queries. Commit counts are recorded by the existing after-commit listener on the writer, separate from delivery success. Metrics reset on restart and do not replace durable accounting.
+
+The optional `observability` profile puts management on loopback port 9091 and enables Logstash JSON console output. The local Linux monitoring stack also listens on loopback; deployment authentication and network policy remain Phase 10 work. Application failure diagnostics contain fixed category fields and omit raw exceptions and payloads. No event schema, ordering, retry, or recovery rules change. Local dispatch timing is explicitly separated from P09-M02 end-to-end visibility measurements. [Setup and metric boundaries](../../README.md#inspect-operational-metrics-locally)

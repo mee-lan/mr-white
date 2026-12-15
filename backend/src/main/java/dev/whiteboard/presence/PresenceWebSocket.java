@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+import dev.whiteboard.operations.OperationalMetrics;
 import dev.whiteboard.board.BoardMemberships;
 import dev.whiteboard.presence.PresenceWebSocketConfiguration.Binding;
 import jakarta.websocket.Session;
@@ -40,7 +41,8 @@ final class PresenceWebSocket extends TextWebSocketHandler {
     private final JsonMapper json;
     private final Map<String, PresencePeer> peers = new ConcurrentHashMap<>();
 
-    PresenceWebSocket(BoardMemberships memberships, RedisPresenceLeases leases, PresenceFanout fanout, JsonMapper json) {
+    PresenceWebSocket(BoardMemberships memberships, RedisPresenceLeases leases, PresenceFanout fanout, JsonMapper json, OperationalMetrics metrics) {
+        metrics.connections("presence", peers, Map::size);
         this.memberships = memberships;
         this.leases = leases;
         this.fanout = fanout;

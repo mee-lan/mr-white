@@ -8,7 +8,7 @@ The completion target is a versioned portfolio release deployed to a separate en
 
 ## Start here
 
-[07 — Drawing and history tools](docs/phases/07-drawing-and-history-tools.md) is integrated. [P08-M01 — Ephemeral collaboration](docs/phases/08-presence-and-cursors.md#p08-m01) is in review with local verification complete. [P09-M01 — Limits and operational signals](docs/phases/09-performance-and-resilience.md#p09-m01) follows integration. Task status lives in phase plans. Read the [workflow and Definition of Done](docs/README.md) and the [architecture](docs/architecture.md).
+[07 — Drawing and history tools](docs/phases/07-drawing-and-history-tools.md) is integrated. [P08-M01 — Ephemeral collaboration](docs/phases/08-presence-and-cursors.md#p08-m01) is integrated through PR #23. [P09-M01 — Limits and operational signals](docs/phases/09-performance-and-resilience.md#p09-m01) is ready for review with local verification complete. P09-M02 load and failure measurements follow integration. Task status lives in phase plans. Read the [workflow and Definition of Done](docs/README.md) and the [architecture](docs/architecture.md).
 
 ## Requirements and scope
 

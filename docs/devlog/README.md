@@ -27,3 +27,7 @@ Use the [Build in Public strategy](../build-in-public/strategy.md) at handoff an
 - [Drawing tools and camera zoom](2026-12-12-drawing-tools.md) records canvas gestures, save recovery, and both zoom anchors.
 - [Per-user undo on a shared board](2026-12-12-board-undo.md) records compensation, the two-editor conflict, and the retry behavior.
 - [Live presence and cursors](2026-12-14-presence-and-cursors.md) records the browser behavior, missed-notice recovery, and stalled-reader check.
+
+- [Shared drawing write budgets](2026-12-15-drawing-write-budgets.md) records the first Phase 09 slice and its failing-to-passing two-instance check.
+
+- [Observe commits separately from delivery failures](2026-12-15-operational-signals.md) records the Phase 09 observability slice and reproducible dashboard acceptance exercise.

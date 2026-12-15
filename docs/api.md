@@ -339,3 +339,13 @@ After `joined`, the server sends complete snapshots of the currently authorized 
 ```
 
 An absent or expired position is represented by a null cursor. A position expires after five seconds and can disappear while its tab remains in the roster. Keep only the latest unsent position and pace cursor messages using `cursorHz`. The service coalesces samples, so a move can be skipped when a newer sample supersedes it. Redis notifications prompt fast snapshots. An open socket also reconciles every five seconds and gets current state if a notification was missed. Under a transient Redis or authorization failure the affected socket closes, and a fresh connection receives a new complete snapshot once services recover. [WebSocket integration tests](../backend/src/test/java/dev/whiteboard/board/CrossInstanceBoardUpdatesTest.java)
+
+## Drawing write budget responses
+
+When `whiteboard.limits.enabled=true`, `POST /boards/{boardId}/strokes`, `/clear`, `/shape-edits`, `/undo`, and `/redo` share per-account and per-board token budgets. An exhausted budget returns HTTP `429` with a positive integer `Retry-After` header in seconds. Wait at least that long, obtain a fresh CSRF token if needed, and retry the same intended action with its original key and payload. Another writer may spend available tokens before the retry; the delay is guidance, not a reservation.
+
+Authorization and existing-key lookup happen before admission. A matching committed retry returns its original `201` receipt without spending tokens; a conflicting key still returns `409`. Rejection, invalid edits, and transaction rollback consume no sequence or budget. A revoked viewer cannot use a prior key to bypass authorization. Reads, catch-up, forks, board management, and authentication are outside this first budget policy. Redis notification failure does not undo an accepted save or disable these PostgreSQL-backed limits. [Configuration](../README.md#configure-durable-drawing-write-budgets) · [Decision](adr/0015-limit-new-drawing-events-in-postgresql.md)
+
+## Operator metrics endpoint
+
+With the `observability` profile, `GET http://127.0.0.1:9091/actuator/prometheus` serves Prometheus metrics on a separate management port. It is excluded from the board API and is intended for local operator scraping. The application port does not serve this endpoint in that profile. [Setup, privacy boundaries, and dashboard exercise](../README.md#inspect-operational-metrics-locally)

@@ -163,6 +163,10 @@ class StrokeSaveReloadTest {
                 assertThat(compensation.path("parameters").toString()).contains("Idempotency-Key", CSRF_HEADER);
                 assertThat(Stream.of("201", "403", "409")).allMatch(compensation.path("responses")::has);
             }
+            for (String command : List.of("strokes", "clear", "shape-edits", "undo", "redo")) {
+                assertThat(paths.path("/boards/{boardId}/" + command).path("post")
+                        .at("/responses/429/headers/Retry-After/schema/type").asString()).isEqualTo("integer");
+            }
             JsonNode activity = paths.path("/boards/{boardId}/activity").path("get");
             assertThat(activity.path("parameters").toString()).contains("beforeSequence");
             assertThat(Stream.of("200", "403", "404")).allMatch(activity.path("responses")::has);

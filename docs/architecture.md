@@ -73,3 +73,11 @@ Compose starts PostgreSQL by default and offers an optional Redis profile. The P
 - [ADR 0014](adr/0014-separate-ephemeral-presence-from-durable-collaboration.md) records the hybrid presence design.
 
 See the [API reference](api.md) for wire details and the [learning notes](learning-notes.md) for transaction, retry, and replay examples.
+
+## Durable drawing admission
+
+The first Phase 09 slice uses optional PostgreSQL token buckets for new drawing events, enabled in the local profile. Budgets are shared across app instances and participate in the event transaction, after authorization and existing-key lookup. Rejection returns 429 with Retry-After and rolls back budget changes. Redis outages retain the same durable-write policy. [Policy and limits](adr/0015-limit-new-drawing-events-in-postgresql.md) · [Configuration](../README.md#configure-durable-drawing-write-budgets)
+
+## Operational signals
+
+Micrometer records committed-event counts after commit, matching retries and admission denials, active SSE/presence connections, replay tail work, and server operation timers. Redis publication failures are counted independently of accepted commits. The optional observability profile exposes Prometheus on a separate loopback management listener and enables JSON console diagnostics. A versioned Grafana dashboard queries fixed histograms plus Spring HTTP, pool, and JVM metrics. [Metric definitions and reproduction](../README.md#inspect-operational-metrics-locally)

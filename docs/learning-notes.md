@@ -85,3 +85,7 @@ Springdoc generates OpenAPI from the controllers. The Swagger test verifies that
 ## Run the same build locally and in CI
 
 `./mvnw -B verify` from `backend/` runs the tests and lint checks in both environments. The wrapper selects the project’s Maven version. Java is selected separately, so `./backend/mvnw --version` from the repository root is a quick way to confirm Maven is running on JDK 21.
+
+## Fence reconnects without saving cursor history
+
+When Maya reconnects through B, her lease gets a new connection generation. Delayed updates and cleanup from A cannot change that lease. A separate cursor counter prevents an old move from undoing a newer clear. Redis keeps short-lived state; PostgreSQL history stays unchanged. Full snapshots repair missed notifications at the cost of repeating bounded roster data. [Lease test](../backend/src/test/java/dev/whiteboard/presence/RedisPresenceLeasesTest.java) · [Integrated Phase 08](phases/08-presence-and-cursors.md#p08-m01)

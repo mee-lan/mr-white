@@ -7,6 +7,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 
+import dev.whiteboard.operations.OperationalMetrics;
 import org.springframework.http.MediaType;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -19,8 +20,11 @@ class BoardUpdates {
 
     private final ConcurrentHashMap<UUID, Set<Subscription>> subscribers = new ConcurrentHashMap<>();
     private final JsonMapper json;
+    private final OperationalMetrics metrics;
 
-    BoardUpdates(JsonMapper json) {
+    BoardUpdates(JsonMapper json, OperationalMetrics metrics) {
+        this.metrics = metrics;
+        metrics.connections("sse", subscribers, state -> state.values().stream().mapToInt(Set::size).sum());
         this.json = json;
     }
 
@@ -70,10 +74,15 @@ class BoardUpdates {
         if (!authorized(boardId, subscriber)) {
             return;
         }
+        long started = System.nanoTime();
+        boolean success = false;
         try {
             subscriber.emitter().send(frame);
+            success = true;
         } catch (IOException | IllegalStateException exception) {
             close(boardId, subscriber);
+        } finally {
+            metrics.finished(OperationalMetrics.Operation.SSE_SEND, started, success);
         }
     }
 

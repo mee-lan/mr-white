@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: Whiteboard
+    folder: Whiteboard
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

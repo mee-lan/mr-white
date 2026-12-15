@@ -1,6 +1,8 @@
 package dev.whiteboard.board;
 
 import java.time.Duration;
+import dev.whiteboard.operations.OperationalMetrics;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -87,7 +89,9 @@ class BoardEventStoreTest {
 
             assertThat(legacy.queryForObject("SELECT password_hash FROM whiteboard.accounts WHERE username = 'legacy-reader'",
                     String.class)).isNull();
-            BoardEventStore migrated = new BoardEventStore(legacy, ignored -> { });
+            BoardEventStore migrated = new BoardEventStore(legacy, ignored -> { },
+                    new BoardWriteLimits(legacy, new OperationalMetrics(new SimpleMeterRegistry()), false, 20, 40, 100, 200),
+                    new OperationalMetrics(new SimpleMeterRegistry()));
             assertThat(migrated.findBoardStrokes(board, "legacy-reader", null).orElseThrow().role()).isEqualTo("VIEWER");
             assertThat(migrated.findBoardStrokes(board, "maya", null).orElseThrow().role()).isEqualTo("EDITOR");
             assertThat(migrated.findBoardStrokes(oldFork, "lee", null).orElseThrow().role()).isEqualTo("EDITOR");

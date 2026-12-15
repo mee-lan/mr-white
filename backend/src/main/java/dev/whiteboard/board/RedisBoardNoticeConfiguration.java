@@ -1,5 +1,7 @@
 package dev.whiteboard.board;
 
+import dev.whiteboard.operations.OperationalMetrics;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -22,8 +24,8 @@ class RedisBoardNoticeConfiguration {
     }
 
     @Bean
-    RedisBoardNotices redisBoardNotices(StringRedisTemplate redis, JsonMapper json, BoardUpdates updates) {
-        return new RedisBoardNotices(redis, json, updates, topic);
+    RedisBoardNotices redisBoardNotices(StringRedisTemplate redis, JsonMapper json, BoardUpdates updates, OperationalMetrics metrics) {
+        return new RedisBoardNotices(redis, json, updates, topic, metrics);
     }
 
     @Bean
