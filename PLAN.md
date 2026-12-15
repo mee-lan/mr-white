@@ -8,7 +8,7 @@ The completion target is a versioned portfolio release deployed to a separate en
 
 ## Start here
 
-[06 — Accounts and board management](docs/phases/06-accounts-and-board-management.md) is complete. The active phase is [07 — Drawing and history tools](docs/phases/07-drawing-and-history-tools.md). [P07-M03 — Activity and per-user undo/redo](docs/phases/07-drawing-and-history-tools.md#p07-m03) follows the event model and drawing tools. Task status lives in phase plans. Read the [workflow and Definition of Done](docs/README.md) before execution and the [architecture](docs/architecture.md) for implemented behavior.
+[07 — Drawing and history tools](docs/phases/07-drawing-and-history-tools.md) is integrated. [P08-M01 — Ephemeral collaboration](docs/phases/08-presence-and-cursors.md#p08-m01) is in review with local verification complete. [P09-M01 — Limits and operational signals](docs/phases/09-performance-and-resilience.md#p09-m01) follows integration. Task status lives in phase plans. Read the [workflow and Definition of Done](docs/README.md) and the [architecture](docs/architecture.md).
 
 ## Requirements and scope
 
@@ -66,7 +66,7 @@ Phases describe an incremental delivery sequence. Independent milestones can pro
 
 ## Architecture direction
 
-Java 21, Spring Boot 4, JdbcTemplate, PostgreSQL, and Flyway provide the durable backend. React, TypeScript, Vite, and Konva provide the browser. HTTP carries writes and board reads, and SSE signals committed updates. PostgreSQL owns ordering and history. Planned Redis Pub/Sub provides cross-instance notices, with durable catch-up supplying recovery. See [architecture and ADRs](docs/architecture.md).
+Java 21, Spring Boot 4, JdbcTemplate, PostgreSQL, and Flyway provide the durable backend. React, TypeScript, Vite, and Konva provide the browser. HTTP carries durable writes and reads, and SSE signals committed updates. PostgreSQL owns ordering and history. Redis Pub/Sub forwards notices across instances, with durable catch-up supplying recovery. For Phase 08, the owner approved a separate WebSocket for ephemeral presence. [Implemented architecture](docs/architecture.md) · [Presence decision](docs/adr/0014-separate-ephemeral-presence-from-durable-collaboration.md)
 
 ## Roadmap changes
 
@@ -76,5 +76,6 @@ Java 21, Spring Boot 4, JdbcTemplate, PostgreSQL, and Flyway provide the durable
 | 2026-12-07 | Choose a deployed portfolio release, track AGENTS.md, and explain then execute authorized work. | [Governance](docs/README.md) |
 | 2026-12-08 | Add shared Clear board with preserved history as a browser workspace follow-up. | Owner-approved [clear semantics](docs/adr/0005-clear-board-as-an-event.md) |
 | 2026-12-08 | Schedule deferred board zoom in Phase 07. | [P07-M02-T03](docs/phases/07-drawing-and-history-tools.md#p07-m02) |
+| 2026-12-13 | Record verified Phase 07 integration and approve the Phase 08 presence design. | [Phase 07 merge evidence](docs/phases/07-drawing-and-history-tools.md#decisions-and-next-action) · [ADR 0014](docs/adr/0014-separate-ephemeral-presence-from-durable-collaboration.md) |
 
 Future scope changes update this table and affected phase records. Significant architectural decisions belong in ADRs.

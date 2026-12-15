@@ -62,7 +62,7 @@ jobs:
         working-directory: frontend
         run: npm exec -- playwright install --with-deps chromium
 
-      - name: Run browser tests with PostgreSQL
+      - name: Run browser tests with PostgreSQL and Redis
         working-directory: frontend
         run: npm run test:e2e
 

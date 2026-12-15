@@ -126,6 +126,7 @@ class StrokeSaveReloadTest {
             JsonNode catchUp = paths.path("/boards/{boardId}/catch-up").path("get");
 
             assertThat(board.at("/responses/200/headers").has(CSRF_HEADER)).isTrue();
+            assertThat(board.at("/responses/200/headers/X-BOARD-PRESENCE/schema/type").asString()).isEqualTo("boolean");
             String boardSchema = board.at("/responses/200/content/application~1json/schema/$ref").asString();
             assertThat(boardSchema).startsWith("#/components/schemas/");
             JsonNode boardFields = document.at(boardSchema.substring(1) + "/properties");
@@ -604,6 +605,7 @@ class StrokeSaveReloadTest {
 
         try (HttpClient reader = HttpClient.newHttpClient()) {
             HttpResponse<String> board = reader.send(loadBoardRequest(boardId), HttpResponse.BodyHandlers.ofString());
+            assertThat(board.headers().firstValue("X-BOARD-PRESENCE")).contains("false");
             assertThat(board.statusCode()).as("load persisted board HTTP status").isEqualTo(200);
             JSONAssert.assertEquals("""
                     {"strokes":[%s,%s],"name":"Board %s","role":"EDITOR","headSequence":2,"displayedSequence":2,"clearSequences":[],

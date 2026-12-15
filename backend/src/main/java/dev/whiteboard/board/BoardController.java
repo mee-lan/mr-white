@@ -17,6 +17,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.core.env.Environment;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.web.csrf.CsrfToken;
@@ -38,10 +39,12 @@ class BoardController {
 
     private final BoardEventStore events;
     private final JsonMapper json;
+    private final boolean presenceEnabled;
 
-    BoardController(BoardEventStore events, JsonMapper json) {
+    BoardController(BoardEventStore events, JsonMapper json, Environment environment) {
         this.events = events;
         this.json = json;
+        this.presenceEnabled = environment.matchesProfiles("redis");
     }
 
     @PostMapping("/boards/{boardId}/strokes")
@@ -213,8 +216,12 @@ class BoardController {
             description = "Returns the drawing in painting order and a compatible strokes view. Owners, editors, and viewers can read.",
             responses = {
                 @ApiResponse(responseCode = "200", description = "Board at the requested version",
-                        headers = @Header(name = "X-CSRF-TOKEN", description = "Token to use with the CSRF cookie",
-                                schema = @Schema(type = "string")),
+                        headers = {
+                            @Header(name = "X-CSRF-TOKEN", description = "Token to use with the CSRF cookie",
+                                    schema = @Schema(type = "string")),
+                            @Header(name = "X-BOARD-PRESENCE", description = "Whether live presence is enabled",
+                                    schema = @Schema(type = "boolean"))
+                        },
                         content = @Content(mediaType = "application/json",
                                 schema = @Schema(implementation = BoardView.class))),
                 @ApiResponse(responseCode = "400", description = "Invalid board ID or version", content = @Content),
@@ -242,6 +249,7 @@ class BoardController {
                 .toList();
         // The client uses this token for its first stroke save.
         response.setHeader(csrfToken.getHeaderName(), csrfToken.getToken());
+        response.setHeader("X-BOARD-PRESENCE", Boolean.toString(presenceEnabled));
         return new BoardView(strokes, board.shapes(), board.name(), board.role(), board.headSequence(), board.displayedSequence(), board.clearSequences(),
                 board.parentBoardId(), board.forkedAtSequence());
     }

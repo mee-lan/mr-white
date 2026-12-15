@@ -22,11 +22,11 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 @RestController
 class BoardUpdatesController {
 
-    private final BoardEventStore events;
+    private final BoardMemberships memberships;
     private final BoardUpdates updates;
 
-    BoardUpdatesController(BoardEventStore events, BoardUpdates updates) {
-        this.events = events;
+    BoardUpdatesController(BoardMemberships memberships, BoardUpdates updates) {
+        this.memberships = memberships;
         this.updates = updates;
     }
 
@@ -57,13 +57,13 @@ class BoardUpdatesController {
             })
     SseEmitter subscribe(@PathVariable("boardId") UUID boardId,
             @Parameter(hidden = true) @AuthenticationPrincipal AccountSessions.Access caller) throws IOException {
-        boolean member = events.findBoardMembership(boardId, caller.getName())
+        boolean member = memberships.findMembership(boardId, caller.accountId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Board not found"));
         if (!member) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Board membership required");
         }
 
         return updates.subscribe(boardId, () -> !caller.isExpired()
-                && events.findBoardMembership(boardId, caller.getName()).orElse(false));
+                && memberships.findMembership(boardId, caller.accountId()).orElse(false));
     }
 }

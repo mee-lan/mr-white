@@ -63,7 +63,7 @@ export function AccountEntry({ boardId, manage, join }: { boardId?: string; mana
   </button>;
 
   if (account && boardId && !manage) {
-    return <Workspace boardId={boardId} accountActions={logoutButton} accountError={error} />;
+    return <Workspace key={account.username} boardId={boardId} accountActions={logoutButton} accountError={error} />;
   }
   if (account) {
     return <main className="workspace account-entry" data-theme={theme}>

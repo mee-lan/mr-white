@@ -84,6 +84,75 @@ button:disabled { cursor: default; opacity: 0.55; }
 
 .canvas-ink { pointer-events: none; }
 
+.presence-overlay {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.presence-cursor {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  font-size: 0.75rem;
+  line-height: 16px;
+}
+
+.presence-cursor::before {
+  content: '';
+  position: absolute;
+  inset: -5px auto auto -5px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--panel);
+  border-radius: 50%;
+  background: var(--focus);
+}
+
+.presence-cursor span {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  width: max-content;
+  max-width: 160px;
+  padding: 2px 6px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.presence-roster {
+  position: absolute;
+  z-index: 1;
+  top: calc(var(--inset) + var(--header-height) + 12px);
+  left: var(--inset);
+  width: 168px;
+  max-width: calc(100% - 2 * var(--inset));
+  padding: 8px 10px;
+  color: var(--text-strong);
+  font-size: 0.75rem;
+  line-height: 16px;
+  pointer-events: none;
+}
+
+.presence-roster h2 { margin: 0 0 4px; font-size: inherit; font-weight: 600; }
+.presence-roster p { margin: 0; }
+.presence-roster ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.presence-roster ul[tabindex] { max-height: 100px; overflow: auto; pointer-events: auto; }
+.presence-roster li { overflow-wrap: anywhere; }
+.presence-roster ul:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
 .frost {
   background: var(--floating);
   border: 1px solid var(--floating-border);
@@ -447,6 +516,11 @@ button:disabled { cursor: default; opacity: 0.55; }
   .workspace[data-replay='true'] .workspace-status { grid-area: 2 / 1; }
   .workspace[data-replay='true'] .return-live { grid-area: 2 / 2; justify-self: end; }
   .workspace-side { top: calc(var(--inset) + var(--header-height) + 8px); }
+  .presence-roster {
+    top: calc(var(--inset) + var(--header-height) + 8px);
+    width: min(130px, calc(100% - 248px - 3 * var(--inset)));
+    min-width: min(92px, calc(100% - 2 * var(--inset)));
+  }
   .history-panel { width: 248px; background: var(--history-dense); }
   .history-panel h2 { font-size: 1rem; line-height: 22px; }
 }

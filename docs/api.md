@@ -293,3 +293,49 @@ The stream lasts up to five minutes and closes when an authorization check sees 
 | `404` | The board is unknown. |
 
 The [board API integration tests](../backend/src/test/java/dev/whiteboard/board/StrokeSaveReloadTest.java) exercise the HTTP contract, including durable catch-up and fork lineage permissions.
+
+## Open a presence WebSocket
+
+With the `redis` Spring profile active, upgrade `GET /boards/{boardId}/presence` to a WebSocket. Use the workspace's origin and its `WB_ACCESS` cookie. The server verifies current board membership before upgrade. Owners, editors, and viewers can join presence.
+
+Successful board reads include `X-BOARD-PRESENCE: true` in the Redis profile and `X-BOARD-PRESENCE: false` in PostgreSQL-only mode. The workspace opens its presence socket only when the board advertises support and a live view is displayed.
+
+| HTTP status | Upgrade result |
+| --- | --- |
+| `101` | The socket opened. Send a join message to claim a lease. |
+| `400` | The board ID is malformed. |
+| `401` | The access cookie is missing, expired, or invalid. |
+| `403` | The origin is absent or different from the workspace origin, or the caller lacks membership. |
+| `404` | The board is unknown, or the presence route is disabled in PostgreSQL-only mode. |
+| `503` | The server could not verify board membership. |
+
+The text protocol covers the lease lifecycle, cursor messages, and roster snapshots.
+
+| Client message | Server behavior |
+| --- | --- |
+| `{"type":"join"}` | Creates a tab lease and replies with `{"type":"joined","leaseId":"<uuid>","cursorId":"<uuid>"}`. Send join within five seconds of opening. |
+| `{"type":"join","leaseId":"<uuid>"}` | Resumes an unexpired lease for the same board, account, and login session. The reply contains the same lease and cursor IDs. |
+| `{"type":"heartbeat"}` | Renews the current lease and replies with `{"type":"heartbeat"}`. Send every ten seconds. Extra heartbeats within one second of an accepted attempt are ignored. |
+| `{"type":"cursor","counter":1,"position":{"x":40,"y":60}}` | Queues the latest cursor in world coordinates. Use finite coordinates and strictly increasing positive safe-integer counters across reconnects. |
+| `{"type":"cursor","counter":2,"position":null}` | Queues an ordered cursor clear, for example on pointer exit. |
+| `{"type":"leave"}` | Releases a lease owned by the current socket and closes normally with code `1000`. |
+
+A plain socket close leaves the lease eligible for reconnect until its 30-second deadline. Keep the lease ID in tab memory. If a join fails, the server sends `{"type":"error","code":"capacity"}` or `{"type":"error","code":"lease-unavailable"}` and closes with `1008`. A client receiving `lease-unavailable` can reconnect and ask for a fresh lease. The server also closes with `1008` when it sees expired authentication or removed membership, and with `1011` when Redis or PostgreSQL is unavailable during a lease operation.
+
+After `joined`, the server sends complete snapshots of the currently authorized board roster. A snapshot replaces the previous state. Use the cursor ID in `joined` to hide the local tab's cursor. Only the tab that owns the lease receives its private lease ID.
+
+```json
+{
+  "type": "snapshot",
+  "cursorHz": 20,
+  "members": [
+    {
+      "accountId": "<uuid>",
+      "username": "maya",
+      "tabs": [{"cursorId": "<uuid>", "cursor": {"x": 40, "y": 60}}]
+    }
+  ]
+}
+```
+
+An absent or expired position is represented by a null cursor. A position expires after five seconds and can disappear while its tab remains in the roster. Keep only the latest unsent position and pace cursor messages using `cursorHz`. The service coalesces samples, so a move can be skipped when a newer sample supersedes it. Redis notifications prompt fast snapshots. An open socket also reconciles every five seconds and gets current state if a notification was missed. Under a transient Redis or authorization failure the affected socket closes, and a fresh connection receives a new complete snapshot once services recover. [WebSocket integration tests](../backend/src/test/java/dev/whiteboard/board/CrossInstanceBoardUpdatesTest.java)

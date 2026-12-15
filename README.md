@@ -132,6 +132,8 @@ Set the same demo account passwords and `WHITEBOARD_AUTH_JWT_KEY` in both termin
 
 Connect an authorized SSE client to each port and wait for both `ready` frames. Save on port 8080. Both streams should receive one matching `StrokeAdded` frame. Both instances must use the same PostgreSQL database, JWT signing key, Redis server, and channel. The default local Redis endpoint is `127.0.0.1:6379`, and the default channel is `whiteboard:local:board-notices`. Set `whiteboard.notices.redis-channel` to an environment-specific name for each deployment. The app's health endpoint continues to report database availability, and Redis publication failures are logged.
 
+Open one workspace on each instance in separate browser profiles to see live collaborators and cursors. Presence uses its own topic, `whiteboard:local:presence-notices`, and the `whiteboard:local:presence` key namespace. Configure them with `whiteboard.presence.redis-channel` and `whiteboard.presence.redis-namespace` and use the same values on both instances. [Presence wire contract](docs/api.md#open-a-presence-websocket)
+
 For the automated check, run `CrossInstanceBoardUpdatesTest` in IntelliJ with JDK 21 and Docker. The test starts its own Redis, PostgreSQL, and app instances. In IntelliJ, the equivalent manual launch uses two `WhiteboardApplication.main()` configurations with `--spring.profiles.active=local,redis` and distinct `--server.port` values.
 
 ```sh
