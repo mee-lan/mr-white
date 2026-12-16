@@ -1,0 +1,11 @@
+{
+  "seed": 902,
+  "fixture": "3 child JVMs each -Xmx512m ActiveProcessorCount=2 pool=12; pg=2CPU/768MiB redis=1CPU/256MiB nginx=1CPU/128MiB; same host",
+  "failure": "AssertionError",
+  "acknowledged": 91,
+  "phases": [],
+  "projections_equal": false,
+  "verified_sql": false,
+  "status": "unverified warmup failure; no 200-events/s capacity claim",
+  "observed_error": "HTTP 502 after bounded retries at board index 11, ordinal 0"
+}

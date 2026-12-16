@@ -158,7 +158,7 @@ The `local` profile enables shared PostgreSQL token buckets for strokes, clear, 
 | `whiteboard.limits.board-per-second` | `100` | Refill shared by writers on a board |
 | `whiteboard.limits.board-burst` | `200` | Maximum saved board tokens |
 
-Each new drawing event spends one token from both budgets. Refill uses PostgreSQL time. A `429` response includes `Retry-After` in seconds. Retry with the same idempotency key and unchanged payload after that delay. An already committed matching retry returns its original receipt even when the budgets are empty. The browser retains a rejected action for its existing manual Retry flow; it does not automatically schedule a retry from this header. Limits are provisional until P09-M02 capacity measurements.
+Each new drawing event spends one token from both budgets. Refill uses PostgreSQL time. A `429` response includes `Retry-After` in seconds. Retry with the same idempotency key and unchanged payload after that delay. An already committed matching retry returns its original receipt even when the budgets are empty. The browser retains a rejected action for its existing manual Retry flow; it does not automatically schedule a retry from this header. These are drawing-write budgets; the accepted local capacity profile and its limits are recorded below.
 
 Run the boundary checks with Docker and JDK 21:
 
@@ -234,6 +234,78 @@ With JDK 21 and Docker available, run the opt-in measurement tests from the repo
 ```
 
 In IntelliJ, run any of the selected methods as a JUnit test and add `-Dwhiteboard.measureRecovery=true` to its VM options. The [phase plan](docs/phases/05-durable-recovery.md#p05-m04) defines what each timing includes.
+
+## Measure a seeded three-instance baseline
+
+The first P09-M02 harness starts disposable PostgreSQL and Redis plus three Spring contexts. Docker and JDK 21 are required. It uses seed 901, three boards, nine real SSE watcher connections, three board writers, and three repetitions of 12 accepted events. Strokes and rectangles exercise both event schemas; all watchers and snapshot replay must match the durable history. After the measured repetitions, the harness stops A, reconnects its watchers through B, and writes through B. It then pauses Redis and writes through C, requiring PostgreSQL catch-up to converge before unpausing Redis. Final history/projection equality is checked through B.
+
+```sh
+./backend/mvnw -f backend/pom.xml -B -Dwhiteboard.measureCapacity=true \
+  -Dtest=CapacityMeasurementTest verify
+```
+
+In IntelliJ run `CapacityMeasurementTest.measuresASeededThreeInstanceWorkloadAndVerifiesEveryDrawing` with VM option `-Dwhiteboard.measureCapacity=true`. Without the flag the class is skipped. The output prefixes are `P09-BASELINE`, `P09-REPLAY`, and `P09-FAILURE`. Request-cycle timings include the CSRF board read and write receipt. Request-to-watcher timings also include catch-up and reducer application, observed with five-millisecond polling. They exclude browser rendering. Throughput includes watcher convergence between commands and is a closed-loop achieved rate, not a specified offered load.
+
+PostgreSQL and Redis have CPU/memory limits; app pools have four connections each. Apps and clients share one JVM. The report prints host processors and maximum JVM heap. The small warmup and three repetitions verify the harness. The larger process-isolated workload below adds replay, a proxy, presence, controlled offered load, resource sampling, and failure injection. The small burst can use saved budget tokens, so its achieved rate is not sustained capacity. The tiny snapshot comparison cannot establish an automation threshold. See the [current workload and limitations](docs/phases/09-performance-and-resilience.md#p09-m02).
+
+## Measure proxy load, presence, and large replay
+
+The process-isolated P09-M02 harness requires Linux, Docker, JDK 21, Python 3 with the pinned capacity dependencies, and the project's built browser bundle and Playwright Chromium. Use an isolated Python environment if needed:
+
+```sh
+python3 -m venv /tmp/whiteboard-capacity-venv
+. /tmp/whiteboard-capacity-venv/bin/activate
+python3 -m pip install -r ops/capacity/requirements.txt
+npm --prefix frontend ci
+npm --prefix frontend run build
+cd frontend
+npm exec -- playwright install chromium
+cd ..
+python3 -m unittest discover -s ops/capacity -p 'test_*.py'
+```
+
+First verify the small fixture; then run the default accepted local profile:
+
+```sh
+./backend/mvnw -f backend/pom.xml -B -Dwhiteboard.measureOperationalCapacity=true \
+  -Dwhiteboard.capacity.boards=4 -Dwhiteboard.capacity.connections=12 \
+  -Dwhiteboard.capacity.rate=16 -Dwhiteboard.capacity.seconds=2 -Dtest=OperationalCapacityTest verify
+
+./backend/mvnw -f backend/pom.xml -B -Dwhiteboard.measureOperationalCapacity=true \
+  -Dtest=OperationalCapacityTest verify
+```
+
+The default is seed 902, 32 writer accounts and boards, 1,000 SSE observers plus 64 presence sockets, a 3-second 32-events/s warmup, and three 8-second windows offering 200 new events/s. Four observer processes maintain independent cursors/projections; SSE connections ramp at 100/second, and all must be active before warmup. Each board serializes its own command sequence. Commands mix strokes, rectangles, ellipses, text, movement, deletion, undo, and redo. Limits remain enabled at the P09-M01 defaults. A bounded 512-command generator backlog records dropped offered slots rather than silently accumulating unlimited work. Requests that lose a response retry their original key. Non-recoverable command failures invalidate the run.
+
+Three **separate child JVMs** each use `-Xmx512m`, `-XX:ActiveProcessorCount=2`, and a 12-connection database pool. ActiveProcessorCount controls JVM worker sizing; it is not an OS CPU quota. PostgreSQL has 2 CPU / 768 MiB, Redis 1 CPU / 256 MiB, and Nginx 1 CPU / 128 MiB Docker limits. Nginx uses two workers, 16,384 worker connections each, a 65,536 descriptor limit, unbuffered proxying, explicit WebSocket forwarding, and passive upstream failover (three failures within two seconds, three-second connect timeout). The generator records and raises its own descriptor limit to at least 8,192. Everything shares one host. No deployment topology is changed.
+
+During the second steady window, a real Chromium viewer checks 20 measured strokes (after two warmups), waiting for both DOM drawing counts and each stroke's exact canvas pixel color. Its separate board exercises account login, board creation, a username invitation, viewer mutation rejection, history, and independent fork editing. The report counts which browser samples actually began during scheduled offered-load windows. The browser and generator contend for the same host resources.
+
+The failure windows retain the observers and presence clients: one child app stops halfway through an 8-second window offering at most 64 events/s; Redis pauses halfway through an 8-second window offering at most 32 events/s. The clients reconnect and catch up without resetting projections. Redis is unpaused in cleanup, and final checks require SSE/presence recovery plus exact equality of all observer projections and HTTP board views. Java separately verifies every board head, gap-free SQL ordering, unique retry keys, and total acknowledged commits. These failure windows test recovery at reduced offered rates and do not establish steady-load capacity during an outage.
+
+Request latency starts at HTTP dispatch, after any per-board generator queue. Queue delay is reported separately. Same/cross-instance request-to-SSE timing starts at dispatch and ends at raw SSE receipt. A second boundary uses PostgreSQL commit records (`track_commit_timestamp` in this disposable database only) and raw SSE epoch timestamps on the same Linux host. Wall/monotonic drift and delivery coverage are reported. Steady windows require complete raw-delivery coverage for latency claims; outage percentiles describe only received notices, while independent catch-up/projection checks prove recovery. These are process-observed timings, with host scheduling and clock limitations. Browser timing ends at verified canvas pixels and includes Playwright/frame-polling overhead. Rates and error/retry counts are reported per phase. A roughly one-second process sampler records app RSS/CPU/threads and generator/observer RSS/CPU; its initial CPU interval is excluded from exported peaks, while all RSS/thread samples are retained. CPU percentages use one core as 100%; JVMs have no OS CPU quota. Docker samples record container memory/CPU. Sampled maxima are not guaranteed instantaneous peaks.
+
+The owner accepted **200 offered events/s and up to 1 s p95 commit-record-to-SSE delivery** for this provisional local profile. The original 500 events/s and 100/200 ms delivery goals remain unmet stretch targets. Run their diagnostic explicitly with `-Dwhiteboard.capacity.rate=500`; dropped offered slots are a target failure even if the correctness checks pass. Eight-second windows on one shared host do not establish a service guarantee or soak-test result.
+
+The recovery clock starts after fault injection and ends when every observer applies the first post-fault-dispatched acknowledged event on every board; app-stop recovery also requires all SSE/presence sockets reconnected. Redis recovery is verified while Redis is paused. A separate restore clock includes a two-second stable-transport observation period after unpause.
+
+Run both large-replay profiles independently of the load fixture:
+
+```sh
+./backend/mvnw -f backend/pom.xml -B '-DargLine=-Xmx1536m -XX:ActiveProcessorCount=2' \
+  -Dwhiteboard.measureLargeReplay=true -Dtest=LargeReplayCapacityTest verify
+
+./backend/mvnw -f backend/pom.xml -B '-DargLine=-Xmx1536m -XX:ActiveProcessorCount=2' \
+  -Dwhiteboard.measureLargeReplay=true -Dwhiteboard.replay.visibleObjects=1000 -Dtest=LargeReplayCapacityTest verify
+```
+
+These use 100,000 events, either 100,000 visible one-point strokes or 1,000 visible rectangles with repeated moves, two warmup pairs, seven alternating-order sample pairs, and an equivalent snapshot at 99,000. PostgreSQL has the same 2 CPU / 768 MiB limit; the test JVM is capped at 1,536 MiB heap. Replay timings include SQL and reconstruction; HTTP timings additionally include JSON serialization and loopback transfer, with the response body discarded rather than browser-rendered. P95 is the maximum of seven samples. Full and snapshot drawings must match exactly.
+
+In IntelliJ run `OperationalCapacityTest` with `-Dwhiteboard.measureOperationalCapacity=true`, or `LargeReplayCapacityTest` with `-Dwhiteboard.measureLargeReplay=true` and the heap/processor options above. Add `-Dwhiteboard.replay.visibleObjects=1000` for the edit-heavy profile. The tests are opt-in; normal CI skips them. Operator fixture logs and JSON reports live under ignored `backend/target/capacity/` and are overwritten on another run. To export an artifact, redirect the Maven run to a private verification log, then run `python3 ops/capacity/capture_report.py backend/target/capacity/report.json <verification-log> <destination.json>`. Export succeeds only with matching SQL verification and BUILD SUCCESS; inspect the artifact before sharing. Measurement version 2 fixes phase timestamps; version-1 browser/load overlap counts are invalid. [Phase 09 evidence and accepted budgets](docs/phases/09-performance-and-resilience.md#p09-m02)
+
+Snapshot generation remains **manual**, per owner decision. The accepted local HTTP budgets are 500 ms for 100,000 events / 1,000 visible objects, and 2 s for 100,000 visible objects. A snapshot can shorten long edit history but still has to materialize every visible object. Automation is deferred until a representative trigger is established.
+
+References: [Nginx buffering and proxy behavior](https://nginx.org/en/docs/http/ngx_http_proxy_module.html), [WebSocket header forwarding](https://nginx.org/en/docs/http/websocket.html), and [aiohttp client pooling](https://docs.aiohttp.org/en/stable/client_reference.html).
 
 ## Project direction and workflow
 
