@@ -10,7 +10,9 @@ The completion target is a versioned portfolio release deployed to a separate en
 
 Phases 07–09 are integrated. [Phase 09 — Performance and resilience](docs/phases/09-performance-and-resilience.md) is completed through [PR #24](https://github.com/mee-lan/mr-white/pull/24), merged on 16 December 2026 as `f46a93c` after Maven and Chromium CI passed. The accepted local budgets and unmet stretch goals remain recorded in the phase plan.
 
-Active: [P10-M01 — Reproducible release artifact](docs/phases/10-release-and-operations.md#p10-m01). Package the frontend and backend together, verify both local Compose demos, and prepare owner-triggered Docker Hub publication. Task status and evidence live in the phase plan. Read the [workflow and Definition of Done](docs/README.md) and the [architecture](docs/architecture.md).
+[P10-M01 — Reproducible release artifact](docs/phases/10-release-and-operations.md#p10-m01) is complete through [PR #25](https://github.com/mee-lan/mr-white/pull/25). The packaged demos and owner-triggered publication workflow are integrated. The first Docker Hub publication awaits owner authorization.
+
+Next: refine [P10-M02 — Deploy, observe, restore, and roll back](docs/phases/10-release-and-operations.md#p10-m02), beginning with AWS account eligibility, budget, and Terraform scope. Task status and evidence live in the phase plan.
 
 ## Requirements and scope
 

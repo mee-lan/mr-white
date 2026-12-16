@@ -20,8 +20,8 @@ Dependencies — P04-M04, final artifact includes later required increments.
 
 | Task | State | Work and deliverable |
 | --- | --- | --- |
-| P10-M01-T01 | review | Build one application image and provide a single-app quickstart and a two-app Nginx demo. |
-| P10-M01-T02 | review | Prepare owner-triggered Docker Hub publication, immutable revision identification, and configuration and migration compatibility evidence. |
+| P10-M01-T01 | completed | Build one application image and provide a single-app quickstart and a two-app Nginx demo. |
+| P10-M01-T02 | completed | Prepare owner-triggered Docker Hub publication, immutable revision identification, and configuration and migration compatibility evidence. |
 
 **Technical approach and trade-offs.** Build React assets and the executable Spring Boot JAR in separate Docker stages. Both demos use the same Linux/amd64 image with pinned inputs. The optional Nginx demo balances requests across two containers that share PostgreSQL, Redis, and a JWT key. Users register through the workspace. Use an owner-triggered GitHub Actions run to publish the tested image to Docker Hub with a revision tag and digest.
 
@@ -38,7 +38,7 @@ Dependencies — P04-M04, final artifact includes later required increments.
 - The pre-PR review reran the quickstart, Nginx, and Phase 09 compatibility checks against the image built from clean source. All three passed.
 - Maven verification passed locally with 81 cases, six skipped, and zero Checkstyle violations. The existing Chromium suite initially timed out waiting for the SSE connection in its History recovery test while other checks were running. The full standalone rerun passed with 25 passed and one skipped. See the [release artifact runbook](../release-artifact.md) and the [local devlog](../devlog/2026-12-16-release-artifact.md) for commands and scope.
 
-GitHub CI and Docker Hub publication are pending owner review and integration. The accepted Phase 09 capacity profile and manual snapshot policy still apply. This milestone's smoke checks exercise correctness through the packaged artifact.
+**Verified integration — 16 December 2026.** [PR #25](https://github.com/mee-lan/mr-white/pull/25) merged into `main` as [`0bb4351`](https://github.com/mee-lan/mr-white/commit/0bb4351c5ef8f6ba145a0e9d5331dd6fd8077baa). The [PR CI run](https://github.com/mee-lan/mr-white/actions/runs/49857988730) passed Maven verify, Chromium E2E, and the Linux/amd64 packaged-image smoke job on `57e0071`. The owner-triggered publication workflow is integrated. The Docker Hub job was skipped, and the first publish awaits owner authorization. The accepted Phase 09 capacity profile and manual snapshot policy still apply.
 
 <a id="p10-m02"></a>
 
@@ -82,10 +82,11 @@ Excluded — Unapproved cloud spending, automatic external publication, and perp
 
 ## Decisions and next action
 
-P10-M01 is in review. The owner approved Docker Hub, owner-triggered publication, and both local topologies on 16 December 2026. The next action is to review and integrate the release changes with all three GitHub CI checks, then configure Docker Hub and use the owner-triggered run on main. Evaluate AWS and a small Terraform configuration in P10-M02 after checking account permissions, credits, and budget.
+P10-M01 is complete. Next, refine [P10-M02-T01](#p10-m02) by checking AWS account permissions, credit eligibility, and the operating budget for an on-demand EC2 host with a small Terraform configuration. The first Docker Hub publication remains an owner decision.
 
 ## Change record
 
 | Date | Change | Reason and evidence |
 | --- | --- | --- |
 | 2026-12-07 | Establish P10 milestone IDs and this phase ledger. | Owner-approved consolidation. See [migration record](../devlog/documentation-consolidation.md). |
+| 2026-12-16 | Complete P10-M01 after verified integration. | [PR #25](https://github.com/mee-lan/mr-white/pull/25) merged at [`0bb4351`](https://github.com/mee-lan/mr-white/commit/0bb4351c5ef8f6ba145a0e9d5331dd6fd8077baa) after all three CI checks passed. |
