@@ -89,3 +89,13 @@ Springdoc generates OpenAPI from the controllers. The Swagger test verifies that
 ## Fence reconnects without saving cursor history
 
 When Maya reconnects through B, her lease gets a new connection generation. Delayed updates and cleanup from A cannot change that lease. A separate cursor counter prevents an old move from undoing a newer clear. Redis keeps short-lived state; PostgreSQL history stays unchanged. Full snapshots repair missed notifications at the cost of repeating bounded roster data. [Lease test](../backend/src/test/java/dev/whiteboard/presence/RedisPresenceLeasesTest.java) · [Integrated Phase 08](phases/08-presence-and-cursors.md#p08-m01)
+
+## Protect committed writes without charging retries twice
+
+A shared PostgreSQL token bucket lets app B see the account/board budget already spent through A. Both tokens and the event belong to one transaction, so a rejected second bucket or invalid command restores the first token and board sequence. A matching committed key is resolved before admission: retrying Maya's blue L returns its original sequence even when no token remains. Extra database work is the trade-off for preserving durable-save availability when Redis fails. [Budget and rollback checks](../backend/src/test/java/dev/whiteboard/board/CrossInstanceBoardUpdatesTest.java)
+
+## Measure offered work, visibility, and recovery separately
+
+The 500-events/s fixture verified its committed history while dropping offered slots, so correctness passed and the capacity target failed. The accepted bounded local profile is 200 offered events/s with 1,000 SSE viewers and 64 presence sockets; it is not a deployment guarantee. Local send timers, raw recipient receipt, and verified canvas pixels have different clocks. Missed outage notices require catch-up/projection checks rather than a percentile of only received SSE samples. [Phase 09 code walkthroughs and IntelliJ exercises](learning/p09-performance-and-resilience/README.md)
+
+A snapshot at 99,000 events shortened the 1,000-object edit-heavy HTTP p95 from 419 ms to 21 ms, but the 100,000-visible-object profile grew from 1.38 s to 1.75 s. Fewer tail rows still require materializing every visible object. Snapshot generation stays manual; workload-specific budgets and unmet stretch goals remain explicit. [Integrated Phase 09 evidence](phases/09-performance-and-resilience.md#verified-integration--16-december-2026)

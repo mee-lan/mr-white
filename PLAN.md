@@ -8,7 +8,9 @@ The completion target is a versioned portfolio release deployed to a separate en
 
 ## Start here
 
-[07 — Drawing and history tools](docs/phases/07-drawing-and-history-tools.md) is integrated. [P08-M01 — Ephemeral collaboration](docs/phases/08-presence-and-cursors.md#p08-m01) is integrated through PR #23. [P09-M01 — Limits and operational signals](docs/phases/09-performance-and-resilience.md#p09-m01) is reviewed and committed locally as `b0db25e`, awaiting the final Phase 09 PR. P09-M02 passed local review and is committed as `a3e5256`. [Phase 09 PR #24](https://github.com/mee-lan/mr-white/pull/24) is open for integration; the [phase plan](docs/phases/09-performance-and-resilience.md#p09-m02) records the owner-approved provisional profile and unmet stretch goals. Study both milestones in the [Phase 09 learning guide](docs/learning/p09-performance-and-resilience/README.md). Phase 09 remains in review until verified merge. Task status lives in phase plans. Read the [workflow and Definition of Done](docs/README.md) and the [architecture](docs/architecture.md).
+Phases 07–09 are integrated. [Phase 09 — Performance and resilience](docs/phases/09-performance-and-resilience.md) is completed through [PR #24](https://github.com/mee-lan/mr-white/pull/24), merged on 16 December 2026 as `f46a93c` after Maven and Chromium CI passed. The accepted local budgets and unmet stretch goals remain recorded in the phase plan. Study both milestones in the [Phase 09 learning guide](docs/learning/p09-performance-and-resilience/README.md).
+
+Next: refine [P10-M01 — Reproducible release artifact](docs/phases/10-release-and-operations.md#p10-m01), beginning with the frontend/backend image and full local Compose demo. Phase 10 implementation has not started. Task status lives in phase plans. Read the [workflow and Definition of Done](docs/README.md) and the [architecture](docs/architecture.md).
 
 ## Requirements and scope
 
@@ -77,5 +79,6 @@ Java 21, Spring Boot 4, JdbcTemplate, PostgreSQL, and Flyway provide the durable
 | 2026-12-08 | Add shared Clear board with preserved history as a browser workspace follow-up. | Owner-approved [clear semantics](docs/adr/0005-clear-board-as-an-event.md) |
 | 2026-12-08 | Schedule deferred board zoom in Phase 07. | [P07-M02-T03](docs/phases/07-drawing-and-history-tools.md#p07-m02) |
 | 2026-12-13 | Record verified Phase 07 integration and approve the Phase 08 presence design. | [Phase 07 merge evidence](docs/phases/07-drawing-and-history-tools.md#decisions-and-next-action) · [ADR 0014](docs/adr/0014-separate-ephemeral-presence-from-durable-collaboration.md) |
+| 2026-12-16 | Complete Phase 09 after verified PR #24 merge; identify P10-M01 refinement as the next action. | [Phase 09 integration evidence](docs/phases/09-performance-and-resilience.md#verified-integration--16-december-2026) |
 
 Future scope changes update this table and affected phase records. Significant architectural decisions belong in ADRs.

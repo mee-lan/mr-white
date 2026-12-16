@@ -2,7 +2,7 @@
 
 Phase 09 asks two connected questions: how do we protect the shared event log, and what workload can the current implementation demonstrably handle? Maya drawing a blue L should create one durable event. Retrying the save should return the same receipt. If Redis misses the notification, Lee must still recover the event from PostgreSQL. A fast response alone does not prove those properties.
 
-This guide covers **P09-M01 — Limits and operational signals** and **P09-M02 — Load, failure, and snapshot capacity**. It accompanies [PR #24](https://github.com/mee-lan/mr-white/pull/24); implementation is under review, not merged. The [phase plan](../../phases/09-performance-and-resilience.md) owns task status and dated evidence. [ADR 0015](../../adr/0015-limit-new-drawing-events-in-postgresql.md) owns policy decisions. Snippets below are excerpts from the linked source; surrounding transaction, authorization, and error-handling code still matters.
+This guide covers **P09-M01 — Limits and operational signals** and **P09-M02 — Load, failure, and snapshot capacity**. It accompanies [PR #24](https://github.com/mee-lan/mr-white/pull/24), merged on 16 December 2026 as `f46a93c` after Maven and Chromium CI passed. Both Phase 09 milestones are completed. The [phase plan](../../phases/09-performance-and-resilience.md) owns task status and dated evidence. [ADR 0015](../../adr/0015-limit-new-drawing-events-in-postgresql.md) owns policy decisions. Snippets below are excerpts from the linked source; surrounding transaction, authorization, and error-handling code still matters.
 
 ## P09-M01 — Limits and operational signals
 

@@ -6,6 +6,8 @@
 
 Measure capacity and recovery honestly, add protective limits, and expose system behavior.
 
+**Status — completed.** Both milestones were integrated through [PR #24](https://github.com/mee-lan/mr-white/pull/24) on 16 December 2026. [Verified integration](#verified-integration--16-december-2026) records the merge and checks.
+
 Prerequisites — P05 correctness and recovery. Final workloads include P06–P08 features.
 
 ## Execution
@@ -20,8 +22,8 @@ Dependencies — P05-M04, P06-M02.
 
 | Task | State | Work and deliverable |
 | --- | --- | --- |
-| P09-M01-T01 | review | Define per-user/board rate limits, retry treatment, rejection behavior, metrics, and diagnostic fields. |
-| P09-M01-T02 | review | Implement limits, application metrics, structured diagnostics, and useful dashboards without sensitive payloads. |
+| P09-M01-T01 | completed | Define per-user/board rate limits, retry treatment, rejection behavior, metrics, and diagnostic fields. |
+| P09-M01-T02 | completed | Implement limits, application metrics, structured diagnostics, and useful dashboards without sensitive payloads. |
 
 **Technical approach and trade-offs.** Measure request rate, committed events, active connections, errors, fan-out latency, snapshot/replay cost, pool saturation, and JVM health. Distinguish accepted commits from transient notice failures.
 
@@ -45,11 +47,11 @@ The optional observability profile exposes Prometheus on a separate loopback man
 
 Local send timers exclude full fan-out and browser rendering. These boundaries are explicit in the dashboard and README; P09-M02 still owns end-to-end measurements. Monitoring containers are opt-in to keep routine CI bounded. The structured-log test exposed an older assertion that expected key/value fields in default text output; default output now checks the fixed message and the observability test verifies JSON fields.
 
-Full backend Wrapper `verify` passed on 15 December 2026 with 77 tests reported: 74 passed, three opt-in measurement checks skipped, zero failures/errors, and zero Checkstyle violations. Changed/new Markdown paths and anchors and `git diff --check` passed. No browser suite was rerun for this backend/operator-config slice. P09-M01 tasks are ready for review and remain unmerged; existing owner edits were preserved.
+Full backend Wrapper `verify` passed on 15 December 2026 with 77 tests reported: 74 passed, three opt-in measurement checks skipped, zero failures/errors, and zero Checkstyle violations. Changed/new Markdown paths and anchors and `git diff --check` passed. No browser suite was rerun for this backend/operator-config slice. P09-M01 tasks were ready for review and unmerged at that checkpoint; existing owner edits were preserved.
 
-**Review checkpoint.** Owner authorized review and commit of P09-M01, then continuing P09-M02 on the same branch with one PR after Phase 09. Review found no blocking code issues. A focused assertion additionally checks that an exhausted account budget rejects a write on a different board without advancing its head. P09-M01 stays `review` until the final Phase 09 PR is integrated.
+**Review checkpoint.** Owner authorized review and commit of P09-M01, then continuing P09-M02 on the same branch with one PR after Phase 09. Review found no blocking code issues. A focused assertion additionally checks that an exhausted account budget rejects a write on a different board without advancing its head. At this historical checkpoint P09-M01 stayed `review` until the final Phase 09 PR was integrated.
 
-**Next action.** P09-M01 was committed as `b0db25e` after the cross-board user-budget regression passed Wrapper `verify` with zero Checkstyle violations. Continue P09-M02 under the owner-approved same-branch sequence; create one PR after Phase 09 is ready. Decide any additional endpoint budgets explicitly; do not describe the current drawing-event budget as comprehensive abuse protection.
+**P09-M01 handoff.** P09-M01 was committed as `b0db25e` after the cross-board user-budget regression passed Wrapper `verify` with zero Checkstyle violations. P09-M02 then continued under the owner-approved same-branch sequence and both milestones were integrated through PR #24. Additional endpoint budgets remain a separate scope decision; the current drawing-event budget is not comprehensive abuse protection.
 
 <a id="p09-m02"></a>
 
@@ -59,9 +61,9 @@ Dependencies — P09-M01, P05-M04, required Phase 07–08 features.
 
 | Task | State | Work and deliverable |
 | --- | --- | --- |
-| P09-M02-T01 | review | Define load generator, reproducible seeds, board distribution, latency boundaries, warmup/repetition, and resource limits. |
-| P09-M02-T02 | review | Evaluate a proxy and three-instance workload against the original targets, and decide automated snapshot scheduling from replay measurements. |
-| P09-M02-T03 | review | Run steady load, an instance stop, Redis disruption, and replay comparisons. Publish results, revised budgets, and limitations. |
+| P09-M02-T01 | completed | Define load generator, reproducible seeds, board distribution, latency boundaries, warmup/repetition, and resource limits. |
+| P09-M02-T02 | completed | Evaluate a proxy and three-instance workload against the original targets, and decide automated snapshot scheduling from replay measurements. |
+| P09-M02-T03 | completed | Run steady load, an instance stop, Redis disruption, and replay comparisons. Publish results, revised budgets, and limitations. |
 
 **Technical approach and trade-offs.** The original targets in PLAN.md are hypotheses. Separate persistence, notification, and rendered visibility latency. Preserve the simpler two-instance recovery reproduction. Snapshot automation must remain repeatable and compatible with multiple workers.
 
@@ -134,7 +136,7 @@ The fixture now enables PostgreSQL `track_commit_timestamp` only in its disposab
 
 **Historical failed run / original resume action:** The attempt at `-Dwhiteboard.capacity.rate=200` failed during warmup after bounded retries returned HTTP 502 at board index 11, ordinal 0. It acknowledged some warmup writes but did not verify SQL/projection equality and supports **no 200-events/s capacity claim**. [Unverified artifact](../../ops/capacity/results/2026-12-15-proxy-200eps-unverified.json) Inspect the preserved, ignored `backend/target/capacity/pause-200eps/` logs before rerunning; that folder contains `driver.log`, `proxy.log`, `app-*.log`, and the unverified report. No out-of-memory/startup-failure marker was found in those app logs at pause. Owned measurement processes and disposable PostgreSQL/Redis/Nginx containers were checked after the test's cleanup.
 
-That diagnosis and target disposition were completed on 16 December 2026 as recorded below. T01–T03 now await review/integration, and Phase 09 is not marked completed before merge.
+That diagnosis and target disposition were completed on 16 December 2026 as recorded below. At that resume checkpoint T01–T03 awaited review/integration; they are now completed following the verified PR #24 merge below.
 
 Useful commands:
 
@@ -181,7 +183,7 @@ Sampled app RSS peaks were **464.6 / 501.1 / 489.2 MiB**, with CPU peaks **304.3
 
 The profile is limited to one shared Linux host, 32 independently serialized mixed-command boards, 1,000 simulated SSE clients, 64 presence sockets, short warm windows, and reduced-rate failure injection. It does not establish hot-board, connection-storm, deployment, prolonged outage, or soak capacity. Production event schemas, ordering, retries, snapshot/fork semantics, and reconnect cadence remain unchanged. Manual snapshots and the accepted 500 ms / 2 s replay budgets are retained.
 
-**Handoff checks.** Python gap/projection and reporting regressions: four passed. Browser probe JavaScript syntax and Python compilation passed. Final `./backend/mvnw -f backend/pom.xml -B -o verify` passed on 16 December 2026: 81 tests reported, **75 passed**, six opt-in measurements skipped, zero failures/errors, and zero Checkstyle violations. The operational accepted-profile and 500-events/s diagnostic each separately passed their opt-in correctness checks; the original capacity stretch goals remain unmet as recorded above. Phase 09 Markdown paths/anchors, 52 unique task definitions, sanitized artifact identity/credential review, and `git diff --check` passed. No full frontend suite was rerun because UI source is unchanged; the real Chromium canvas probe ran inside the measured workload. The owner authorized P09-M02 review/commit and the final Phase 09 PR on 16 December 2026. Pre-commit review found no blocking correctness or security issue. The focused three-tab authorization regression passed Wrapper `verify` again (one test, zero Checkstyle violations), all four Python regressions passed, and report parsing/privacy plus accepted-profile invariants passed. Earlier full-suite and opt-in measurements above were inspected rather than relabeled as new runs. No production code changed during this review; integration remains pending.
+**Handoff checks.** Python gap/projection and reporting regressions: four passed. Browser probe JavaScript syntax and Python compilation passed. Final `./backend/mvnw -f backend/pom.xml -B -o verify` passed on 16 December 2026: 81 tests reported, **75 passed**, six opt-in measurements skipped, zero failures/errors, and zero Checkstyle violations. The operational accepted-profile and 500-events/s diagnostic each separately passed their opt-in correctness checks; the original capacity stretch goals remain unmet as recorded above. Phase 09 Markdown paths/anchors, 52 unique task definitions, sanitized artifact identity/credential review, and `git diff --check` passed. No full frontend suite was rerun because UI source is unchanged; the real Chromium canvas probe ran inside the measured workload. The owner authorized P09-M02 review/commit and the final Phase 09 PR on 16 December 2026. Pre-commit review found no blocking correctness or security issue. The focused three-tab authorization regression passed Wrapper `verify` again (one test, zero Checkstyle violations), all four Python regressions passed, and report parsing/privacy plus accepted-profile invariants passed. Earlier full-suite and opt-in measurements above were inspected rather than relabeled as new runs. No production code changed during that review; integration was pending until the verified merge below.
 
 ## Phase completion and exclusions
 
@@ -193,7 +195,17 @@ Excluded — Unsubstantiated performance guarantees, mandatory Kafka, and premat
 
 Phase 08 merged through PR #23 on 15 December 2026. The owner authorized starting Phase 09 after the pre-implementation briefing. The first slice implements shared PostgreSQL token buckets for new durable drawing events (stroke, clear, shape edit, undo, redo). Authorization and existing-key lookup precede admission; both budgets and the event share one transaction. Redis outages do not bypass enforcement or block PostgreSQL-only writes. Initial configurable budgets are 20 events/second per account (burst 40) and 100 per board (burst 200), provisional until measurement. Rejections return 429 with Retry-After and consume neither budget nor sequence. This is a committed-write budget, not an HTTP flood defense. Authentication, management, forks, reads, and connection admission need separate endpoint policies before claiming comprehensive protection.
 
-P09-M02 implements the measured local proxy fixture and records owner disposition of throughput, delivery, replay, and manual snapshot policy. All Phase 09 tasks remain `review` until integration. P09-M02 passed owner-requested review and was committed as `a3e5256` on 16 December 2026, following P09-M01 commit `b0db25e`. [Phase 09 PR #24](https://github.com/mee-lan/mr-white/pull/24) is open against `main`. The requested [learning guide](../learning/p09-performance-and-resilience/README.md) covers both milestones with source excerpts, trade-offs, checks, and IntelliJ exercises. Next: inspect PR checks and complete owner/PR review; merge remains an owner decision. All tasks stay `review` until verified integration. Unrelated owner edits remain outside the commits; no build-in-public post was published.
+P09-M02 implements the measured local proxy fixture and records owner disposition of throughput, delivery, replay, and manual snapshot policy. All five Phase 09 tasks are completed after verified integration. P09-M01 (`b0db25e`), P09-M02 (`a3e5256`), and the requested learning guide (`26731ab`) were integrated together through PR #24. The [learning guide](../learning/p09-performance-and-resilience/README.md) covers both milestones with source excerpts, trade-offs, checks, and IntelliJ exercises.
+
+### Verified integration — 16 December 2026
+
+The owner requested review and conditional merge. Review found no blocking issues in the transactional write budgets, retry/rollback behavior, fresh SSE authorization, operational boundaries, or measurement dispositions. GitHub confirmed both **Maven verify (Java 21)** and **Browser E2E (Chromium)** succeeded on exact head `26731ab5b3a504c600c61a39dda318268ca9a6d2`. [Verified CI run](https://github.com/mee-lan/mr-white/actions/runs/49720884908) Four Python projection/reporting checks and PR diff whitespace also passed during merge review. Copilot did not supply a code review because its quota was exhausted; that comment was not treated as review evidence.
+
+[PR #24](https://github.com/mee-lan/mr-white/pull/24) was merged as [`f46a93c`](https://github.com/mee-lan/mr-white/commit/f46a93c6f64aabc9ec09a016c02ba42b12cc75dc). GitHub reported `merged=true` with the reviewed head unchanged; the local checkout fast-forwarded to that merge on `main`. The merged tree matches the CI-tested head. No deployment or production performance guarantee is claimed.
+
+The accepted provisional profile remains 200 offered events/s across 32 boards, 1,000 SSE viewers, 64 presence sockets, and up to 1 s p95 recorded-commit-to-SSE delivery. The original 500-events/s and 100/200-ms goals remain unmet stretch goals. Snapshots remain manual, with accepted local HTTP budgets of 500 ms for 1,000 visible objects and 2 s for 100,000 visible objects at 100,000 events. Phase completion uses the owner's recorded dispositions rather than claiming the original targets were met.
+
+**Next action.** Refine [P10-M01 — Reproducible release artifact](10-release-and-operations.md#p10-m01) and provide its pre-implementation briefing. Phase 10 implementation has not started. Unrelated owner edits remain preserved.
 
 ## Change record
 
@@ -205,3 +217,4 @@ P09-M02 implements the measured local proxy fixture and records owner dispositio
 | 2026-12-15 | Begin P09-M02 after reviewed commit `b0db25e`. | Owner approved one final Phase 09 PR; seeded three-instance workload, app stop, Redis pause, and replay equality passed locally. |
 | 2026-12-16 | Move P09-M02 to review with owner-approved local budgets. | Corrected connection ramp passes the 200-events/s profile; 500 events/s remains an unmet stretch goal. Final reports distinguish raw delivery from outage catch-up and correct sampler/timestamp defects. |
 | 2026-12-16 | Review and commit P09-M02; open the single Phase 09 PR. | No blocking findings; focused authorization regression and four Python checks passed. Commit `a3e5256`, PR #24, and a code-linked learning guide for both milestones. |
+| 2026-12-16 | Complete P09-M01 and P09-M02 after verified merge. | PR #24 merged as `f46a93c`; exact-head Maven and Chromium CI passed. Accepted local budgets and unmet stretch goals remain explicit. Next action is P10-M01 refinement. |
