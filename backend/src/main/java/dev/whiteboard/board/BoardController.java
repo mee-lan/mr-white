@@ -55,6 +55,9 @@ class BoardController {
                     description = "Token from a board read or successful write in the same browser session.",
                     schema = @Schema(type = "string")),
             responses = {
+                @ApiResponse(responseCode = "429", description = "New write budget exhausted",
+                        headers = @Header(name = "Retry-After", description = "Seconds before retrying",
+                                schema = @Schema(type = "integer")), content = @Content),
                 @ApiResponse(responseCode = "201", description = "Saved or previously accepted keyed stroke",
                         headers = @Header(name = "X-CSRF-TOKEN", description = "Token for the next write",
                                 schema = @Schema(type = "string")),
@@ -94,6 +97,9 @@ class BoardController {
                     description = "Token from a board read or successful write in the same browser session.",
                     schema = @Schema(type = "string")),
             responses = {
+                @ApiResponse(responseCode = "429", description = "New write budget exhausted",
+                        headers = @Header(name = "Retry-After", description = "Seconds before retrying",
+                                schema = @Schema(type = "integer")), content = @Content),
                 @ApiResponse(responseCode = "201", description = "Committed or previously accepted clear",
                         headers = @Header(name = "X-CSRF-TOKEN", description = "Token for the next write",
                                 schema = @Schema(type = "string")),
@@ -123,7 +129,10 @@ class BoardController {
     @Operation(summary = "Create, move, or delete a board object",
             description = "Requires CSRF and a UUID idempotency key. Moves set an absolute world position.",
             parameters = @Parameter(name = "X-CSRF-TOKEN", in = ParameterIn.HEADER, required = true),
-            responses = {@ApiResponse(responseCode = "201", description = "Committed sequence or original receipt"),
+            responses = {@ApiResponse(responseCode = "429", description = "New write budget exhausted",
+                    headers = @Header(name = "Retry-After", description = "Seconds before retrying",
+                            schema = @Schema(type = "integer")), content = @Content),
+                    @ApiResponse(responseCode = "201", description = "Committed sequence or original receipt"),
                     @ApiResponse(responseCode = "400", description = "Invalid object command or missing key"),
                     @ApiResponse(responseCode = "401", description = "Authentication required"),
                     @ApiResponse(responseCode = "403", description = "Editor or owner access required"),
@@ -147,7 +156,10 @@ class BoardController {
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "Undo the caller's latest action on this board",
             parameters = @Parameter(name = "X-CSRF-TOKEN", in = ParameterIn.HEADER, required = true),
-            responses = {@ApiResponse(responseCode = "201", description = "Committed sequence or original receipt"),
+            responses = {@ApiResponse(responseCode = "429", description = "New write budget exhausted",
+                    headers = @Header(name = "Retry-After", description = "Seconds before retrying",
+                            schema = @Schema(type = "integer")), content = @Content),
+                    @ApiResponse(responseCode = "201", description = "Committed sequence or original receipt"),
                     @ApiResponse(responseCode = "400", description = "Invalid idempotency key"),
                     @ApiResponse(responseCode = "401", description = "Authentication required"),
                     @ApiResponse(responseCode = "403", description = "Editor or owner access required"),
@@ -163,7 +175,10 @@ class BoardController {
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "Redo the caller's latest undone action on this board",
             parameters = @Parameter(name = "X-CSRF-TOKEN", in = ParameterIn.HEADER, required = true),
-            responses = {@ApiResponse(responseCode = "201", description = "Committed sequence or original receipt"),
+            responses = {@ApiResponse(responseCode = "429", description = "New write budget exhausted",
+                    headers = @Header(name = "Retry-After", description = "Seconds before retrying",
+                            schema = @Schema(type = "integer")), content = @Content),
+                    @ApiResponse(responseCode = "201", description = "Committed sequence or original receipt"),
                     @ApiResponse(responseCode = "400", description = "Invalid idempotency key"),
                     @ApiResponse(responseCode = "401", description = "Authentication required"),
                     @ApiResponse(responseCode = "403", description = "Editor or owner access required"),
@@ -201,6 +216,9 @@ class BoardController {
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Owner or editor role required"));
             response.setHeader(csrfToken.getHeaderName(), csrfToken.getToken());
             return sequence;
+        } catch (BoardWriteLimits.Exceeded exception) {
+            response.setHeader("Retry-After", Long.toString(exception.retryAfter()));
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, exception.getMessage(), exception);
         } catch (EmptyResultDataAccessException exception) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Board not found", exception);
         } catch (BoardEventStore.ShapeConflictException exception) {

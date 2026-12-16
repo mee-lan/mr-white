@@ -1,0 +1,440 @@
+{
+  "seed": 902,
+  "fixture": "3 child JVMs each -Xmx512m ActiveProcessorCount=2 pool=12; pg=2CPU/768MiB redis=1CPU/256MiB nginx=1CPU/128MiB; same host",
+  "phases": [
+    {
+      "phase": "warmup",
+      "fault": {},
+      "wall_vs_monotonic_drift_ms": 0.004358859096100787,
+      "commit_clock_valid": true,
+      "sse_reconnects": 0,
+      "read_errors": 0,
+      "started_epoch_ms": 1797394709635.934,
+      "offered_per_second": 32,
+      "scheduled_seconds": 3,
+      "intended": 96,
+      "committed": 96,
+      "generator_dropped": 0,
+      "failed": 0,
+      "attempt_status": {
+        "201": 96
+      },
+      "completion_seconds": 2.982,
+      "achieved_per_second": 32.193,
+      "http_p50_ms": 17.270106000069063,
+      "http_p95_ms": 33.33955100015373,
+      "http_p99_ms": 65.54723499993997,
+      "dispatch_lag_p95_ms": 1.1494459999994433,
+      "request_to_sse_same_p95_ms": 35.542104999876756,
+      "request_to_sse_cross_p95_ms": 35.701696000160155,
+      "commit_record_to_sse_same_p95_ms": 9.177490234375,
+      "commit_record_to_sse_cross_p95_ms": 9.493896484375,
+      "sse_delivery_samples": 3000,
+      "expected_sse_deliveries": 3000,
+      "sse_drain_seconds": 0.14185789500015744,
+      "sse_sample_coverage": 1.0,
+      "min_sampled_active_sse": 1000
+    },
+    {
+      "phase": "steady-1",
+      "fault": {},
+      "wall_vs_monotonic_drift_ms": 0.004686812513682526,
+      "commit_clock_valid": true,
+      "sse_reconnects": 0,
+      "read_errors": 0,
+      "started_epoch_ms": 1797394717900.2932,
+      "offered_per_second": 200,
+      "scheduled_seconds": 8,
+      "intended": 1600,
+      "committed": 1600,
+      "generator_dropped": 0,
+      "failed": 0,
+      "attempt_status": {
+        "201": 1600
+      },
+      "completion_seconds": 8.016,
+      "achieved_per_second": 199.609,
+      "http_p50_ms": 22.7742560000479,
+      "http_p95_ms": 47.600838000107615,
+      "http_p99_ms": 60.78173200012316,
+      "dispatch_lag_p95_ms": 3.7802959996042773,
+      "request_to_sse_same_p95_ms": 54.30055100032405,
+      "request_to_sse_cross_p95_ms": 55.64774699996633,
+      "commit_record_to_sse_same_p95_ms": 18.198486328125,
+      "commit_record_to_sse_cross_p95_ms": 20.05517578125,
+      "sse_delivery_samples": 50000,
+      "expected_sse_deliveries": 50000,
+      "sse_drain_seconds": 0.4821876760001942,
+      "sse_sample_coverage": 1.0,
+      "min_sampled_active_sse": 1000
+    },
+    {
+      "phase": "steady-2",
+      "fault": {},
+      "wall_vs_monotonic_drift_ms": 0.003901531319570495,
+      "commit_clock_valid": true,
+      "sse_reconnects": 0,
+      "read_errors": 0,
+      "started_epoch_ms": 1797394726501.358,
+      "offered_per_second": 200,
+      "scheduled_seconds": 8,
+      "intended": 1600,
+      "committed": 1600,
+      "generator_dropped": 0,
+      "failed": 0,
+      "attempt_status": {
+        "201": 1600
+      },
+      "completion_seconds": 8.01,
+      "achieved_per_second": 199.76,
+      "http_p50_ms": 17.754459000116185,
+      "http_p95_ms": 27.721896000002744,
+      "http_p99_ms": 36.0116450001442,
+      "dispatch_lag_p95_ms": 2.3278990001927014,
+      "request_to_sse_same_p95_ms": 30.637053000191372,
+      "request_to_sse_cross_p95_ms": 30.635023999820987,
+      "commit_record_to_sse_same_p95_ms": 11.447998046875,
+      "commit_record_to_sse_cross_p95_ms": 11.89404296875,
+      "sse_delivery_samples": 50000,
+      "expected_sse_deliveries": 50000,
+      "sse_drain_seconds": 0.5113793189998432,
+      "sse_sample_coverage": 1.0,
+      "min_sampled_active_sse": 1000
+    },
+    {
+      "phase": "steady-3",
+      "fault": {},
+      "wall_vs_monotonic_drift_ms": 0.0024495623983966652,
+      "commit_clock_valid": true,
+      "sse_reconnects": 0,
+      "read_errors": 0,
+      "started_epoch_ms": 1797394735027.0828,
+      "offered_per_second": 200,
+      "scheduled_seconds": 8,
+      "intended": 1600,
+      "committed": 1600,
+      "generator_dropped": 0,
+      "failed": 0,
+      "attempt_status": {
+        "201": 1600
+      },
+      "completion_seconds": 8.009,
+      "achieved_per_second": 199.786,
+      "http_p50_ms": 12.633533000098396,
+      "http_p95_ms": 18.706339999880583,
+      "http_p99_ms": 23.149511000156053,
+      "dispatch_lag_p95_ms": 1.47520699965753,
+      "request_to_sse_same_p95_ms": 21.115627999733988,
+      "request_to_sse_cross_p95_ms": 21.095652999974845,
+      "commit_record_to_sse_same_p95_ms": 7.989990234375,
+      "commit_record_to_sse_cross_p95_ms": 8.369140625,
+      "sse_delivery_samples": 50000,
+      "expected_sse_deliveries": 50000,
+      "sse_drain_seconds": 0.4731681760003994,
+      "sse_sample_coverage": 1.0,
+      "min_sampled_active_sse": 1000
+    },
+    {
+      "phase": "instance-stop",
+      "fault": {
+        "injection_elapsed_seconds": 4.000607182999829,
+        "first_post_fault_commit_per_board_applied_ms": 636.5425950002646,
+        "verified_post_fault_boards": 32,
+        "requires_presence_and_sse_reconnect": true
+      },
+      "wall_vs_monotonic_drift_ms": 0.004409421995660523,
+      "commit_clock_valid": true,
+      "sse_reconnects": 351,
+      "read_errors": 135,
+      "started_epoch_ms": 1797394743501.856,
+      "offered_per_second": 64,
+      "scheduled_seconds": 8,
+      "intended": 512,
+      "committed": 512,
+      "generator_dropped": 0,
+      "failed": 0,
+      "attempt_status": {
+        "201": 512
+      },
+      "completion_seconds": 7.993,
+      "achieved_per_second": 64.059,
+      "http_p50_ms": 8.098726999833161,
+      "http_p95_ms": 18.165684999985388,
+      "http_p99_ms": 48.42005999989851,
+      "dispatch_lag_p95_ms": 1.6088060001493432,
+      "request_to_sse_same_p95_ms": 21.022663000167086,
+      "request_to_sse_cross_p95_ms": 18.991713999639614,
+      "commit_record_to_sse_same_p95_ms": 8.410888671875,
+      "commit_record_to_sse_cross_p95_ms": 8.06689453125,
+      "sse_delivery_samples": 15858,
+      "expected_sse_deliveries": 16000,
+      "sse_drain_seconds": 0.1788297530001728,
+      "sse_sample_coverage": 0.991125,
+      "min_sampled_active_sse": 1000
+    },
+    {
+      "phase": "redis-pause",
+      "fault": {
+        "injection_elapsed_seconds": 4.035399179000251,
+        "first_post_fault_commit_per_board_applied_ms": 4337.3662539997895,
+        "verified_post_fault_boards": 32,
+        "requires_presence_and_sse_reconnect": false
+      },
+      "wall_vs_monotonic_drift_ms": 0.0035937811626354232,
+      "commit_clock_valid": true,
+      "sse_reconnects": 0,
+      "read_errors": 0,
+      "started_epoch_ms": 1797394747662.6802,
+      "offered_per_second": 32,
+      "scheduled_seconds": 8,
+      "intended": 256,
+      "committed": 256,
+      "generator_dropped": 0,
+      "failed": 0,
+      "attempt_status": {
+        "201": 256
+      },
+      "completion_seconds": 11.423,
+      "achieved_per_second": 22.411,
+      "http_p50_ms": 11.030573999960325,
+      "http_p95_ms": 2003.8269699998636,
+      "http_p99_ms": 2221.5504910000163,
+      "dispatch_lag_p95_ms": 1160.8318570001757,
+      "request_to_sse_same_p95_ms": 10.046353000234376,
+      "request_to_sse_cross_p95_ms": 9.88669399976061,
+      "commit_record_to_sse_same_p95_ms": 4.419189453125,
+      "commit_record_to_sse_cross_p95_ms": 4.423095703125,
+      "sse_delivery_samples": 4000,
+      "expected_sse_deliveries": 8000,
+      "sse_drain_seconds": 0.1869829780002874,
+      "sse_sample_coverage": 0.5,
+      "min_sampled_active_sse": 1000
+    }
+  ],
+  "verified_observers": 1000,
+  "peak_active_sse": 1000,
+  "reconnects": 351,
+  "read_errors": 135,
+  "presence": {
+    "joined": 110,
+    "active": 64,
+    "sent": 38315,
+    "snapshots": 23611,
+    "reconnects": 41
+  },
+  "acknowledged": 5664,
+  "same_and_cross_latency_boundary": "HTTP dispatch to raw SSE receipt; includes persistence, network, proxy, and fan-out; excludes rendering",
+  "projections_equal": true,
+  "browser": {
+    "samples": [
+      {
+        "started_epoch_ms": 1797394720700,
+        "request_to_verified_canvas_ms": 87.3947949999997
+      },
+      {
+        "started_epoch_ms": 1797394720798,
+        "request_to_verified_canvas_ms": 68.40035100000023
+      },
+      {
+        "started_epoch_ms": 1797394720897,
+        "request_to_verified_canvas_ms": 92.87666500000023
+      },
+      {
+        "started_epoch_ms": 1797394721002,
+        "request_to_verified_canvas_ms": 86.07972900000004
+      },
+      {
+        "started_epoch_ms": 1797394721100,
+        "request_to_verified_canvas_ms": 80.92981999999984
+      },
+      {
+        "started_epoch_ms": 1797394721192,
+        "request_to_verified_canvas_ms": 79.01348000000007
+      },
+      {
+        "started_epoch_ms": 1797394721283,
+        "request_to_verified_canvas_ms": 59.445700000000215
+      },
+      {
+        "started_epoch_ms": 1797394721382,
+        "request_to_verified_canvas_ms": 86.62938899999972
+      },
+      {
+        "started_epoch_ms": 1797394721489,
+        "request_to_verified_canvas_ms": 119.82498300000043
+      },
+      {
+        "started_epoch_ms": 1797394721618,
+        "request_to_verified_canvas_ms": 87.86741700000039
+      },
+      {
+        "started_epoch_ms": 1797394721722,
+        "request_to_verified_canvas_ms": 78.08939400000008
+      },
+      {
+        "started_epoch_ms": 1797394721810,
+        "request_to_verified_canvas_ms": 49.72075599999971
+      },
+      {
+        "started_epoch_ms": 1797394721880,
+        "request_to_verified_canvas_ms": 71.97565799999984
+      },
+      {
+        "started_epoch_ms": 1797394721966,
+        "request_to_verified_canvas_ms": 70.13006799999994
+      },
+      {
+        "started_epoch_ms": 1797394722047,
+        "request_to_verified_canvas_ms": 46.16563099999985
+      },
+      {
+        "started_epoch_ms": 1797394722103,
+        "request_to_verified_canvas_ms": 66.91256299999986
+      },
+      {
+        "started_epoch_ms": 1797394722183,
+        "request_to_verified_canvas_ms": 73.90952599999991
+      },
+      {
+        "started_epoch_ms": 1797394722272,
+        "request_to_verified_canvas_ms": 82.15799900000002
+      },
+      {
+        "started_epoch_ms": 1797394722367,
+        "request_to_verified_canvas_ms": 85.47705499999984
+      },
+      {
+        "started_epoch_ms": 1797394722466,
+        "request_to_verified_canvas_ms": 74.55305499999986
+      }
+    ],
+    "warmup": 2,
+    "count": 20,
+    "browser": "159.0.8154.6",
+    "p50_ms": 78.08939400000008,
+    "p95_ms": 92.87666500000023,
+    "p99_ms": 119.82498300000043,
+    "verified": true,
+    "boundary": "API dispatch through Nginx to viewer DOM count and exact canvas pixel color; includes Playwright/RAF polling",
+    "account_invitation_viewer_permissions_history_and_fork_verified": true,
+    "samples_during_offered_load": null
+  },
+  "redis_restore_to_stable_presence_and_sse_ms": 2464.168406999761,
+  "measurement_version": 1,
+  "phase_start_timestamp_valid": false,
+  "verified_sql": true,
+  "app_samples": [
+    {
+      "instance": 0,
+      "sampled_peak_rss_mib": 495.9,
+      "sampled_peak_cpu_percent": 318.4,
+      "sampled_peak_threads": 103
+    },
+    {
+      "instance": 1,
+      "sampled_peak_rss_mib": 511.3,
+      "sampled_peak_cpu_percent": 317.3,
+      "sampled_peak_threads": 170
+    },
+    {
+      "instance": 2,
+      "sampled_peak_rss_mib": 500.3,
+      "sampled_peak_cpu_percent": 319.4,
+      "sampled_peak_threads": 170
+    }
+  ],
+  "container_samples": {
+    "postgres": {
+      "memory_limit_mib": 768,
+      "sampled_peak_used_mib": 169.5,
+      "sampled_peak_cpu_percent": 107.13
+    },
+    "redis": {
+      "memory_limit_mib": 256,
+      "sampled_peak_used_mib": 15.0,
+      "sampled_peak_cpu_percent": 38.41
+    },
+    "nginx": {
+      "memory_limit_mib": 128,
+      "sampled_peak_used_mib": 59.66,
+      "sampled_peak_cpu_percent": 46.73
+    }
+  },
+  "observer_samples": [
+    {
+      "worker": 0,
+      "sampled_peak_rss_mib": 63.1,
+      "sampled_peak_cpu_percent": 36.8
+    },
+    {
+      "worker": 1,
+      "sampled_peak_rss_mib": 63.5,
+      "sampled_peak_cpu_percent": 35.9
+    },
+    {
+      "worker": 2,
+      "sampled_peak_rss_mib": 63.4,
+      "sampled_peak_cpu_percent": 35.9
+    },
+    {
+      "worker": 3,
+      "sampled_peak_rss_mib": 63.5,
+      "sampled_peak_cpu_percent": 35.8
+    }
+  ],
+  "generator_sampled_peak_cpu_percent": 56.9,
+  "cpu_sampling": "First process CPU interval excluded; all RSS/thread samples retained",
+  "generator_sampled_peak_rss_mib": 82.7,
+  "head_counts": [
+    177,
+    177,
+    177,
+    177,
+    177,
+    177,
+    177,
+    177,
+    177,
+    177,
+    177,
+    177,
+    177,
+    177,
+    177,
+    177,
+    177,
+    177,
+    177,
+    177,
+    177,
+    177,
+    177,
+    177,
+    177,
+    177,
+    177,
+    177,
+    177,
+    177,
+    177,
+    177
+  ],
+  "generator_nofile": [
+    1048576,
+    1048576
+  ],
+  "app_nofile": [
+    [
+      1048576,
+      1048576
+    ],
+    [
+      1048576,
+      1048576
+    ],
+    [
+      1048576,
+      1048576
+    ]
+  ]
+}

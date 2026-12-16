@@ -63,7 +63,6 @@ class BoardUpdatesController {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Board membership required");
         }
 
-        return updates.subscribe(boardId, () -> !caller.isExpired()
-                && memberships.findMembership(boardId, caller.accountId()).orElse(false));
+        return updates.subscribe(boardId, new BoardUpdates.Access(caller.accountId(), () -> !caller.isExpired()));
     }
 }

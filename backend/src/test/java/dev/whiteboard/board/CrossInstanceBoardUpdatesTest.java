@@ -32,6 +32,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 
 import dev.whiteboard.WhiteboardApplication;
+import io.micrometer.core.instrument.MeterRegistry;
 import dev.whiteboard.support.AccountTestClient;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -78,6 +79,188 @@ class CrossInstanceBoardUpdatesTest {
     private static final String SECOND_STROKE = """
             {"points":[{"x":50,"y":60},{"x":70,"y":80}],"color":"#cc2222","width":3}
             """;
+
+    @Test
+    void sharesWriteBudgetsAcrossInstancesWithoutChargingRetriesOrConsumingSequences() throws Exception {
+        withCluster(600, cluster -> {
+            JdbcTemplate jdbc = cluster.a().getBean(JdbcTemplate.class);
+            UUID board = createBoard(jdbc);
+            URI boardA = boardUri(cluster.a(), board);
+            URI boardB = boardUri(cluster.b(), board);
+            UUID key = UUID.randomUUID();
+            try (HttpClient a = editor(); HttpClient b = editor()) {
+                assertSaveReceipt(saveStroke(a, boardA, key), 1);
+                HttpResponse<String> rejected = saveStroke(b, boardB, UUID.randomUUID());
+                assertThat(rejected.statusCode()).isEqualTo(429);
+                assertThat(Long.parseLong(rejected.headers().firstValue("Retry-After").orElseThrow())).isPositive();
+                UUID otherBoard = createBoard(jdbc);
+                assertThat(saveStroke(b, boardUri(cluster.b(), otherBoard), UUID.randomUUID()).statusCode()).isEqualTo(429);
+                assertCommittedCount(jdbc, otherBoard, 0);
+
+                assertSaveReceipt(saveStroke(b, boardB, key), 1);
+                assertThat(saveStroke(b, boardB, key, SECOND_STROKE).statusCode()).isEqualTo(409);
+                assertCommittedCount(jdbc, board, 1);
+            }
+        }, "--whiteboard.limits.enabled=true", "--whiteboard.limits.user-burst=1",
+                "--whiteboard.limits.user-per-second=0.001");
+    }
+
+    @Test
+    void boardBudgetRollsBackRefillsAndSerializesCompetingInstances() throws Exception {
+        withCluster(600, cluster -> {
+            JdbcTemplate jdbc = cluster.a().getBean(JdbcTemplate.class);
+            BoardEventStore a = cluster.a().getBean(BoardEventStore.class);
+            BoardEventStore b = cluster.b().getBean(BoardEventStore.class);
+            UUID board = createBoard(jdbc);
+            jdbc.update("UPDATE whiteboard.board_memberships SET role = 'EDITOR' WHERE board_id = ?", board);
+            UUID key = UUID.randomUUID();
+            new TransactionTemplate(cluster.a().getBean(PlatformTransactionManager.class))
+                    .executeWithoutResult(transaction -> {
+                        assertThat(a.appendStroke(board, "maya", STROKE, key)).hasValue(1);
+                        transaction.setRollbackOnly();
+                    });
+            assertCommittedCount(jdbc, board, 0);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM whiteboard.write_budgets", Long.class)).isZero();
+            assertThat(a.appendStroke(board, "maya", STROKE, key)).hasValue(1);
+            assertThatThrownBy(() -> b.appendStroke(board, "lee", STROKE, UUID.randomUUID()))
+                    .isInstanceOf(BoardWriteLimits.Exceeded.class).hasMessageContaining("board");
+            assertThat(jdbc.queryForObject("""
+                    SELECT count(*) FROM whiteboard.write_budgets WHERE scope = 'user'
+                        AND subject_id = (SELECT id FROM whiteboard.accounts WHERE username = 'lee')
+                    """, Long.class)).isZero();
+            assertThat(b.appendStroke(board, "maya", STROKE, key)).hasValue(1);
+            assertCommittedCount(jdbc, board, 1);
+
+            // Advance stored refill origins, avoiding a slow wall-clock wait in the boundary check.
+            jdbc.update("UPDATE whiteboard.write_budgets SET updated_at = clock_timestamp() - interval '2000 seconds'");
+            var deniedPublish = cluster.redis().execInContainer("redis-cli", "ACL", "SETUSER", "default", "-publish");
+            assertThat(deniedPublish.getStdout().strip()).isEqualTo("OK");
+            assertThat(b.appendStroke(board, "lee", STROKE, UUID.randomUUID())).hasValue(2);
+            assertCommittedCount(jdbc, board, 2);
+
+            UUID contested = createBoard(jdbc);
+            jdbc.update("UPDATE whiteboard.board_memberships SET role = 'EDITOR' WHERE board_id = ?", contested);
+            try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+                var first = workers.submit(() -> attemptLimitedSave(a, contested, "maya"));
+                var second = workers.submit(() -> attemptLimitedSave(b, contested, "lee"));
+                assertThat(List.of(first.get(5, TimeUnit.SECONDS), second.get(5, TimeUnit.SECONDS)))
+                        .containsExactlyInAnyOrder(true, false);
+            }
+            assertCommittedCount(jdbc, contested, 1);
+        }, "--whiteboard.limits.enabled=true", "--whiteboard.limits.user-burst=2",
+                "--whiteboard.limits.user-per-second=0.001", "--whiteboard.limits.board-burst=1",
+                "--whiteboard.limits.board-per-second=0.001");
+    }
+
+    private boolean attemptLimitedSave(BoardEventStore store, UUID board, String username) {
+        try {
+            return store.appendStroke(board, username, STROKE, UUID.randomUUID()).isPresent();
+        } catch (BoardWriteLimits.Exceeded exception) {
+            return false;
+        }
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    @Timeout(300)
+    void exportsBoundedOperationalSignalsOnTheManagementPort(CapturedOutput output) throws Exception {
+        withCluster(600, cluster -> {
+            JdbcTemplate jdbc = cluster.a().getBean(JdbcTemplate.class);
+            UUID board = createBoard(jdbc);
+            BoardEventStore store = cluster.a().getBean(BoardEventStore.class);
+            UUID key = UUID.randomUUID();
+            store.appendStroke(board, "maya", STROKE, key);
+            store.appendStroke(board, "maya", STROKE, key);
+            store.findBoardStrokes(board, "maya", null);
+            cluster.a().getBean(BoardSnapshotStore.class).generate(board, 1, 1);
+            assertThatThrownBy(() -> store.appendStroke(board, "maya", STROKE, UUID.randomUUID()))
+                    .isInstanceOf(BoardWriteLimits.Exceeded.class);
+            try (HttpClient client = HttpClient.newHttpClient()) {
+                URI base = boardUri(cluster.a(), board).resolve("/");
+                assertThat(client.send(HttpRequest.newBuilder(base.resolve("actuator/prometheus")).GET().build(),
+                        HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(404);
+                URI management = URI.create("http://127.0.0.1:" + cluster.a().getEnvironment()
+                        .getRequiredProperty("local.management.port") + "/actuator/prometheus");
+                var scrape = client.send(HttpRequest.newBuilder(management).GET().build(), HttpResponse.BodyHandlers.ofString());
+                assertThat(scrape.statusCode()).isEqualTo(200);
+                assertThat(scrape.body()).contains("whiteboard_events_committed_total 1.0", "whiteboard_writes_retried_total 1.0",
+                        "whiteboard_writes_rejected_total{scope=\"user\"} 1.0", "whiteboard_operation_seconds_bucket",
+                        "whiteboard_replay_rows_sum", "hikaricp_connections_active", "jvm_memory_used_bytes");
+                assertThat(scrape.body()).doesNotContain(board.toString(), "maya", "#123456", "WB_ACCESS", "points");
+                if (Boolean.getBoolean("whiteboard.verifyDashboard")) {
+                    verifyDashboard(management);
+                }
+            }
+            var denied = cluster.redis().execInContainer("redis-cli", "ACL", "SETUSER", "default", "-publish");
+            assertThat(denied.getStdout().strip()).isEqualTo("OK");
+            // Another board is allowed after advancing the user bucket's refill origin.
+            jdbc.update("UPDATE whiteboard.write_budgets SET updated_at = clock_timestamp() - interval '2000 seconds'");
+            store.appendStroke(board, "maya", STROKE, UUID.randomUUID());
+            assertThat(output.getAll()).contains("\"event\":\"operational_failure\"", "\"operation\":\"durable_notice\"");
+            assertThat(output.getAll()).doesNotContain("#123456", "\"points\"");
+        }, "--management.server.port=0", "--management.server.address=127.0.0.1",
+                "--management.endpoints.web.exposure.include=health,prometheus", "--logging.structured.format.console=logstash",
+                "--whiteboard.limits.enabled=true", "--whiteboard.limits.user-burst=1", "--whiteboard.limits.user-per-second=0.001");
+    }
+
+    private void verifyDashboard(URI management) throws Exception {
+        org.testcontainers.Testcontainers.exposeHostPorts(management.getPort());
+        java.nio.file.Path root = java.nio.file.Path.of("../ops/observability").toAbsolutePath().normalize();
+        String config = "global:\n  scrape_interval: 1s\nscrape_configs:\n  - job_name: whiteboard\n"
+                + "    metrics_path: /actuator/prometheus\n    static_configs:\n      - targets: ['host.testcontainers.internal:"
+                + management.getPort() + "']\n";
+        try (var network = org.testcontainers.containers.Network.newNetwork();
+                GenericContainer<?> prometheus = new GenericContainer<>(DockerImageName.parse("prom/prometheus:v3.8.0"))
+                        .withNetwork(network).withNetworkAliases("prometheus").withExposedPorts(9090)
+                        .withCopyToContainer(org.testcontainers.images.builder.Transferable.of(config), "/etc/prometheus/prometheus.yml");
+                GenericContainer<?> grafana = new GenericContainer<>(DockerImageName.parse("grafana/grafana:12.3.0"))
+                        .withNetwork(network).withExposedPorts(3000)
+                        .withEnv("GF_AUTH_ANONYMOUS_ENABLED", "true").withEnv("GF_AUTH_ANONYMOUS_ORG_ROLE", "Viewer")
+                        .withCopyFileToContainer(org.testcontainers.utility.MountableFile.forHostPath(root.resolve("grafana/dashboards")),
+                                "/var/lib/grafana/dashboards")
+                        .withCopyFileToContainer(org.testcontainers.utility.MountableFile.forHostPath(root.resolve("grafana/provisioning/dashboards")),
+                                "/etc/grafana/provisioning/dashboards")
+                        .withCopyToContainer(org.testcontainers.images.builder.Transferable.of("apiVersion: 1\ndatasources:\n"
+                                + "  - name: Prometheus\n    uid: whiteboard-prometheus\n    type: prometheus\n    access: proxy\n"
+                                + "    url: http://prometheus:9090\n    isDefault: true\n"),
+                                "/etc/grafana/provisioning/datasources/prometheus.yaml")) {
+            prometheus.start();
+            grafana.start();
+            String base = "http://" + grafana.getHost() + ":" + grafana.getMappedPort(3000);
+            try (HttpClient client = HttpClient.newHttpClient()) {
+                await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> {
+                    var dashboard = client.send(HttpRequest.newBuilder(URI.create(base + "/api/dashboards/uid/whiteboard-operations"))
+                            .GET().build(), HttpResponse.BodyHandlers.ofString());
+                    assertThat(dashboard.statusCode()).isEqualTo(200);
+                    assertThat(JsonMapper.builder().build().readTree(dashboard.body()).at("/dashboard/panels").size()).isEqualTo(13);
+                    String query = java.net.URLEncoder.encode("whiteboard_events_committed_total", StandardCharsets.UTF_8);
+                    var data = client.send(HttpRequest.newBuilder(URI.create(base
+                            + "/api/datasources/proxy/uid/whiteboard-prometheus/api/v1/query?query=" + query))
+                            .GET().build(), HttpResponse.BodyHandlers.ofString());
+                    assertThat(data.statusCode()).isEqualTo(200);
+                    assertThat(JsonMapper.builder().build().readTree(data.body()).at("/data/result/0/value/1").asText()).isEqualTo("1");
+                });
+                for (String signal : List.of("whiteboard_writes_rejected_total{scope=\"user\"}",
+                        "whiteboard_operation_seconds_count{operation=\"replay\",outcome=\"success\"}")) {
+                    var data = client.send(HttpRequest.newBuilder(URI.create(base
+                            + "/api/datasources/proxy/uid/whiteboard-prometheus/api/v1/query?query="
+                            + java.net.URLEncoder.encode(signal, StandardCharsets.UTF_8))).GET().build(),
+                            HttpResponse.BodyHandlers.ofString());
+                    assertThat(Double.parseDouble(JsonMapper.builder().build().readTree(data.body())
+                            .at("/data/result/0/value/1").asText())).as(signal).isPositive();
+                }
+                JsonNode dashboard = JsonMapper.builder().build().readTree(java.nio.file.Files.readString(root.resolve("grafana/dashboards/whiteboard.json")));
+                for (JsonNode panel : dashboard.path("panels")) {
+                    String expression = panel.at("/targets/0/expr").asText().replace("$__rate_interval", "1m");
+                    var data = client.send(HttpRequest.newBuilder(URI.create(base
+                            + "/api/datasources/proxy/uid/whiteboard-prometheus/api/v1/query?query="
+                            + java.net.URLEncoder.encode(expression, StandardCharsets.UTF_8))).GET().build(),
+                            HttpResponse.BodyHandlers.ofString());
+                    assertThat(JsonMapper.builder().build().readTree(data.body()).path("status").asText()).as(panel.path("title").asText()).isEqualTo("success");
+                }
+            }
+        }
+    }
 
     @Test
     void authorizesAPresenceWebSocketBeforeUpgrading() throws Exception {
@@ -364,6 +547,10 @@ class CrossInstanceBoardUpdatesTest {
                 assertStrokeNotice(onB.next("committed notice on B"));
                 assertSaveReceipt(saveStroke(editorB, boardB, key));
                 assertCommittedCount(jdbc, board, 1L);
+                assertThat(cluster.a().getBean(MeterRegistry.class).get("whiteboard.events.committed").counter().count()).isEqualTo(1);
+                assertThat(cluster.b().getBean(MeterRegistry.class).get("whiteboard.events.committed").counter().count()).isZero();
+                assertThat(cluster.a().getBean(MeterRegistry.class).get("whiteboard.connections").tag("transport", "sse")
+                        .gauge().value()).isEqualTo(1);
                 assertThat(onA.poll(500)).as("additional notice on A after retry").isNull();
                 assertThat(onB.poll(500)).as("additional notice on B after retry").isNull();
             }
@@ -390,8 +577,10 @@ class CrossInstanceBoardUpdatesTest {
                 assertThat(acl.getStdout().strip()).isEqualTo("OK");
                 assertSaveReceipt(saveStroke(editor, boardA, UUID.randomUUID()));
                 assertCommittedCount(jdbc, board, 1L);
-                assertThat(output.getAll()).contains("Could not publish committed board notice for board "
-                        + board + " at sequence 1", "NOPERM");
+                assertThat(output.getAll()).contains("Whiteboard operation failed; inspect operational metrics");
+                assertThat(cluster.a().getBean(MeterRegistry.class).get("whiteboard.events.committed").counter().count()).isEqualTo(1);
+                assertThat(cluster.a().getBean(MeterRegistry.class).get("whiteboard.operation")
+                        .tags("operation", "durable_notice", "outcome", "failure").timer().count()).isEqualTo(1);
 
                 HttpResponse<String> page = catchUp(viewer, boardB, 0);
                 assertThat(page.statusCode()).isEqualTo(200);
@@ -679,7 +868,7 @@ class CrossInstanceBoardUpdatesTest {
             while (true) {
                 String message = messages.poll(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
                 assertThat(message).as("presence message %s", type).isNotNull();
-                JsonNode payload = JSON.readTree(message);
+                JsonNode payload = JsonMapper.builder().build().readTree(message);
                 if (type.equals(payload.path("type").asText()) && matches.test(payload)) {
                     return payload;
                 }

@@ -1,0 +1,347 @@
+{
+  "seed": 902,
+  "fixture": "3 child JVMs each -Xmx512m ActiveProcessorCount=2 pool=12; pg=2CPU/768MiB redis=1CPU/256MiB nginx=1CPU/128MiB; same host",
+  "phases": [
+    {
+      "phase": "warmup",
+      "started_epoch_ms": 1797357017450.1143,
+      "offered_per_second": 32,
+      "scheduled_seconds": 3,
+      "intended": 96,
+      "committed": 96,
+      "generator_dropped": 0,
+      "failed": 0,
+      "attempt_status": {
+        "201": 96
+      },
+      "completion_seconds": 3.022,
+      "achieved_per_second": 31.768,
+      "http_p50_ms": 23.556359999929555,
+      "http_p95_ms": 115.80253700230969,
+      "http_p99_ms": 391.8374220011174,
+      "dispatch_lag_p95_ms": 695.2907629965921,
+      "request_to_sse_same_p95_ms": 148.18291299889097,
+      "request_to_sse_cross_p95_ms": 149.4565179964411,
+      "sse_delivery_samples": 3000,
+      "min_sampled_active_sse": 1000
+    },
+    {
+      "phase": "steady-1",
+      "started_epoch_ms": 1797357020575.131,
+      "offered_per_second": 500,
+      "scheduled_seconds": 8,
+      "intended": 4000,
+      "committed": 2562,
+      "generator_dropped": 1438,
+      "failed": 0,
+      "attempt_status": {
+        "201": 2562
+      },
+      "completion_seconds": 18.425,
+      "achieved_per_second": 139.047,
+      "http_p50_ms": 76.97449000261258,
+      "http_p95_ms": 217.05478800140554,
+      "http_p99_ms": 304.6972509982879,
+      "dispatch_lag_p95_ms": 9670.927817001939,
+      "request_to_sse_same_p95_ms": 276.54120799707016,
+      "request_to_sse_cross_p95_ms": 281.7589870028314,
+      "sse_delivery_samples": 80062,
+      "min_sampled_active_sse": 1000
+    },
+    {
+      "phase": "steady-2",
+      "started_epoch_ms": 1797357039051.4473,
+      "offered_per_second": 500,
+      "scheduled_seconds": 8,
+      "intended": 4000,
+      "committed": 2100,
+      "generator_dropped": 1900,
+      "failed": 0,
+      "attempt_status": {
+        "201": 2100
+      },
+      "completion_seconds": 13.844,
+      "achieved_per_second": 151.691,
+      "http_p50_ms": 64.96697499824222,
+      "http_p95_ms": 227.2694479979691,
+      "http_p99_ms": 292.8747139958432,
+      "dispatch_lag_p95_ms": 8367.94096200174,
+      "request_to_sse_same_p95_ms": 308.7196890046471,
+      "request_to_sse_cross_p95_ms": 307.5901720003458,
+      "sse_delivery_samples": 65628,
+      "min_sampled_active_sse": 1000
+    },
+    {
+      "phase": "steady-3",
+      "started_epoch_ms": 1797357053058.287,
+      "offered_per_second": 500,
+      "scheduled_seconds": 8,
+      "intended": 4000,
+      "committed": 2408,
+      "generator_dropped": 1592,
+      "failed": 0,
+      "attempt_status": {
+        "201": 2408
+      },
+      "completion_seconds": 12.373,
+      "achieved_per_second": 194.625,
+      "http_p50_ms": 98.36873399763135,
+      "http_p95_ms": 302.92327600182034,
+      "http_p99_ms": 393.88453900028253,
+      "dispatch_lag_p95_ms": 6284.034119002172,
+      "request_to_sse_same_p95_ms": 432.1138340019388,
+      "request_to_sse_cross_p95_ms": 432.64288699720055,
+      "sse_delivery_samples": 75260,
+      "min_sampled_active_sse": 1000
+    },
+    {
+      "phase": "instance-stop",
+      "started_epoch_ms": 1797357065481.1814,
+      "offered_per_second": 64,
+      "scheduled_seconds": 8,
+      "intended": 512,
+      "committed": 512,
+      "generator_dropped": 0,
+      "failed": 0,
+      "attempt_status": {
+        "201": 512
+      },
+      "completion_seconds": 7.993,
+      "achieved_per_second": 64.055,
+      "http_p50_ms": 7.310940003662836,
+      "http_p95_ms": 34.839420004573185,
+      "http_p99_ms": 157.9803670028923,
+      "dispatch_lag_p95_ms": 379.11618500220357,
+      "request_to_sse_same_p95_ms": 42.68422199675115,
+      "request_to_sse_cross_p95_ms": 39.246897998964414,
+      "sse_delivery_samples": 15926,
+      "min_sampled_active_sse": 1000
+    },
+    {
+      "phase": "redis-pause",
+      "started_epoch_ms": 1797357073587.4897,
+      "offered_per_second": 32,
+      "scheduled_seconds": 8,
+      "intended": 256,
+      "committed": 256,
+      "generator_dropped": 0,
+      "failed": 0,
+      "attempt_status": {
+        "201": 256
+      },
+      "completion_seconds": 10.741,
+      "achieved_per_second": 23.834,
+      "http_p50_ms": 35.380687993892934,
+      "http_p95_ms": 1746.0766170042916,
+      "http_p99_ms": 1892.0908130021417,
+      "dispatch_lag_p95_ms": 896.1578719972749,
+      "request_to_sse_same_p95_ms": 18.605845005367883,
+      "request_to_sse_cross_p95_ms": 18.509813999116886,
+      "sse_delivery_samples": 4000,
+      "min_sampled_active_sse": 1000
+    }
+  ],
+  "verified_observers": 1000,
+  "peak_active_sse": 1000,
+  "reconnects": 334,
+  "read_errors": 328,
+  "presence": {
+    "joined": 163,
+    "active": 64,
+    "sent": 27808,
+    "snapshots": 23153,
+    "reconnects": 202
+  },
+  "acknowledged": 7934,
+  "same_and_cross_latency_boundary": "HTTP dispatch to raw SSE receipt; includes persistence, network, proxy, and fan-out; excludes rendering",
+  "projections_equal": true,
+  "browser": {
+    "samples": [
+      {
+        "started_epoch_ms": 1797357041115,
+        "request_to_verified_canvas_ms": 98.44579900000008
+      },
+      {
+        "started_epoch_ms": 1797357041232,
+        "request_to_verified_canvas_ms": 72.08464499999991
+      },
+      {
+        "started_epoch_ms": 1797357041319,
+        "request_to_verified_canvas_ms": 72.62234399999988
+      },
+      {
+        "started_epoch_ms": 1797357041399,
+        "request_to_verified_canvas_ms": 51.79587999999967
+      },
+      {
+        "started_epoch_ms": 1797357041459,
+        "request_to_verified_canvas_ms": 57.23251399999981
+      },
+      {
+        "started_epoch_ms": 1797357041522,
+        "request_to_verified_canvas_ms": 58.34730199999967
+      },
+      {
+        "started_epoch_ms": 1797357041591,
+        "request_to_verified_canvas_ms": 62.18725200000017
+      },
+      {
+        "started_epoch_ms": 1797357041664,
+        "request_to_verified_canvas_ms": 73.04809000000023
+      },
+      {
+        "started_epoch_ms": 1797357041748,
+        "request_to_verified_canvas_ms": 57.61789200000021
+      },
+      {
+        "started_epoch_ms": 1797357041817,
+        "request_to_verified_canvas_ms": 75.28318200000012
+      },
+      {
+        "started_epoch_ms": 1797357041909,
+        "request_to_verified_canvas_ms": 58.20643400000017
+      },
+      {
+        "started_epoch_ms": 1797357041986,
+        "request_to_verified_canvas_ms": 79.0000070000001
+      },
+      {
+        "started_epoch_ms": 1797357042087,
+        "request_to_verified_canvas_ms": 78.22736600000007
+      },
+      {
+        "started_epoch_ms": 1797357042179,
+        "request_to_verified_canvas_ms": 83.49540500000012
+      },
+      {
+        "started_epoch_ms": 1797357042289,
+        "request_to_verified_canvas_ms": 90.40357200000017
+      },
+      {
+        "started_epoch_ms": 1797357042397,
+        "request_to_verified_canvas_ms": 109.20530100000042
+      },
+      {
+        "started_epoch_ms": 1797357042536,
+        "request_to_verified_canvas_ms": 83.97262299999966
+      },
+      {
+        "started_epoch_ms": 1797357042630,
+        "request_to_verified_canvas_ms": 89.80001400000037
+      },
+      {
+        "started_epoch_ms": 1797357042740,
+        "request_to_verified_canvas_ms": 43.738006999999925
+      },
+      {
+        "started_epoch_ms": 1797357042795,
+        "request_to_verified_canvas_ms": 76.8448800000001
+      }
+    ],
+    "warmup": 2,
+    "count": 20,
+    "browser": "159.0.8154.6",
+    "p50_ms": 73.04809000000023,
+    "p95_ms": 98.44579900000008,
+    "p99_ms": 109.20530100000042,
+    "verified": true,
+    "boundary": "API dispatch through Nginx to viewer DOM count and exact canvas pixel color; includes Playwright/RAF polling",
+    "account_invitation_viewer_permissions_history_and_fork_verified": true,
+    "samples_during_offered_load": null
+  },
+  "verified_sql": true,
+  "app_samples": [
+    {
+      "instance": 0,
+      "sampled_peak_rss_mib": 500.1,
+      "sampled_peak_cpu_percent": null,
+      "sampled_peak_threads": 185
+    },
+    {
+      "instance": 1,
+      "sampled_peak_rss_mib": 508.1,
+      "sampled_peak_cpu_percent": null,
+      "sampled_peak_threads": 186
+    },
+    {
+      "instance": 2,
+      "sampled_peak_rss_mib": 523.1,
+      "sampled_peak_cpu_percent": null,
+      "sampled_peak_threads": 216
+    }
+  ],
+  "container_samples": {
+    "postgres": {
+      "memory_limit_mib": 768,
+      "sampled_peak_used_mib": 160.4,
+      "sampled_peak_cpu_percent": 197.98
+    },
+    "redis": {
+      "memory_limit_mib": 256,
+      "sampled_peak_used_mib": 6.086,
+      "sampled_peak_cpu_percent": 35.57
+    },
+    "nginx": {
+      "memory_limit_mib": 128,
+      "sampled_peak_used_mib": 54.96,
+      "sampled_peak_cpu_percent": 44.98
+    }
+  },
+  "generator_sampled_peak_rss_mib": 204.5,
+  "head_counts": [
+    249,
+    249,
+    249,
+    249,
+    250,
+    250,
+    250,
+    250,
+    251,
+    250,
+    250,
+    249,
+    250,
+    251,
+    250,
+    248,
+    248,
+    248,
+    248,
+    247,
+    246,
+    246,
+    246,
+    246,
+    245,
+    245,
+    245,
+    244,
+    245,
+    246,
+    247,
+    247
+  ],
+  "generator_nofile": [
+    1048576,
+    1048576
+  ],
+  "app_nofile": [
+    [
+      1048576,
+      1048576
+    ],
+    [
+      1048576,
+      1048576
+    ],
+    [
+      1048576,
+      1048576
+    ]
+  ],
+  "measurement_version": 1,
+  "phase_start_timestamp_valid": false,
+  "generator_sampled_peak_cpu_percent": null,
+  "cpu_sampling": "Historical process CPU peaks omitted: initial unbounded interval was included; RSS/thread and container samples retained"
+}

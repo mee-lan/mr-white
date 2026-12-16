@@ -36,5 +36,10 @@ Open with the project announcement and the durable-stroke demo. Follow with the 
 | — | P07-M02 drawing tools and camera zoom | Product milestones | [Drawing tools devlog](../devlog/2026-12-12-drawing-tools.md) | Devlog only | — | — |
 | — | P07-M03 undo, redo, and activity | System design | [Board undo devlog](../devlog/2026-12-12-board-undo.md) | Devlog only | — | — |
 | — | P08-M01 live presence and cursors | System design | [Presence devlog](../devlog/2026-12-14-presence-and-cursors.md) | Devlog only | — | — |
+| — | P09-M01 first drawing-budget slice | System design | [Write budget devlog](../devlog/2026-12-15-drawing-write-budgets.md) | Devlog only | — | — |
+| — | P09-M01 operational signals | Testing and infrastructure | [Operational signals devlog](../devlog/2026-12-15-operational-signals.md) | Devlog only | — | — |
+| — | P09-M02 capacity baseline | Testing and infrastructure | [Capacity baseline devlog](../devlog/2026-12-15-capacity-baseline.md) | Devlog only | — | — |
+
+| — | P09-M02 measured local capacity | Testing and infrastructure | [Capacity profile devlog](../devlog/2026-12-16-capacity-profile.md) | Devlog only | — | — |
 
 Documentation consolidation is recorded in the [devlog](../devlog/documentation-consolidation.md). Sharing decision is Devlog only.

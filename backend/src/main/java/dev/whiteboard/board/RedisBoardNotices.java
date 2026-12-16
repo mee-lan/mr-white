@@ -1,7 +1,7 @@
 package dev.whiteboard.board;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import dev.whiteboard.operations.OperationalMetrics;
+
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.connection.Message;
 import org.springframework.data.redis.connection.MessageListener;
@@ -12,14 +12,14 @@ import tools.jackson.databind.json.JsonMapper;
 
 final class RedisBoardNotices implements MessageListener {
 
-    private static final Logger LOG = LoggerFactory.getLogger(RedisBoardNotices.class);
-
     private final StringRedisTemplate redis;
+    private final OperationalMetrics metrics;
     private final JsonMapper json;
     private final BoardUpdates updates;
     private final ChannelTopic topic;
 
-    RedisBoardNotices(StringRedisTemplate redis, JsonMapper json, BoardUpdates updates, ChannelTopic topic) {
+    RedisBoardNotices(StringRedisTemplate redis, JsonMapper json, BoardUpdates updates, ChannelTopic topic, OperationalMetrics metrics) {
+        this.metrics = metrics;
         this.redis = redis;
         this.json = json;
         this.updates = updates;
@@ -27,11 +27,15 @@ final class RedisBoardNotices implements MessageListener {
     }
 
     void publish(BoardEvent event) {
+        long started = System.nanoTime();
+        boolean success = false;
         try {
             redis.convertAndSend(topic.getTopic(), json.writeValueAsString(event));
+            success = true;
         } catch (DataAccessException | JacksonException exception) {
-            LOG.warn("Could not publish committed board notice for board {} at sequence {}; catch-up remains available",
-                    event.boardId(), event.sequence(), exception);
+            metrics.failure(OperationalMetrics.Operation.DURABLE_NOTICE);
+        } finally {
+            metrics.finished(OperationalMetrics.Operation.DURABLE_NOTICE, started, success);
         }
     }
 

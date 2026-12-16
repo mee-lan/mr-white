@@ -3,6 +3,7 @@ package dev.whiteboard.presence;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
+import dev.whiteboard.operations.OperationalMetrics;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Bean;
@@ -28,8 +29,8 @@ class PresenceDeliveryConfiguration {
     }
 
     @Bean
-    RedisPresenceNotices presenceNotices(StringRedisTemplate redis) {
-        return new RedisPresenceNotices(redis, topic);
+    RedisPresenceNotices presenceNotices(StringRedisTemplate redis, OperationalMetrics metrics) {
+        return new RedisPresenceNotices(redis, topic, metrics);
     }
 
     @Bean

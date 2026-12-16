@@ -41,7 +41,7 @@ An AFTER_COMMIT listener delivers committed drawing notices, including shape edi
 
 Undo and redo append compensating events under the board lock. The server reconstructs the caller's stacks from events since the latest clear and validates the candidate against other editors' changes to its object. The event records its drawing effect so snapshots, forks, History, and live catch-up apply it directly. Activity pages expose committed sequence, action, timestamp, and available author to board members. [Compensation and attribution decision](adr/0013-compensate-board-actions-per-user.md)
 
-The catch-up endpoint reads membership, the committed head, and up to 100 ordered events from one PostgreSQL statement snapshot. The Java watcher and browser request catch-up on SSE readiness, notices, and a two-second periodic check. The browser starts at the sequence represented by its initial full board read. It shares one read/write order for CSRF and reconciliation, applies each contiguous page to the live cache, and retains the cursor when the stream reconnects. An open stream checks JWT expiry and board membership before notices and periodically while idle. A catch-up read returns the current board role, plus a CSRF header token when the caller already has a CSRF cookie. [Durable catch-up decision](adr/0007-recover-from-the-board-event-log.md)
+The catch-up endpoint reads membership, the committed head, and up to 100 ordered events from one PostgreSQL statement snapshot. The Java watcher and browser request catch-up on SSE readiness, notices, and a two-second periodic check. The browser starts at the sequence represented by its initial full board read. It shares one read/write order for CSRF and reconciliation, applies each contiguous page to the live cache, and retains the cursor when the stream reconnects. An open stream checks JWT expiry and board membership before notices and periodically while idle. Each notice/idle pass takes one fresh board membership query for the connected account IDs, shared across tabs; membership is never cached across passes, query failure closes affected streams, and JWT expiry is checked per recipient. A catch-up read returns the current board role, plus a CSRF header token when the caller already has a CSRF cookie. [Durable catch-up decision](adr/0007-recover-from-the-board-event-log.md)
 
 ## Presence socket and lease lifecycle
 
@@ -73,3 +73,11 @@ Compose starts PostgreSQL by default and offers an optional Redis profile. The P
 - [ADR 0014](adr/0014-separate-ephemeral-presence-from-durable-collaboration.md) records the hybrid presence design.
 
 See the [API reference](api.md) for wire details and the [learning notes](learning-notes.md) for transaction, retry, and replay examples.
+
+## Durable drawing admission
+
+The first Phase 09 slice uses optional PostgreSQL token buckets for new drawing events, enabled in the local profile. Budgets are shared across app instances and participate in the event transaction, after authorization and existing-key lookup. Rejection returns 429 with Retry-After and rolls back budget changes. Redis outages retain the same durable-write policy. [Policy and limits](adr/0015-limit-new-drawing-events-in-postgresql.md) · [Configuration](../README.md#configure-durable-drawing-write-budgets)
+
+## Operational signals
+
+Micrometer records committed-event counts after commit, matching retries and admission denials, active SSE/presence connections, replay tail work, and server operation timers. Redis publication failures are counted independently of accepted commits. The optional observability profile exposes Prometheus on a separate loopback management listener and enables JSON console diagnostics. A versioned Grafana dashboard queries fixed histograms plus Spring HTTP, pool, and JVM metrics. [Metric definitions and reproduction](../README.md#inspect-operational-metrics-locally)

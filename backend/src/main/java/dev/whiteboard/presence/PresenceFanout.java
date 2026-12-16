@@ -15,6 +15,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import dev.whiteboard.operations.OperationalMetrics;
 import dev.whiteboard.board.BoardMemberships;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -47,9 +48,11 @@ final class PresenceFanout {
     private final RedisPresenceNotices notices;
     private final JsonMapper json;
     private final Executor senders;
+    private final OperationalMetrics metrics;
 
     PresenceFanout(RedisPresenceLeases leases, BoardMemberships memberships, RedisPresenceNotices notices,
-            JsonMapper json, @Qualifier("presenceSenders") Executor senders) {
+            JsonMapper json, @Qualifier("presenceSenders") Executor senders, OperationalMetrics metrics) {
+        this.metrics = metrics;
         this.leases = leases;
         this.memberships = memberships;
         this.notices = notices;
@@ -107,6 +110,8 @@ final class PresenceFanout {
             return;
         }
         var peers = List.copyOf(board.peers.values());
+        long started = System.nanoTime();
+        boolean success = false;
         try {
             var snapshot = leases.snapshot(boardId);
             var accounts = new HashSet<UUID>();
@@ -139,8 +144,12 @@ final class PresenceFanout {
                     }
                 }
             }
+            success = true;
         } catch (DataAccessException exception) {
+            metrics.failure(OperationalMetrics.Operation.PRESENCE_STATE);
             peers.forEach(peer -> peer.close(UNAVAILABLE));
+        } finally {
+            metrics.finished(OperationalMetrics.Operation.PRESENCE_STATE, started, success);
         }
     }
 
@@ -215,11 +224,14 @@ final class PresenceFanout {
     }
 
     private void sendLatest(PresencePeer peer) {
+        long started = System.nanoTime();
+        boolean success = false;
         try {
             var frame = peer.pendingSnapshot.getAndSet(null);
             if (frame != null) {
                 peer.send(frame);
             }
+            success = true;
         } catch (IOException | IllegalStateException exception) {
             if (NestedExceptionUtils.getMostSpecificCause(exception) instanceof SocketTimeoutException) {
                 LOG.debug("Presence snapshot send timed out");
@@ -228,6 +240,7 @@ final class PresenceFanout {
             }
             peer.close(UNAVAILABLE);
         } finally {
+            metrics.finished(OperationalMetrics.Operation.PRESENCE_SEND, started, success);
             peer.sending.set(false);
             if (peer.pendingSnapshot.get() != null) {
                 scheduleSend(peer);

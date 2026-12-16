@@ -106,6 +106,43 @@ class StrokeSaveReloadTest {
     @MockitoSpyBean
     private BoardUpdates boardUpdates;
 
+    @MockitoSpyBean
+    private BoardMemberships memberships;
+
+    @Test
+    void authorizesOneNoticeForMultipleTabsWithOneBoardMembershipQuery() throws Exception {
+        UUID board = createBoard();
+        addMember(board, "lee", "VIEWER");
+        doNothing().when(boardUpdates).checkIdleSubscriptions();
+        try (HttpClient client = HttpClient.newHttpClient();
+                BoardWatcher first = watcher(client, board); BoardWatcher second = watcher(client, board);
+                BoardWatcher third = watcher(client, board);
+                BoardWatcher.Subscription one = first.connect(); BoardWatcher.Subscription two = second.connect();
+                BoardWatcher.Subscription three = third.connect()) {
+            one.ready().get(5, TimeUnit.SECONDS);
+            two.ready().get(5, TimeUnit.SECONDS);
+            three.ready().get(5, TimeUnit.SECONDS);
+            clearInvocations(memberships);
+            assertThat(events.appendStroke(board, "maya", STROKE)).hasValue(1);
+            verify(memberships, times(1)).currentMembers(eq(board), any());
+            verify(memberships, times(0)).findMembership(eq(board), any());
+            for (BoardWatcher watcher : List.of(first, second, third)) {
+                await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> assertWatcherState(watcher, 1, STROKE));
+            }
+            jdbc.update("DELETE FROM whiteboard.board_memberships WHERE board_id = ? AND account_id = "
+                    + "(SELECT id FROM whiteboard.accounts WHERE username = 'lee')", board);
+            clearInvocations(memberships);
+            assertThat(events.appendStroke(board, "maya", RED_LINE)).hasValue(2);
+            verify(memberships, times(1)).currentMembers(eq(board), any());
+            one.ended().get(5, TimeUnit.SECONDS);
+            two.ended().get(5, TimeUnit.SECONDS);
+            three.ended().get(5, TimeUnit.SECONDS);
+            for (BoardWatcher watcher : List.of(first, second, third)) {
+                assertWatcherState(watcher, 1, STROKE);
+            }
+        }
+    }
+
     @Test
     void publishesTheBoardOpenApiContractAndSwaggerUi() throws Exception {
         try (HttpClient reader = HttpClient.newHttpClient()) {
@@ -162,6 +199,10 @@ class StrokeSaveReloadTest {
                 JsonNode compensation = paths.path("/boards/{boardId}/" + direction).path("post");
                 assertThat(compensation.path("parameters").toString()).contains("Idempotency-Key", CSRF_HEADER);
                 assertThat(Stream.of("201", "403", "409")).allMatch(compensation.path("responses")::has);
+            }
+            for (String command : List.of("strokes", "clear", "shape-edits", "undo", "redo")) {
+                assertThat(paths.path("/boards/{boardId}/" + command).path("post")
+                        .at("/responses/429/headers/Retry-After/schema/type").asString()).isEqualTo("integer");
             }
             JsonNode activity = paths.path("/boards/{boardId}/activity").path("get");
             assertThat(activity.path("parameters").toString()).contains("beforeSequence");
