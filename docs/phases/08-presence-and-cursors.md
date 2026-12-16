@@ -36,7 +36,7 @@ Dependencies — P05-M03 and P06-M02.
 | Browser behavior | Verify one roster entry for Maya's two tabs, separate pointers, camera alignment at different zoom and pan, and touch and pointer exit. History suppresses live presence while durable catch-up continues. Returning Live rejoins and a fork starts independently. |
 | Traffic and failure isolation | Exercise both adaptive rates, threshold hysteresis, and lease caps. Stall one consumer and verify bounded pending state and continued delivery to others. Fail Redis state access and verify presence recovery and PostgreSQL-only behavior. During mixed traffic verify durable writes and catch-up continue. Presence alone leaves the event count, committed head, Activity, replay, and fork contents unchanged. |
 
-**Learning evidence.** Use `docs/learning/p08-m01-ephemeral-collaboration/` for an index and focused guides on leases, WebSocket and backpressure, Redis synchronization, and authorization and failure recovery. Add actual code, tests, Maya and Lee examples, and the requested Obsidian-compatible Markdown diagrams as slices are verified.
+**Design reference.** ADR 0014 covers leases, WebSocket backpressure, Redis synchronization, authorization, and failure recovery. [Presence design](../adr/0014-separate-ephemeral-presence-from-durable-collaboration.md)
 
 ### Redis lease slice evidence
 
@@ -44,25 +44,25 @@ The focused Testcontainers regression reached Redis and initially failed at join
 
 `./backend/mvnw -f backend/pom.xml -B -o verify` succeeded on 13 December 2026 with 65 passing tests, three opt-in checks skipped, and zero Checkstyle violations. All three Redis lease tests passed.
 
-In IntelliJ, open the backend Maven project with JDK 21 and Docker running and run `RedisPresenceLeasesTest`. The Maven Wrapper equivalent is `./backend/mvnw -f backend/pom.xml -B -Dtest=RedisPresenceLeasesTest test`. [Lease learning guide](../learning/p08-m01-ephemeral-collaboration/README.md)
+In IntelliJ, open the backend Maven project with JDK 21 and Docker running and run `RedisPresenceLeasesTest`. The Maven Wrapper equivalent is `./backend/mvnw -f backend/pom.xml -B -Dtest=RedisPresenceLeasesTest test`. [Lease design](../adr/0014-separate-ephemeral-presence-from-durable-collaboration.md#identity-ordering-and-expiry)
 
 ### WebSocket authorization and lifecycle evidence
 
 The first real upgrade attempt used a signed-in viewer on a foreign board and got `404` where the test expected `403`. After registering the presence route, the test verified the successful same-origin viewer upgrade and denial for missing credentials, missing or foreign origin, and absent membership. Two-instance coverage checks that a different login cannot resume a lease. The original login can take it over across instances, and a stale leave cannot delete the active lease. Authorization is rechecked on heartbeat and while idle.
 
-`./backend/mvnw -f backend/pom.xml -B -o verify` succeeded on 13 December 2026 with 68 passing tests, three opt-in checks skipped, and zero Checkstyle violations. The two-instance tests verified idle revocation and lease cleanup, plus socket closure when an existing JWT expired. Run the presence cases in `CrossInstanceBoardUpdatesTest` in IntelliJ with JDK 21 and Docker. [Wire contract](../api.md#open-a-presence-websocket) · [WebSocket authorization learning guide](../learning/p08-m01-ephemeral-collaboration/websocket-board-authorization.md)
+`./backend/mvnw -f backend/pom.xml -B -o verify` succeeded on 13 December 2026 with 68 passing tests, three opt-in checks skipped, and zero Checkstyle violations. The two-instance tests verified idle revocation and lease cleanup, plus socket closure when an existing JWT expired. Run the presence cases in `CrossInstanceBoardUpdatesTest` in IntelliJ with JDK 21 and Docker. [Wire contract](../api.md#open-a-presence-websocket) · [Authorization design](../adr/0014-separate-ephemeral-presence-from-durable-collaboration.md#authorization-and-revocation)
 
 ### Cross-instance snapshots and reconciliation evidence
 
 The first two-instance check joined Maya and Lee and timed out waiting for Lee's roster. The implemented test sends an initial position through A and observes its movement, clear, and expiry through B. It then denies Redis `PUBLISH`, confirms Redis rejects a probe publication, and sends a different position through A. B receives the new position on Lee's original socket. The test also verifies roster isolation, filtering a revoked sender whose lease is still in Redis, and a durable event count and head of zero. Redis coverage exercises both rate thresholds and the retained rate at five leases.
 
-`./backend/mvnw -f backend/pom.xml -B -o verify` succeeded on 13 December 2026 with 70 passing tests, three opt-in checks skipped, and zero Checkstyle violations. In IntelliJ run `reconcilesTheLatestCursorAcrossInstancesEvenWhenRedisCannotPublish` in `CrossInstanceBoardUpdatesTest` with JDK 21 and Docker. [Snapshot learning guide](../learning/p08-m01-ephemeral-collaboration/redis-presence-synchronization.md)
+`./backend/mvnw -f backend/pom.xml -B -o verify` succeeded on 13 December 2026 with 70 passing tests, three opt-in checks skipped, and zero Checkstyle violations. In IntelliJ run `reconcilesTheLatestCursorAcrossInstancesEvenWhenRedisCannotPublish` in `CrossInstanceBoardUpdatesTest` with JDK 21 and Docker. [Snapshot fan-out and recovery](../adr/0014-separate-ephemeral-presence-from-durable-collaboration.md#fan-out-recovery-and-isolation)
 
 ### Browser presence evidence
 
 The first Chrome run loaded the board and failed because Lee's live roster lacked Maya. The browser now reads the presence capability, opens a live-only socket, and positions collaborator cursors using world coordinates and the local camera. The test covers a narrow zoomed viewer, a version pinned in History while a stroke is committed, return to Live, and an independent fork roster. The full-suite check exposed that the roster covered a drawing gesture on a narrow viewport. Read-only roster content now lets pointer input reach the canvas, and longer scrollable lists retain an interactive area.
 
-The browser outage case denies Redis script execution and publication, verifies presence becomes unavailable while a stroke still reaches the viewer, and then restores the roster and cursor. The tabs and touch case verifies one roster entry per account, separate remote cursors, and clear on exit or touch release. [Browser learning guide](../learning/p08-m01-ephemeral-collaboration/browser-presence-and-camera.md) · [Chrome suite](../../frontend/e2e/live-board.spec.ts)
+The browser outage case denies Redis script execution and publication, verifies presence becomes unavailable while a stroke still reaches the viewer, and then restores the roster and cursor. The tabs and touch case verifies one roster entry per account, separate remote cursors, and clear on exit or touch release. [Chrome suite](../../frontend/e2e/live-board.spec.ts)
 
 ### Milestone verification
 
@@ -76,7 +76,7 @@ Complete when all required tasks meet their milestone acceptance and the [shared
 
 Excluded — Voice/video, durable cursor replay, and arbitrary presence history.
 
-**Project-wide Redis guide.** [Redis in Time-Travel Whiteboard](../learning/redis-in-whiteboard.md) traces the durable notice and presence paths, explains the keys and channels, and gives a local inspection exercise.
+**Redis paths.** See the design for [durable board notices](../adr/0008-publish-committed-board-notices-with-redis.md) and the [presence lifecycle](../architecture.md#presence-socket-and-lease-lifecycle).
 
 ## Decisions and next action
 

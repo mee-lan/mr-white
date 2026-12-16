@@ -35,3 +35,5 @@ Use the [Build in Public strategy](../build-in-public/strategy.md) at handoff an
 - [Verify a capacity harness before scaling it](2026-12-15-capacity-baseline.md) records the bounded P09-M02 baseline and failure checks.
 
 - [Accept a measured local capacity profile](2026-12-16-capacity-profile.md) records the final P09-M02 profile, unmet stretch goals, reporting fixes, and recovery evidence.
+
+- [Package the whiteboard and test it through Nginx](2026-12-16-release-artifact.md) records the packaged build and cross-instance delivery evidence.

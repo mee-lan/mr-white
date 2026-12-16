@@ -20,14 +20,25 @@ Dependencies — P04-M04, final artifact includes later required increments.
 
 | Task | State | Work and deliverable |
 | --- | --- | --- |
-| P10-M01-T01 | backlog | Build frontend and backend into a versioned application image and a reproducible full local Compose demo. |
-| P10-M01-T02 | backlog | Publish images through verified CI, identify artifacts by immutable revision, and record configuration and migration compatibility. |
+| P10-M01-T01 | review | Build one application image and provide a single-app quickstart and a two-app Nginx demo. |
+| P10-M01-T02 | review | Prepare owner-triggered Docker Hub publication, immutable revision identification, and configuration and migration compatibility evidence. |
 
-**Technical approach and trade-offs.** The current Maven resource step copies an already-built frontend. The release pipeline must explicitly build both layers from a fresh checkout. Choose registry and tagging details during refinement.
+**Technical approach and trade-offs.** Build React assets and the executable Spring Boot JAR in separate Docker stages. Both demos use the same Linux/amd64 image with pinned inputs. The optional Nginx demo balances requests across two containers that share PostgreSQL, Redis, and a JWT key. Users register through the workspace. Use an owner-triggered GitHub Actions run to publish the tested image to Docker Hub with a revision tag and digest.
 
 **Acceptance and validation.** Fresh checkout produces the complete browser/API artifact. Compose demo starts required services and applies migrations. Image provenance links revision and successful checks.
 
-**Evidence or first check.** Verify the packaged workspace route and authenticated write/read in a clean environment.
+**Initial check.** On 16 December 2026, the baseline Maven package built successfully and `java -jar` failed with `no main manifest attribute`. The release image now starts the repackaged Spring Boot JAR directly.
+
+**Local evidence — 16 December 2026.**
+
+- A clean source build produced a Linux/amd64 image running as UID/GID 10001 with the supplied revision label. Docker save and load retained its image ID.
+- The single-app smoke passed against new PostgreSQL and Redis services. Flyway V1–V11 applied, the browser loaded the packaged workspace and registered users, the viewer write was rejected, and the drawing and retry identity survived app recreation.
+- The Nginx smoke observed sequence 1 written on one app and delivered to an SSE subscriber on the other. It stopped the viewer's upstream, observed that browser reconnect through the surviving app, and verified the next save at sequence 2 and both strokes on reload.
+- The compatibility smoke created data through Phase 09 at `39ab8d2`, replaced only the application, read the original state with the same session, retried sequence 1, and committed sequence 2. Migrations V1–V11 are identical to Phase 09.
+- The pre-PR review reran the quickstart, Nginx, and Phase 09 compatibility checks against the image built from clean source. All three passed.
+- Maven verification passed locally with 81 cases, six skipped, and zero Checkstyle violations. The existing Chromium suite initially timed out waiting for the SSE connection in its History recovery test while other checks were running. The full standalone rerun passed with 25 passed and one skipped. See the [release artifact runbook](../release-artifact.md) and the [local devlog](../devlog/2026-12-16-release-artifact.md) for commands and scope.
+
+GitHub CI and Docker Hub publication are pending owner review and integration. The accepted Phase 09 capacity profile and manual snapshot policy still apply. This milestone's smoke checks exercise correctness through the packaged artifact.
 
 <a id="p10-m02"></a>
 
@@ -40,7 +51,7 @@ Dependencies — P10-M01 and P09-M02.
 | P10-M02-T01 | backlog | Choose provider/budget, topology, HTTPS, secret delivery, health/readiness, backup retention, and deployment permissions. |
 | P10-M02-T02 | backlog | Deploy to a separate environment, verify authenticated workflows and metrics, rehearse backup restoration and rollback. |
 
-**Technical approach and trade-offs.** Provider selection remains open. The original AWS/Compose system-design reference is an option. Verify current cost and platform constraints when choosing. Review readiness policy against recovery design so a transient Redis outage is handled intentionally.
+**Technical approach and trade-offs.** Evaluate an on-demand AWS EC2 host running the balanced Compose topology. Scope Terraform to the host and network access after verifying account permissions, credit eligibility, and costs. The two app containers can demonstrate app failure and recovery on one host. Review readiness policy against recovery design so a transient Redis outage is handled intentionally.
 
 **Acceptance and validation.** Record deployed revision, health, authenticated smoke results, resource observations, successful restore and rollback, and migration compatibility. Document recovery limits and operating costs.
 
@@ -71,7 +82,7 @@ Excluded — Unapproved cloud spending, automatic external publication, and perp
 
 ## Decisions and next action
 
-P10-M01 selects registry/artifact details. P10-M02 selects provider and operational budgets. Owner authorization is required for deployment expenditures, release, and publication.
+P10-M01 is in review. The owner approved Docker Hub, owner-triggered publication, and both local topologies on 16 December 2026. The next action is to review and integrate the release changes with all three GitHub CI checks, then configure Docker Hub and use the owner-triggered run on main. Evaluate AWS and a small Terraform configuration in P10-M02 after checking account permissions, credits, and budget.
 
 ## Change record
 

@@ -3,6 +3,7 @@ name: CI
 on:
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -74,3 +75,103 @@ jobs:
           path: frontend/test-results
           if-no-files-found: ignore
           retention-days: 7
+
+  image:
+    name: Packaged image (Linux amd64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      WHITEBOARD_IMAGE: whiteboard:sha-${{ github.sha }}
+    outputs:
+      image-id: ${{ steps.build.outputs.id }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build from the checkout
+        id: build
+        run: |
+          docker build --platform linux/amd64 --build-arg "WHITEBOARD_REVISION=$GITHUB_SHA" -t "$WHITEBOARD_IMAGE" .
+          printf 'id=%s\n' "$(docker image inspect "$WHITEBOARD_IMAGE" --format '{{.Id}}')" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install smoke check dependencies
+        working-directory: frontend
+        run: |
+          npm ci
+          npm exec -- playwright install --with-deps chromium
+      - name: Verify runtime identity and both Compose demos
+        run: |
+          test "$(docker image inspect "$WHITEBOARD_IMAGE" --format '{{.Config.User}}')" = '10001:10001'
+          test "$(docker image inspect "$WHITEBOARD_IMAGE" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$GITHUB_SHA"
+          sh ops/release/smoke.sh
+      - name: Upload image smoke failure evidence
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: image-smoke-results
+          path: frontend/test-results/release
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Save tested image
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+        run: docker image save -o "$RUNNER_TEMP/whiteboard.tar" "$WHITEBOARD_IMAGE"
+      - name: Transfer tested image to publication job
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+        uses: actions/upload-artifact@v7
+        with:
+          name: tested-image
+          path: ${{ runner.temp }}/whiteboard.tar
+          compression-level: 0
+          retention-days: 1
+
+  publish:
+    name: Publish verified image to Docker Hub
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    needs: [verify, browser, image]
+    environment: docker-hub
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: docker-hub-${{ github.sha }}
+      cancel-in-progress: false
+    env:
+      WHITEBOARD_IMAGE: whiteboard:sha-${{ github.sha }}
+      DOCKERHUB_IMAGE: ${{ vars.DOCKERHUB_IMAGE }}
+      DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+      TESTED_IMAGE_ID: ${{ needs.image.outputs.image-id }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: tested-image
+          path: ${{ runner.temp }}
+      - name: Load and verify tested image
+        run: |
+          docker image load -i "$RUNNER_TEMP/whiteboard.tar"
+          test "$(docker image inspect "$WHITEBOARD_IMAGE" --format '{{.Id}}')" = "$TESTED_IMAGE_ID"
+          test "$(docker image inspect "$WHITEBOARD_IMAGE" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$GITHUB_SHA"
+          [[ "$DOCKERHUB_IMAGE" =~ ^[a-z0-9_-]+/[a-z0-9._-]+$ ]]
+          test -n "$DOCKERHUB_USERNAME"
+      - name: Authenticate to Docker Hub
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
+      - name: Push immutable revision and record digest
+        shell: bash
+        run: |
+          tag="docker.io/$DOCKERHUB_IMAGE:sha-$GITHUB_SHA"
+          docker image tag "$WHITEBOARD_IMAGE" "$tag"
+          docker image push "$tag" | tee "$RUNNER_TEMP/whiteboard-push.log"
+          digest=$(awk '/digest: sha256:/ {print $3}' "$RUNNER_TEMP/whiteboard-push.log")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          {
+            printf 'Published `%s`\n\n' "$tag"
+            printf 'Deploy by digest `docker.io/%s@%s`\n\n' "$DOCKERHUB_IMAGE" "$digest"
+            printf 'Source `%s`, tested image `%s`\n' "$GITHUB_SHA" "$TESTED_IMAGE_ID"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Clear registry credentials
+        if: always()
+        run: docker logout

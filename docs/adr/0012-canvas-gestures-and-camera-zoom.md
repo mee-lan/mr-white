@@ -10,4 +10,4 @@ Ctrl+wheel zooms around the pointer. Zoom buttons anchor at the viewport center 
 
 The camera transforms both rendering and pointer input. A zoom changes the screen mapping, and no request is sent for it. Shape geometry is still stored in world units. Finish or cancel a draft before changing its transform.
 
-[Phase plan](../phases/07-drawing-and-history-tools.md#p07-m02) · [Learning README](../learning/p07-m02-drawing-and-zoom/README.md)
+[Phase plan](../phases/07-drawing-and-history-tools.md#p07-m02)

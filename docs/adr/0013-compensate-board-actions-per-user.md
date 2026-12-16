@@ -18,4 +18,4 @@ The server reconstructs the caller's undo and redo stacks when handling a comman
 
 Board members can read a paginated list of committed actions using board sequence, newest first. Show the committed actor and server timestamp where available. For earlier events, use the recorded request account when present and show unknown authors explicitly otherwise. Inherited events have no source author or timestamp in the child Activity feed.
 
-[Phase plan](../phases/07-drawing-and-history-tools.md#p07-m03) · [Learning README](../learning/p07-m03-activity-and-undo/README.md)
+[Phase plan](../phases/07-drawing-and-history-tools.md#p07-m03)

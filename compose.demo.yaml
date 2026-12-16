@@ -1,0 +1,70 @@
+x-app: &app
+  image: ${WHITEBOARD_IMAGE:-whiteboard:local}
+  platform: linux/amd64
+  environment:
+    SPRING_PROFILES_ACTIVE: redis
+    SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/whiteboard
+    SPRING_DATASOURCE_USERNAME: whiteboard
+    SPRING_DATASOURCE_PASSWORD: ${WHITEBOARD_DB_PASSWORD:?Set WHITEBOARD_DB_PASSWORD}
+    SPRING_DATA_REDIS_HOST: redis
+    WHITEBOARD_AUTH_JWT_KEY: ${WHITEBOARD_AUTH_JWT_KEY:?Set WHITEBOARD_AUTH_JWT_KEY}
+    WHITEBOARD_AUTH_SECURE_COOKIES: 'false'
+    WHITEBOARD_LIMITS_ENABLED: 'true'
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  healthcheck:
+    test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:8080/actuator/health']
+    interval: 2s
+    timeout: 3s
+    retries: 40
+
+services:
+  app:
+    <<: *app
+    profiles: [quickstart]
+    ports:
+      - "127.0.0.1:${WHITEBOARD_DEMO_PORT:-8080}:8080"
+  app-a:
+    <<: *app
+    profiles: [balanced]
+  app-b:
+    <<: *app
+    profiles: [balanced]
+  nginx:
+    image: nginx:1.28-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236
+    profiles: [balanced]
+    depends_on:
+      app-a:
+        condition: service_healthy
+      app-b:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${WHITEBOARD_DEMO_PORT:-8080}:8080"
+    volumes:
+      - ./ops/release/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+  postgres:
+    image: postgres:17@sha256:223efeb196329b55b3b9a13db144956411dbc18e727e59f681c3e0aede6475cf
+    environment:
+      POSTGRES_DB: whiteboard
+      POSTGRES_USER: whiteboard
+      POSTGRES_PASSWORD: ${WHITEBOARD_DB_PASSWORD:?Set WHITEBOARD_DB_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, whiteboard, -d, whiteboard]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  redis:
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+volumes:
+  postgres-data:

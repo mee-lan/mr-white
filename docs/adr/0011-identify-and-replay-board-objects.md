@@ -16,4 +16,4 @@ An event reducer rebuilds the server drawing from the latest eligible snapshot a
 
 Moving an object currently validates against the materialized drawing under the board lock. An eligible snapshot limits the amount of event replay. Activity and undo/redo build on these invariants and have their own decisions in P07-M03.
 
-[Phase plan](../phases/07-drawing-and-history-tools.md#p07-m01) · [Learning README](../learning/p07-m01-drawing-events/README.md)
+[Phase plan](../phases/07-drawing-and-history-tools.md#p07-m01)

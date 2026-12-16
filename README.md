@@ -12,6 +12,41 @@ With the backend running, open [Swagger UI](http://localhost:8080/swagger-ui/ind
 - [`frontend/`](frontend/README.md) contains the React workspace and its browser tests.
 - [`compose.yaml`](compose.yaml) runs local PostgreSQL and offers an optional Redis profile. Shared project documentation lives in [`docs/`](docs).
 
+## Run the packaged demo
+
+From the repository root, use Docker Engine with BuildKit, Compose v2, and OpenSSL. The image targets Linux/amd64. Docker supplies the Java and Node build environments.
+
+```sh
+docker build --platform linux/amd64 -t whiteboard:local .
+export WHITEBOARD_DB_PASSWORD="$(openssl rand -hex 24)"
+export WHITEBOARD_AUTH_JWT_KEY="$(openssl rand -base64 32)"
+docker compose -f compose.demo.yaml -p whiteboard-demo --profile quickstart up -d --wait
+```
+
+Open [the workspace](http://127.0.0.1:8080/register), create an account and a board, draw, then reload the board. The app serves the compiled browser assets and API from the same port. PostgreSQL applies Flyway migrations at startup and stores the drawing in the demo's named volume. Redis provides live notices and presence.
+
+Keep the database password and JWT key in a private place if you want to restart the same project from a new shell. An existing PostgreSQL volume keeps its original password. Changing the signing key invalidates existing access tokens. To stop the demo while retaining data, run `docker compose -f compose.demo.yaml -p whiteboard-demo --profile quickstart down`. Adding `--volumes` deletes the demo's data. Set `WHITEBOARD_DEMO_PORT` if port 8080 is in use.
+
+### Run the Nginx load balancing demo
+
+Reuse the image and credentials from the quickstart. This stack uses a separate database volume and listens on port 8081.
+
+```sh
+export WHITEBOARD_DEMO_PORT=8081
+docker compose -f compose.demo.yaml -p whiteboard-balanced --profile balanced up -d --wait
+docker compose -f compose.demo.yaml -p whiteboard-balanced --profile balanced logs -f nginx
+```
+
+Open [the balanced workspace](http://127.0.0.1:8081/register). Register an owner and a second account in separate browser profiles. Invite the second account to the board, open it from both profiles, and draw. Nginx logs the selected upstream for each request. The browser's Network panel shows `X-Whiteboard-Demo-Upstream` on the SSE response, and the SSE access log entry is written when the stream closes.
+
+Stop the container serving the viewer's stream. Use `docker compose -f compose.demo.yaml -p whiteboard-balanced --profile balanced ps -q app-a app-b` to get the container IDs and `docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' <container-id>` to match the response address. For example, if the stream uses `app-b`, run:
+
+```sh
+docker compose -f compose.demo.yaml -p whiteboard-balanced --profile balanced stop app-b
+```
+
+The browser reconnects through the surviving app and keeps the drawing. Draw again and verify that the viewer sees the new stroke. Run `up -d --wait` with the same Compose options to restore both apps. Both demos bind only to loopback and use local HTTP cookie settings. See [release operations](docs/release-artifact.md) for packaged smoke, publication, and configuration details.
+
 ## Verify locally
 
 Run the commands in this README from the repository root. Install JDK 21, make sure `./backend/mvnw --version` reports Java 21, and start Docker before running the full build.

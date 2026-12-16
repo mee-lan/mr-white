@@ -1,6 +1,6 @@
 # Drawing tools and camera zoom
 
-P07-M02 turned rectangle, ellipse, and text gestures into drawing events. The first browser check timed out waiting for the Rectangle tool. The workspace now previews a shape locally and queues one command on release or text confirmation. A drag uses the selected object's stable ID and saves its final world position. [Learning README](../learning/p07-m02-drawing-and-zoom/README.md)
+P07-M02 turned rectangle, ellipse, and text gestures into drawing events. The first browser check timed out waiting for the Rectangle tool. The workspace now previews a shape locally and queues one command on release or text confirmation. A drag uses the selected object's stable ID and saves its final world position. [Drawing and camera decision](../adr/0012-canvas-gestures-and-camera-zoom.md)
 
 The camera renders the drawing in screen pixels and converts pointer input back into world units. When zooming with Ctrl+wheel, the camera center shifts to keep the same world point under the mouse. The buttons use the viewport center, so the camera center stays put. Both paths use the same scale limits. [ADR 0012](../adr/0012-canvas-gestures-and-camera-zoom.md)
 

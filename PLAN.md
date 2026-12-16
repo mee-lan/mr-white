@@ -8,9 +8,9 @@ The completion target is a versioned portfolio release deployed to a separate en
 
 ## Start here
 
-Phases 07–09 are integrated. [Phase 09 — Performance and resilience](docs/phases/09-performance-and-resilience.md) is completed through [PR #24](https://github.com/mee-lan/mr-white/pull/24), merged on 16 December 2026 as `f46a93c` after Maven and Chromium CI passed. The accepted local budgets and unmet stretch goals remain recorded in the phase plan. Study both milestones in the [Phase 09 learning guide](docs/learning/p09-performance-and-resilience/README.md).
+Phases 07–09 are integrated. [Phase 09 — Performance and resilience](docs/phases/09-performance-and-resilience.md) is completed through [PR #24](https://github.com/mee-lan/mr-white/pull/24), merged on 16 December 2026 as `f46a93c` after Maven and Chromium CI passed. The accepted local budgets and unmet stretch goals remain recorded in the phase plan.
 
-Next: refine [P10-M01 — Reproducible release artifact](docs/phases/10-release-and-operations.md#p10-m01), beginning with the frontend/backend image and full local Compose demo. Phase 10 implementation has not started. Task status lives in phase plans. Read the [workflow and Definition of Done](docs/README.md) and the [architecture](docs/architecture.md).
+Active: [P10-M01 — Reproducible release artifact](docs/phases/10-release-and-operations.md#p10-m01). Package the frontend and backend together, verify both local Compose demos, and prepare owner-triggered Docker Hub publication. Task status and evidence live in the phase plan. Read the [workflow and Definition of Done](docs/README.md) and the [architecture](docs/architecture.md).
 
 ## Requirements and scope
 
