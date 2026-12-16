@@ -85,3 +85,7 @@ docs/
   devlog/                       dated engineering evidence
   build-in-public/               sharing strategy, tracker, and drafts
 ```
+
+## Phase learning guides
+
+The [Phase 09 guide](learning/p09-performance-and-resilience/README.md) connects both performance/resilience milestones to code excerpts, small whiteboard examples, measured evidence, and IntelliJ exercises. The phase plan remains the source of task status and acceptance decisions.
