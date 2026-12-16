@@ -50,7 +50,7 @@ Use `P04-M02` for milestones and `P04-M02-T01` for tasks. Never reuse retired ID
 
 An integrated increment satisfies its acceptance criteria, relevant regression checks, reviewed diff, required CI, and merge. Affected documentation and significant decisions are recorded. There are no concealed failing checks or unverified completion claims. Deployment milestones additionally identify the deployed revision and smoke, restore, or rollback evidence specified by their acceptance criteria.
 
-The pull request workflow defines separate Maven and Chromium jobs. The browser job runs the same frontend build and disposable PostgreSQL and Redis suite used for local verification. P04-M04 tracks the first GitHub Actions run of the browser job. [CI workflow](../.github/workflows/ci.yml) · [Browser verification](../frontend/README.md#verify-the-browser-flow)
+The pull request workflow runs Maven, Chromium, and the packaged image smoke checks. The browser job runs the same frontend build and disposable PostgreSQL and Redis suite used for local verification. The image job starts both release Compose topologies and verifies the running artifact. An owner-triggered run on main can pass that image to the publication job after all checks pass. [CI workflow](../.github/workflows/ci.yml) · [Browser verification](../frontend/README.md#verify-the-browser-flow) · [Release artifact](release-artifact.md)
 
 ## Change management
 
@@ -81,11 +81,10 @@ docs/
   design/design-system.md       visual foundations and components
   design/workspace.md           current interaction specification
   learning-notes.md              concise retained lessons
-  learning/reliability.md        deeper replay and recovery exercises
   devlog/                       dated engineering evidence
   build-in-public/               sharing strategy, tracker, and drafts
 ```
 
-## Phase learning guides
+## Personal study notes
 
-The [Phase 09 guide](learning/p09-performance-and-resilience/README.md) connects both performance/resilience milestones to code excerpts, small whiteboard examples, measured evidence, and IntelliJ exercises. The phase plan remains the source of task status and acceptance decisions.
+Keep personal study notes under `docs/learning/`. Git ignores this directory. Use the phase plans, ADRs, and tests for links in repository documentation.

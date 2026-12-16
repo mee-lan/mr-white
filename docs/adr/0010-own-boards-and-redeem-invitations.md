@@ -10,4 +10,4 @@ A username invite targets an existing account ID and is shown in that account's 
 
 Mutations serialize with membership changes on the board row. Once access is removed, the former member's subsequent reads, writes, and live deliveries are denied. A later catch-up response brings the current editor or viewer role into the browser. Reconnecting still uses the board cursor and the authenticated session.
 
-[Phase 06 plan](../phases/06-accounts-and-board-management.md#p06-m02) · [Learning README](../learning/p06-m02-board-access/README.md)
+[Phase 06 plan](../phases/06-accounts-and-board-management.md#p06-m02)

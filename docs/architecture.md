@@ -53,7 +53,9 @@ The browser starts the presence session after an authorized board read advertise
 
 ## Build and operation boundaries
 
-Compose starts PostgreSQL by default and offers an optional Redis profile. The PR workflow defines the Maven tests and Checkstyle job and a separate browser job that builds the frontend and exercises Spring with Playwright Chromium, disposable PostgreSQL, and disposable Redis. Browser checks can also run locally through the Vite proxy or with PostgreSQL only. Full application images, staging, backups, and rollback are Phase 10 work. [CI workflow](../.github/workflows/ci.yml) · [Browser verification](../frontend/README.md#verify-the-browser-flow)
+Development Compose starts PostgreSQL by default and offers a Redis profile. The release build puts the browser assets and API in one Spring Boot image. The local release Compose file offers a direct app port or one Nginx entry point balancing two instances with shared PostgreSQL, Redis, and JWT configuration. Nginx routes HTTP requests and holds each SSE or WebSocket connection open to the selected instance. A disconnected browser opens a new connection and the application recovers its drawing through PostgreSQL catch-up. [Release artifact](release-artifact.md) · [Routing decision](adr/0016-package-and-proxy-the-release.md)
+
+Pull request CI runs Maven, the browser suite, and smoke checks against the image in both Compose topologies. An owner-triggered run on main can publish the tested image to Docker Hub after all three jobs pass. Deployment, restoration, and rollback are tracked separately in P10-M02. [CI workflow](../.github/workflows/ci.yml)
 
 ## Decision index
 
@@ -71,6 +73,7 @@ Compose starts PostgreSQL by default and offers an optional Redis profile. The P
 - [ADR 0012](adr/0012-canvas-gestures-and-camera-zoom.md) records drawing gestures, ordered edits, and camera zoom.
 - [ADR 0013](adr/0013-compensate-board-actions-per-user.md) records per-user compensation and Activity attribution.
 - [ADR 0014](adr/0014-separate-ephemeral-presence-from-durable-collaboration.md) records the hybrid presence design.
+- [ADR 0016](adr/0016-package-and-proxy-the-release.md) records the image, proxy, and publication decisions.
 
 See the [API reference](api.md) for wire details and the [learning notes](learning-notes.md) for transaction, retry, and replay examples.
 

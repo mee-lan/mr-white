@@ -24,4 +24,4 @@ An already-open SSE connection can continue until its access JWT expires or boar
 
 The original design checked PostgreSQL on every access validation to revoke an issued JWT on the next check. A warm local comparison measured 0.030 ms median for JWT-only validation and 0.172 ms for JWT plus the session lookup. The loopback HTTP comparison measured 1.396 ms and 1.864 ms respectively. The owner chose to accept the bounded access window and keep the protected request path independent of session storage. These figures describe one local run.
 
-[Phase 06 ledger](../phases/06-accounts-and-board-management.md#p06-m01) · [Learning guide](../learning/p06-m01-jwt-sessions/README.md)
+[Phase 06 ledger](../phases/06-accounts-and-board-management.md#p06-m01)

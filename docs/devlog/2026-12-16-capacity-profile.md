@@ -10,6 +10,6 @@
 - **Interview practice** — Why can a correctness test pass while a capacity target fails? Explain offered slots, dropped work, completion rate, and independent SQL/client verification. Why can a snapshot make replay slower? Explain visible-state materialization versus reduced event-tail rows.
 - **Sharing** — Devlog only. Keep the evidence with the final Phase 09 review; no external publication authorized.
 
-The [Phase 09 learning guide](../learning/p09-performance-and-resilience/README.md) explains both milestones with source snippets and debugger exercises. The review reran the three-tab authorization check and four Python regressions successfully; full-suite evidence remains in the phase ledger.
+The review reran the three-tab authorization check and four Python regressions successfully; full-suite evidence remains in the [phase ledger](../phases/09-performance-and-resilience.md#p09-m02).
 
 **Integration** — Owner-requested review found no blocking issues. Maven verify and Chromium browser CI passed on head `26731ab`, and GitHub confirmed the PR merged as `f46a93c`. Both milestones are now completed; [P10-M01 refinement](../phases/10-release-and-operations.md#p10-m01) is next. Existing provisional budgets and unmet stretch goals remain unchanged. No deployment or external post was published.

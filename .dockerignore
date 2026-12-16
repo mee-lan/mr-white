@@ -1,0 +1,12 @@
+**
+!backend/.mvn/wrapper/maven-wrapper.properties
+!backend/mvnw
+!backend/pom.xml
+!backend/src/main/**
+!frontend/index.html
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/tsconfig.json
+!frontend/vite.config.ts
+!frontend/src/**
+!frontend/public/**

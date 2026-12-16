@@ -35,7 +35,7 @@ Dependencies — P04-M04.
 
 **Access validation follow-up.** The owner approved local JWT validation for ten-minute access tokens. PostgreSQL still revokes refresh on logout or reuse. `CrossInstanceBoardUpdatesTest.logoutOnARevokesRefreshOnBWhileTheCopiedJwtAndStreamLastUntilExpiry` verifies that B rejects refresh after logout on A, still accepts the copied JWT before expiry, and then rejects the expired JWT and closes the stream. The browser signing out drops its local workspace immediately. Local verification passed 54 Maven tests with zero Checkstyle violations and all 17 Chrome browser tests.
 
-[Learning README on JWTs, refresh, and logout](../learning/p06-m01-jwt-sessions/README.md)
+[Authentication API](../api.md#authentication-and-permissions)
 
 <a id="p06-m02"></a>
 
@@ -58,7 +58,7 @@ Dependencies — P06-M01.
 
 **Local results on 11 December 2026.** Maven verify passed 54 tests with zero Checkstyle violations and skipped the three opt-in Phase 05 measurements. All 17 browser tests passed with installed Chrome and disposable PostgreSQL. The diagnostic run verified that MVC debug output redacts sign-in credentials and share codes.
 
-[Learning README on ownership, authorization, and invitations](../learning/p06-m02-board-access/README.md)
+[Invitation API](../api.md#invite-someone-to-a-board)
 
 ## Phase completion and exclusions
 

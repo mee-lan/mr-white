@@ -68,7 +68,7 @@ A save receipt tells Maya which committed sequence belongs to her queued stroke.
 
 ## Revoke renewal across instances
 
-Lee's access JWT names his account and one login session. B verifies its signature and expiry locally. When A signs Lee out, PostgreSQL blocks renewal on both instances, and his browser clears its cookies. A copied access JWT remains usable until its original expiry. Refresh spends the previous credential and writes its replacement in one transaction so reuse can revoke further renewal. [JWT and logout walkthrough](learning/p06-m01-jwt-sessions/README.md)
+Lee's access JWT names his account and one login session. B verifies its signature and expiry locally. When A signs Lee out, PostgreSQL blocks renewal on both instances, and his browser clears its cookies. A copied access JWT remains usable until its original expiry. Refresh spends the previous credential and writes its replacement in one transaction so reuse can revoke further renewal. [JWT and logout decision](adr/0009-persist-accounts-and-rotate-browser-sessions.md#logout-and-live-access)
 
 ## Test the boundary that can fail
 
@@ -96,6 +96,6 @@ A shared PostgreSQL token bucket lets app B see the account/board budget already
 
 ## Measure offered work, visibility, and recovery separately
 
-The 500-events/s fixture verified its committed history while dropping offered slots, so correctness passed and the capacity target failed. The accepted bounded local profile is 200 offered events/s with 1,000 SSE viewers and 64 presence sockets; it is not a deployment guarantee. Local send timers, raw recipient receipt, and verified canvas pixels have different clocks. Missed outage notices require catch-up/projection checks rather than a percentile of only received SSE samples. [Phase 09 code walkthroughs and IntelliJ exercises](learning/p09-performance-and-resilience/README.md)
+The 500-events/s fixture verified its committed history while dropping offered slots, so correctness passed and the capacity target failed. The accepted bounded local profile is 200 offered events/s with 1,000 SSE viewers and 64 presence sockets; it is not a deployment guarantee. Local send timers, raw recipient receipt, and verified canvas pixels have different clocks. Missed outage notices require catch-up/projection checks rather than a percentile of only received SSE samples. [Phase 09 measurement evidence](phases/09-performance-and-resilience.md#p09-m02)
 
 A snapshot at 99,000 events shortened the 1,000-object edit-heavy HTTP p95 from 419 ms to 21 ms, but the 100,000-visible-object profile grew from 1.38 s to 1.75 s. Fewer tail rows still require materializing every visible object. Snapshot generation stays manual; workload-specific budgets and unmet stretch goals remain explicit. [Integrated Phase 09 evidence](phases/09-performance-and-resilience.md#verified-integration--16-december-2026)

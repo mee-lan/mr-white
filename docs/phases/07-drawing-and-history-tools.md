@@ -33,7 +33,7 @@ Dependencies — Phases 03–06.
 
 **Local results on 12 December 2026.** Maven verify passed 58 tests with zero Checkstyle violations. All 18 browser tests passed with installed Chrome and disposable PostgreSQL. The separate P5-D3 opt-in check confirmed equal drawings and 1,000 versus 100 fetched event rows. Its new-format snapshot path was slower on this fixture at 11.850 ms median versus 6.814 ms for full replay.
 
-[Learning README on stable IDs, order, and replay](../learning/p07-m01-drawing-events/README.md)
+[Object identity and replay design](../adr/0011-identify-and-replay-board-objects.md)
 
 <a id="p07-m02"></a>
 
@@ -55,7 +55,7 @@ For zoom, verify that existing ink keeps its world geometry, new pointer input s
 
 **Evidence.** The initial browser check failed waiting for the Rectangle tool. All 21 browser tests passed locally on 12 December 2026 with Chrome and disposable PostgreSQL. The new scenarios cover creating all three shapes, receiving them in a live viewer, restoring them in a History fork, topmost selection, a same-key retry after a lost move receipt, an HTTP 409 on a move after a competing delete, earlier History, and keyboard delete. The zoom scenario checks rendered ink at anchored positions, persisted world coordinates after zoom, an unchanged board version from zoom alone, and button zoom and reset by keyboard and touch in live and History.
 
-Run `WHITEBOARD_E2E_BROWSER=chrome npm --prefix frontend run test:e2e` with Docker and Google Chrome. Append `-- --grep 'draws rectangle|selects the topmost|anchors Ctrl-wheel'` for the three milestone scenarios. [Learning README](../learning/p07-m02-drawing-and-zoom/README.md) · [ADR 0012](../adr/0012-canvas-gestures-and-camera-zoom.md)
+Run `WHITEBOARD_E2E_BROWSER=chrome npm --prefix frontend run test:e2e` with Docker and Google Chrome. Append `-- --grep 'draws rectangle|selects the topmost|anchors Ctrl-wheel'` for the three milestone scenarios. [ADR 0012](../adr/0012-canvas-gestures-and-camera-zoom.md)
 
 The backend regression run, `./backend/mvnw -f backend/pom.xml -B verify`, passed 58 tests with three opt-in checks skipped and zero Checkstyle violations.
 
@@ -82,7 +82,7 @@ Dependencies — P07-M01..M02.
 
 **Backend results.** Maven verify passed 62 tests with three opt-in checks skipped and zero Checkstyle violations. The Java watcher applied compensation over HTTP and SSE against PostgreSQL, and the PostgreSQL and Redis cross-instance suite passed its standard checks.
 
-[ADR 0013](../adr/0013-compensate-board-actions-per-user.md) · [Learning README](../learning/p07-m03-activity-and-undo/README.md)
+[ADR 0013](../adr/0013-compensate-board-actions-per-user.md)
 
 ## Phase completion and exclusions
 
