@@ -1,0 +1,9 @@
+# Replace these with verified values from your AWS account before any plan.
+region               = "us-east-1"
+subnet_id            = "subnet-REPLACE"
+ami_id               = "ami-REPLACE"
+ssm_instance_profile = "REPLACE_WITH_EXISTING_SSM_INSTANCE_PROFILE"
+
+# Alternatively omit ssm_instance_profile and provide both SSH inputs.
+# ssh_key_name    = "REPLACE_WITH_EXISTING_EC2_KEY_PAIR"
+# ssh_source_cidr = "203.0.113.10/32"
