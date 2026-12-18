@@ -37,3 +37,4 @@ Use the [Build in Public strategy](../build-in-public/strategy.md) at handoff an
 - [Accept a measured local capacity profile](2026-12-16-capacity-profile.md) records the final P09-M02 profile, unmet stretch goals, reporting fixes, and recovery evidence.
 
 - [Package the whiteboard and test it through Nginx](2026-12-16-release-artifact.md) records the packaged build and cross-instance delivery evidence.
+- [Restore a board and roll back its app separately](2026-12-17-staging-rehearsal.md) records the local HTTPS staging and recovery rehearsal.

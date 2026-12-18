@@ -12,7 +12,7 @@ Phases 07–09 are integrated. [Phase 09 — Performance and resilience](docs/ph
 
 [P10-M01 — Reproducible release artifact](docs/phases/10-release-and-operations.md#p10-m01) is complete through [PR #25](https://github.com/mee-lan/mr-white/pull/25). The packaged demos and owner-triggered publication workflow are integrated. The first Docker Hub publication awaits owner authorization.
 
-Next: refine [P10-M02 — Deploy, observe, restore, and roll back](docs/phases/10-release-and-operations.md#p10-m02), beginning with AWS account eligibility, budget, and Terraform scope. Task status and evidence live in the phase plan.
+Active: [P10-M02 — Deploy, observe, restore, and roll back](docs/phases/10-release-and-operations.md#p10-m02). Prepare the private staging topology, then rehearse backup, restore, and rollback locally. The AWS rehearsal depends on account eligibility and budget approval. Task status and evidence live in the phase plan.
 
 ## Requirements and scope
 

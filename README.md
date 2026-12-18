@@ -47,6 +47,8 @@ docker compose -f compose.demo.yaml -p whiteboard-balanced --profile balanced st
 
 The browser reconnects through the surviving app and keeps the drawing. Draw again and verify that the viewer sees the new stroke. Run `up -d --wait` with the same Compose options to restore both apps. Both demos bind only to loopback and use local HTTP cookie settings. See [release operations](docs/release-artifact.md) for packaged smoke, publication, and configuration details.
 
+For the HTTPS staging overlay and the local backup, restore, and rollback exercise, see [private staging operations](docs/staging-operations.md).
+
 ## Verify locally
 
 Run the commands in this README from the repository root. Install JDK 21, make sure `./backend/mvnw --version` reports Java 21, and start Docker before running the full build.

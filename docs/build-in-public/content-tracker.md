@@ -41,5 +41,6 @@ Open with the project announcement and the durable-stroke demo. Follow with the 
 | — | P09-M02 capacity baseline | Testing and infrastructure | [Capacity baseline devlog](../devlog/2026-12-15-capacity-baseline.md) | Devlog only | — | — |
 | — | P09-M02 measured local capacity | Testing and infrastructure | [Capacity profile devlog](../devlog/2026-12-16-capacity-profile.md) | Devlog only | — | — |
 | — | [P10-M01 packaged failover demo](drafts/release-artifact.md) | System design | [Release artifact devlog](../devlog/2026-12-16-release-artifact.md) | Draft | Two browser windows and Nginx upstream evidence | — |
+| — | P10-M02 local staging rehearsal | Testing and infrastructure | [Staging rehearsal devlog](../devlog/2026-12-17-staging-rehearsal.md) | Devlog only | — | — |
 
 Documentation consolidation is recorded in the [devlog](../devlog/documentation-consolidation.md). Sharing decision is Devlog only.
