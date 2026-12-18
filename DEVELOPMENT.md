@@ -47,7 +47,7 @@ docker compose -f compose.demo.yaml -p whiteboard-balanced --profile balanced st
 
 The browser reconnects through the surviving app and keeps the drawing. Draw again and verify that the viewer sees the new stroke. Run `up -d --wait` with the same Compose options to restore both apps. Both demos bind only to loopback and use local HTTP cookie settings. See [release operations](docs/release-artifact.md) for packaged smoke, publication, and configuration details.
 
-For the HTTPS staging overlay and the local backup, restore, and rollback exercise, see [private staging operations](https://github.com/mee-lan/mr-white/blob/8a78188bc49e692c6f206e7d74d7434e0c17acde/docs/staging-operations.md).
+For the HTTPS staging overlay and the local backup, restore, and rollback exercise, see [private staging operations](docs/staging-operations.md).
 
 ## Verify locally
 

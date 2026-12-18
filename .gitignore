@@ -19,6 +19,12 @@
 
 # Local project notes and reference material
 /docs/learning/
+/.staging.env
+/ops/staging/terraform/.terraform/
+/ops/staging/terraform/*.tfstate*
+/ops/staging/terraform/*.tfvars
+/ops/staging/terraform/*.tfvars.json
+/ops/staging/terraform/*.tfplan
 README-KICKOFF.md
 Time-Travel Whiteboard Full Project Plan_1.pdf
 Time-Travel Whiteboard Project Plan_0.pdf

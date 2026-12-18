@@ -48,14 +48,21 @@ Dependencies — P10-M01 and P09-M02.
 
 | Task | State | Work and deliverable |
 | --- | --- | --- |
-| P10-M02-T01 | backlog | Choose provider/budget, topology, HTTPS, secret delivery, health/readiness, backup retention, and deployment permissions. |
-| P10-M02-T02 | backlog | Deploy to a separate environment, verify authenticated workflows and metrics, rehearse backup restoration and rollback. |
+| P10-M02-T01 | review | Review the private staging design and Terraform configuration. Confirm AWS account eligibility, permissions, region, and budget before provisioning. |
+| P10-M02-T02 | blocked | Local rehearsal passed. Deployment and cloud verification require an eligible AWS account and owner authorization. |
 
-**Technical approach and trade-offs.** Evaluate an on-demand AWS EC2 host running the balanced Compose topology. Scope Terraform to the host and network access after verifying account permissions, credit eligibility, and costs. The two app containers can demonstrate app failure and recovery on one host. Review readiness policy against recovery design so a transient Redis outage is handled intentionally.
+**Technical approach and trade-offs.** Prepare one on-demand AWS EC2 host with an encrypted root volume and restricted access. Compose adds loopback HTTPS and private Prometheus scraping to the balanced topology. The stage keeps PostgreSQL as the health dependency and allows drawing during a transient Redis outage. Keep a short-lived off-host logical backup and use a previous compatible image for app rollback. Cloud work depends on verifying account permissions, credit eligibility, and budget. [Staging runbook](../staging-operations.md)
 
 **Acceptance and validation.** Record deployed revision, health, authenticated smoke results, resource observations, successful restore and rollback, and migration compatibility. Document recovery limits and operating costs.
 
-**Evidence or first check.** Run smoke, restore, and rollback procedures using synthetic data with evidence tied to the artifact revision.
+**Local evidence — 17 December 2026.** The initial staging configuration check failed because the HTTPS overlay did not exist. The implemented overlay validated and ran both apps with HTTPS, Secure cookies, an authenticated SSE ready frame, a WebSocket upgrade, and two private Prometheus scrape targets. A synthetic board stayed readable and accepted sequence 3 with app B and Redis stopped. Both JVM heap samples were visible (52 MiB and 59 MiB). This is a local observation, not an EC2 sizing result.
+
+- **Restore.** The backup at sequence 1 restored into an isolated project. The restored app replayed the original stroke, kept the original write receipt, and accepted the next stroke at sequence 2. It rejected attempts to restore into the running project or an already populated database. The local rehearsal took 22.1 seconds from starting the recovery project through the first new save.
+- **Rollback.** Replaced the candidate image ID `df541cf9c8b5` with the earlier compatible image ID `86de4dba4e5d`. The original database retained sequence 3 and accepted a new write at sequence 4. The local rehearsal took 14.5 seconds from service replacement through the first new save.
+- **Terraform.** Formatting and validation passed. Four mocked-provider plans passed for Session Manager access, restricted SSH, broad SSH rejection, and missing operator access. No plan against a real AWS account has been run.
+- **Pre-PR review.** The full local rehearsal passed again. Both containers matched the expected image ID before and after rollback, and both disposable projects were removed.
+
+The estimated cost and seven-day archive retention are proposals in the [staging runbook](../staging-operations.md). Actual AWS resource observations, restore and rollback timing, and the deployed image identity remain pending.
 
 <a id="p10-m03"></a>
 
@@ -82,7 +89,7 @@ Excluded — Unapproved cloud spending, automatic external publication, and perp
 
 ## Decisions and next action
 
-P10-M01 is complete. Next, refine [P10-M02-T01](#p10-m02) by checking AWS account permissions, credit eligibility, and the operating budget for an on-demand EC2 host with a small Terraform configuration. The first Docker Hub publication remains an owner decision.
+P10-M01 is complete. P10-M02 has passed its local rehearsal. Next, confirm an eligible AWS account, an allowed subnet and operator access method, and the budget for an on-demand EC2 host. Review the real Terraform plan before owner-authorized provisioning. The first Docker Hub publication remains an owner decision.
 
 ## Change record
 
@@ -90,3 +97,4 @@ P10-M01 is complete. Next, refine [P10-M02-T01](#p10-m02) by checking AWS accoun
 | --- | --- | --- |
 | 2026-12-07 | Establish P10 milestone IDs and this phase ledger. | Owner-approved consolidation. See [migration record](../devlog/documentation-consolidation.md). |
 | 2026-12-16 | Complete P10-M01 after verified integration. | [PR #25](https://github.com/mee-lan/mr-white/pull/25) merged at [`0bb4351`](https://github.com/mee-lan/mr-white/commit/0bb4351c5ef8f6ba145a0e9d5331dd6fd8077baa) after all three CI checks passed. |
+| 2026-12-17 | Validate the P10-M02 staging design locally. | [Staging rehearsal devlog](../devlog/2026-12-17-staging-rehearsal.md) records HTTPS, metrics, restore, and rollback evidence. |

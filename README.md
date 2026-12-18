@@ -49,7 +49,7 @@ To stop the stack and retain the demo database, run `docker compose -f compose.d
 - [Two-instance NGINX demo](DEVELOPMENT.md#run-the-nginx-load-balancing-demo)
 - [Local development and verification](DEVELOPMENT.md#verify-locally)
 - [Packaged image, Compose profiles, and release workflow](docs/release-artifact.md)
-- [Private staging, Terraform, and recovery procedures](https://github.com/mee-lan/mr-white/blob/8a78188bc49e692c6f206e7d74d7434e0c17acde/docs/staging-operations.md)
+- [Private staging, Terraform, and recovery procedures](docs/staging-operations.md)
 - [API routes and authentication](docs/api.md)
 - [Diagram asset sources](docs/portfolio/asset-sources.md)
 - [MIT License](LICENSE)
