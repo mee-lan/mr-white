@@ -4,6 +4,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      publish_image:
+        description: Publish the tested image to GHCR after all checks pass
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -83,6 +88,7 @@ jobs:
     env:
       WHITEBOARD_IMAGE: whiteboard:sha-${{ github.sha }}
     outputs:
+      release-artifact: ${{ steps.release.outputs.artifact }}
       image-id: ${{ steps.build.outputs.id }}
     steps:
       - uses: actions/checkout@v7
@@ -116,62 +122,71 @@ jobs:
           path: frontend/test-results/release
           if-no-files-found: ignore
           retention-days: 7
+      - name: Name the release artifact for an owner dispatch on main
+        id: release
+        if: >-
+          github.event_name == 'workflow_dispatch' &&
+          github.ref == 'refs/heads/main' &&
+          github.actor == github.repository_owner &&
+          github.triggering_actor == github.repository_owner &&
+          inputs.publish_image == true
+        run: printf 'artifact=tested-image-%s\n' "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - name: Save tested image
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+        if: steps.release.outputs.artifact != ''
         run: docker image save -o "$RUNNER_TEMP/whiteboard.tar" "$WHITEBOARD_IMAGE"
       - name: Transfer tested image to publication job
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+        if: steps.release.outputs.artifact != ''
         uses: actions/upload-artifact@v7
         with:
-          name: tested-image
+          name: ${{ steps.release.outputs.artifact }}
           path: ${{ runner.temp }}/whiteboard.tar
+          if-no-files-found: error
           compression-level: 0
           retention-days: 1
 
-  publish:
-    name: Publish verified image to Docker Hub
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+  publish-ghcr:
+    name: Publish verified image to GHCR
+    # A failed-job rerun can reuse the image job output from an earlier attempt.
+    if: needs.image.outputs.release-artifact != '' && github.triggering_actor == github.repository_owner
     needs: [verify, browser, image]
-    environment: docker-hub
+    permissions:
+      packages: write
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
-      group: docker-hub-${{ github.sha }}
+      group: ghcr-${{ github.sha }}
       cancel-in-progress: false
     env:
       WHITEBOARD_IMAGE: whiteboard:sha-${{ github.sha }}
-      DOCKERHUB_IMAGE: ${{ vars.DOCKERHUB_IMAGE }}
-      DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
       TESTED_IMAGE_ID: ${{ needs.image.outputs.image-id }}
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: tested-image
+          name: ${{ needs.image.outputs.release-artifact }}
           path: ${{ runner.temp }}
       - name: Load and verify tested image
         run: |
           docker image load -i "$RUNNER_TEMP/whiteboard.tar"
           test "$(docker image inspect "$WHITEBOARD_IMAGE" --format '{{.Id}}')" = "$TESTED_IMAGE_ID"
           test "$(docker image inspect "$WHITEBOARD_IMAGE" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$GITHUB_SHA"
-          [[ "$DOCKERHUB_IMAGE" =~ ^[a-z0-9_-]+/[a-z0-9._-]+$ ]]
-          test -n "$DOCKERHUB_USERNAME"
-      - name: Authenticate to Docker Hub
+      - name: Authenticate to GHCR
         env:
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
-      - name: Push immutable revision and record digest
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Push the tested image and record its registry digest
         shell: bash
         run: |
-          tag="docker.io/$DOCKERHUB_IMAGE:sha-$GITHUB_SHA"
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          tag="$image:sha-$GITHUB_SHA"
           docker image tag "$WHITEBOARD_IMAGE" "$tag"
           docker image push "$tag" | tee "$RUNNER_TEMP/whiteboard-push.log"
           digest=$(awk '/digest: sha256:/ {print $3}' "$RUNNER_TEMP/whiteboard-push.log")
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           {
             printf 'Published `%s`\n\n' "$tag"
-            printf 'Deploy by digest `docker.io/%s@%s`\n\n' "$DOCKERHUB_IMAGE" "$digest"
+            printf 'Deploy by digest `%s@%s`\n\n' "$image" "$digest"
             printf 'Source `%s`, tested image `%s`\n' "$GITHUB_SHA" "$TESTED_IMAGE_ID"
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Clear registry credentials
+      - name: Clear GHCR credentials
         if: always()
-        run: docker logout
+        run: docker logout ghcr.io

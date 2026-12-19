@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1640" height="1178" viewBox="0 0 1640 1178" role="img" aria-labelledby="title description">
 <title id="title">Architecture</title>
-<desc id="description">The build and release pipeline feeds the application runtime. GitHub Actions checks pull requests and release runs, and publishes the tested Docker image to Docker Hub on passing release runs. Docker Compose pulls by digest and starts staging on a single AWS EC2 host. NGINX load balances two Spring Boot instances that share PostgreSQL and Redis. PostgreSQL uses the EBS root volume. Both Spring Boot instances expose private Actuator endpoints. Staging Prometheus scrapes both instances. Local Grafana uses its own Prometheus. Terraform provisions EC2, encrypted EBS, and a security group.</desc>
+<desc id="description">The build and release pipeline feeds the application runtime. GitHub Actions checks pull requests and release runs. Owner-triggered publication sends the tested image to GitHub Container Registry after all checks pass. Docker Compose pulls by digest and starts staging on a single AWS EC2 host. NGINX load balances two Spring Boot instances that share PostgreSQL and Redis. PostgreSQL uses the EBS root volume. Both Spring Boot instances expose private Actuator endpoints. Staging Prometheus scrapes both instances. Local Grafana uses its own Prometheus. Terraform provisions EC2, encrypted EBS, and a security group.</desc>
 <defs>
   <symbol id="ops-terraform" viewBox="0 0 128 128"><g fill-rule="evenodd"><path d="M77.941 44.5v36.836L46.324 62.918V26.082zm0 0" fill="#5c4ee5"/><path d="M81.41 81.336l31.633-18.418V26.082L81.41 44.5zm0 0" fill="#4040b2"/><path d="M11.242 42.36L42.86 60.776V23.941L11.242 5.523zm0 0M77.941 85.375L46.324 66.957v36.82l31.617 18.418zm0 0" fill="#5c4ee5"/></g></symbol>
   <marker id="ops-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto">
@@ -61,8 +61,8 @@
 <text x="449" y="493" class="detail">Publish on passing release runs</text>
 
 <rect x="148" y="528" width="564" height="97" rx="16" fill="#f7faff" stroke="#c6d7ee"/>
-<use href="#release-docker" x="175" y="550" width="49" height="49"/>
-<text x="237" y="570" class="label">Docker Hub</text>
+<use href="#release-github" x="175" y="550" width="49" height="49"/>
+<text x="237" y="570" class="label">GitHub Container Registry</text>
 <text x="237" y="595" class="detail">Tested image · revision tag &amp; digest</text>
 
 <path d="M430 625V704" class="edge"/>

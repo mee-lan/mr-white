@@ -22,7 +22,7 @@
 | API and authentication | Java 21, Spring Boot, Spring Security, JWT cookies |
 | Storage and migrations | PostgreSQL, Flyway |
 | Real-time collaboration | Redis Pub/Sub, server-sent events for board updates, WebSocket for presence |
-| Build, testing, and release | Maven, Playwright with Chromium, GitHub Actions, Docker, Docker Hub |
+| Build, testing, and release | Maven, Playwright with Chromium, GitHub Actions, Docker, GitHub Container Registry |
 | Proxy and local orchestration | NGINX, Docker Compose |
 | AWS staging configuration | Terraform, EC2, EBS |
 | Observability | Spring Boot Actuator, Micrometer, Prometheus, Grafana |
