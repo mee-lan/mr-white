@@ -50,7 +50,7 @@ Dependencies — P10-M01 and P09-M02.
 | --- | --- | --- |
 | P10-M02-T01 | review | Private staging design and AWS Terraform merged in [PR #26](https://github.com/mee-lan/mr-white/pull/26). Document the selected Azure setup before cloud verification. Revisit Terraform at handoff. |
 | P10-M02-T02 | blocked | Local rehearsal passed. Azure deployment and cloud verification await subscription and region checks and owner authorization. |
-| P10-M02-T03 | review | Use one owner-triggered GHCR publication job for staging and portfolio release images. Record the tested artifact and registry digest on the first authorized run. |
+| P10-M02-T03 | review | The first GHCR publish succeeded. CI now has the owner-approved `mr-white-staging` destination and access checks. Record the first successful staging publish, anonymous denial, and authenticated pull by digest after integration. |
 
 **Technical approach and trade-offs.** Prepare one on-demand AWS EC2 host with an encrypted root volume and restricted access. Compose adds loopback HTTPS and private Prometheus scraping to the balanced topology. The stage keeps PostgreSQL as the health dependency and allows drawing during a transient Redis outage. Keep a short-lived off-host logical backup and use a previous compatible image for app rollback. Cloud work depends on verifying account permissions, credit eligibility, and budget. [Staging runbook](../staging-operations.md)
 
@@ -67,7 +67,9 @@ The [staging runbook](../staging-operations.md) records the original AWS proposa
 
 **Azure staging decision — 19 December 2026.** AWS phone verification blocked the first cloud rehearsal. Use a dedicated 8 GiB Azure VM for the private rehearsal, with a 4 GiB production candidate subject to measurement. Start with manual Azure provisioning and revisit Terraform at handoff. GHCR is the sole image registry for staging and portfolio releases. The owner controls first publication and VM creation. [Release workflow](../release-artifact.md#publish-through-github-actions)
 
-**GHCR workflow review.** `actionlint` and local dispatch and rerun checks passed for the GHCR-only workflow. The Linux/amd64 image from `88579fe` passed both local Compose smoke paths, including cross-instance SSE and browser reconnect. Saving and loading it preserved the image ID and source label. Successful and failed push responses were simulated locally. A hosted workflow run and registry publish remain pending.
+**GHCR workflow review.** `actionlint` and local dispatch and rerun checks passed for the GHCR-only workflow. The Linux/amd64 image from `88579fe` passed both local Compose smoke paths, including cross-instance SSE and browser reconnect. Saving and loading it preserved the image ID and source label. Successful and failed push responses were simulated locally before hosted verification.
+
+**GHCR publication and visibility.** [PR #28](https://github.com/mee-lan/mr-white/pull/28) merged as `f38119cfcfbba090ca457892cf986f15ebf4a982`. [CI run #33](https://github.com/mee-lan/mr-white/actions/runs/50517109254) passed Maven verify, Chromium E2E, and the packaged-image smoke tests before publishing that revision. The registry reported `ghcr.io/mee-lan/mr-white@sha256:1b8e1b5b57fb031ac47fe5d9e14bbc5cb8d25501ff5f0c6cb292468d03a229c5`. A registry client using a token issued without credentials retrieved the matching manifest with HTTP 200. The package fails the private staging requirement. GitHub does not support returning a public package to private visibility. [GitHub package visibility](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility)
 
 <a id="p10-m03"></a>
 
@@ -94,7 +96,7 @@ Excluded — Unapproved cloud spending, automatic external publication, and perp
 
 ## Decisions and next action
 
-P10-M01 is complete and P10-M02 has passed its local rehearsal. Review the GHCR workflow first. The first registry publication requires owner authorization. Before provisioning, confirm Azure credit eligibility, budget, region, and operator access.
+P10-M01 is complete and P10-M02 has passed its local rehearsal. Review the private staging workflow, then run the owner-triggered `staging` publication on `main`. Collect the anonymous denial, the pull by digest with `GITHUB_TOKEN`, and the verified image reference. Azure provisioning remains on hold.
 
 ## Change record
 

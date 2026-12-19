@@ -9,6 +9,13 @@ on:
         description: Publish the tested image to GHCR after all checks pass
         type: boolean
         default: false
+      release_channel:
+        description: GHCR destination when publishing is enabled
+        type: choice
+        default: staging
+        options:
+          - staging
+          - portfolio
 
 permissions:
   contents: read
@@ -150,6 +157,7 @@ jobs:
     if: needs.image.outputs.release-artifact != '' && github.triggering_actor == github.repository_owner
     needs: [verify, browser, image]
     permissions:
+      contents: read
       packages: write
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -159,7 +167,30 @@ jobs:
     env:
       WHITEBOARD_IMAGE: whiteboard:sha-${{ github.sha }}
       TESTED_IMAGE_ID: ${{ needs.image.outputs.image-id }}
+      RELEASE_CHANNEL: ${{ inputs.release_channel }}
+    outputs:
+      image: ${{ steps.push.outputs.image }}
+      digest: ${{ steps.push.outputs.digest }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Select GHCR destination
+        id: destination
+        shell: bash
+        run: |
+          repository="${GITHUB_REPOSITORY,,}"
+          case "$RELEASE_CHANNEL" in
+            staging) repository="$repository-staging" ;;
+            portfolio) ;;
+            *) echo 'Unknown GHCR release channel' >&2; exit 1 ;;
+          esac
+          printf 'repository=%s\n' "$repository" >> "$GITHUB_OUTPUT"
+      - name: Reject an existing public staging package
+        if: inputs.release_channel == 'staging'
+        env:
+          GHCR_REPOSITORY: ${{ steps.destination.outputs.repository }}
+        run: python3 ops/release/check-ghcr-private.py "$GHCR_REPOSITORY"
       - uses: actions/download-artifact@v8
         with:
           name: ${{ needs.image.outputs.release-artifact }}
@@ -174,19 +205,58 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
       - name: Push the tested image and record its registry digest
+        id: push
+        env:
+          GHCR_REPOSITORY: ${{ steps.destination.outputs.repository }}
         shell: bash
         run: |
-          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          image="ghcr.io/$GHCR_REPOSITORY"
           tag="$image:sha-$GITHUB_SHA"
           docker image tag "$WHITEBOARD_IMAGE" "$tag"
           docker image push "$tag" | tee "$RUNNER_TEMP/whiteboard-push.log"
           digest=$(awk '/digest: sha256:/ {print $3}' "$RUNNER_TEMP/whiteboard-push.log")
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           {
+            printf 'image=%s\n' "$image"
+            printf 'digest=%s\n' "$digest"
+          } >> "$GITHUB_OUTPUT"
+          {
             printf 'Published `%s`\n\n' "$tag"
-            printf 'Deploy by digest `%s@%s`\n\n' "$image" "$digest"
+            printf 'Registry reference `%s@%s`\n\n' "$image" "$digest"
             printf 'Source `%s`, tested image `%s`\n' "$GITHUB_SHA" "$TESTED_IMAGE_ID"
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Clear GHCR credentials
+        if: always()
+        run: docker logout ghcr.io
+
+  verify-staging-ghcr:
+    name: Verify private staging image in GHCR
+    if: inputs.release_channel == 'staging' && github.triggering_actor == github.repository_owner
+    needs: publish-ghcr
+    permissions:
+      contents: read
+      packages: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GHCR_IMAGE: ${{ needs.publish-ghcr.outputs.image }}
+      GHCR_DIGEST: ${{ needs.publish-ghcr.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Confirm anonymous manifest access is denied
+        run: python3 ops/release/check-ghcr-private.py "${GHCR_IMAGE#ghcr.io/}" "$GHCR_DIGEST"
+      - name: Authenticate to GHCR with read access
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Pull and verify the published digest
+        run: |
+          reference="$GHCR_IMAGE@$GHCR_DIGEST"
+          docker image pull --platform linux/amd64 "$reference"
+          test "$(docker image inspect "$reference" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$GITHUB_SHA"
+          printf 'Verified private staging image `%s`\n' "$reference" >> "$GITHUB_STEP_SUMMARY"
       - name: Clear GHCR credentials
         if: always()
         run: docker logout ghcr.io
