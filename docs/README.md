@@ -50,7 +50,7 @@ Use `P04-M02` for milestones and `P04-M02-T01` for tasks. Never reuse retired ID
 
 An integrated increment satisfies its acceptance criteria, relevant regression checks, reviewed diff, required CI, and merge. Affected documentation and significant decisions are recorded. There are no concealed failing checks or unverified completion claims. Deployment milestones additionally identify the deployed revision and smoke, restore, or rollback evidence specified by their acceptance criteria.
 
-The pull request workflow runs Maven, Chromium, and the packaged image smoke checks. The browser job runs the same frontend build and disposable PostgreSQL and Redis suite used for local verification. The image job starts both release Compose topologies and verifies the running artifact. An owner-triggered run on main can pass that image to the publication job after all checks pass. [CI workflow](../.github/workflows/ci.yml) · [Browser verification](../frontend/README.md#verify-the-browser-flow) · [Release artifact](release-artifact.md)
+The pull request workflow runs Maven, Chromium, and the packaged image smoke checks. The browser job runs the same frontend build and disposable PostgreSQL and Redis suite used for local verification. The image job starts both release Compose topologies and verifies the running artifact. An owner-triggered run on `main` can publish that image to GHCR after all checks pass. [CI workflow](../.github/workflows/ci.yml) · [Browser verification](../frontend/README.md#verify-the-browser-flow) · [Release artifact](release-artifact.md)
 
 ## Change management
 

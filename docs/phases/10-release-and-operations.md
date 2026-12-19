@@ -21,9 +21,9 @@ Dependencies — P04-M04, final artifact includes later required increments.
 | Task | State | Work and deliverable |
 | --- | --- | --- |
 | P10-M01-T01 | completed | Build one application image and provide a single-app quickstart and a two-app Nginx demo. |
-| P10-M01-T02 | completed | Prepare owner-triggered Docker Hub publication, immutable revision identification, and configuration and migration compatibility evidence. |
+| P10-M01-T02 | completed | Prepare owner-triggered image publication, immutable revision identification, and configuration and migration compatibility evidence. |
 
-**Technical approach and trade-offs.** Build React assets and the executable Spring Boot JAR in separate Docker stages. Both demos use the same Linux/amd64 image with pinned inputs. The optional Nginx demo balances requests across two containers that share PostgreSQL, Redis, and a JWT key. Users register through the workspace. Use an owner-triggered GitHub Actions run to publish the tested image to Docker Hub with a revision tag and digest.
+**Technical approach and trade-offs.** Build React assets and the executable Spring Boot JAR in separate Docker stages. Both demos use the same Linux/amd64 image with pinned inputs. The optional Nginx demo balances requests across two containers that share PostgreSQL, Redis, and a JWT key. Users register through the workspace. An owner-triggered GitHub Actions run publishes the tested image with a revision tag and digest. P10-M02 switches the registry to GHCR.
 
 **Acceptance and validation.** Fresh checkout produces the complete browser/API artifact. Compose demo starts required services and applies migrations. Image provenance links revision and successful checks.
 
@@ -38,7 +38,7 @@ Dependencies — P04-M04, final artifact includes later required increments.
 - The pre-PR review reran the quickstart, Nginx, and Phase 09 compatibility checks against the image built from clean source. All three passed.
 - Maven verification passed locally with 81 cases, six skipped, and zero Checkstyle violations. The existing Chromium suite initially timed out waiting for the SSE connection in its History recovery test while other checks were running. The full standalone rerun passed with 25 passed and one skipped. See the [release artifact runbook](../release-artifact.md) and the [local devlog](../devlog/2026-12-16-release-artifact.md) for commands and scope.
 
-**Verified integration — 16 December 2026.** [PR #25](https://github.com/mee-lan/mr-white/pull/25) merged into `main` as [`0bb4351`](https://github.com/mee-lan/mr-white/commit/0bb4351c5ef8f6ba145a0e9d5331dd6fd8077baa). The [PR CI run](https://github.com/mee-lan/mr-white/actions/runs/49857988730) passed Maven verify, Chromium E2E, and the Linux/amd64 packaged-image smoke job on `57e0071`. The owner-triggered publication workflow is integrated. The Docker Hub job was skipped, and the first publish awaits owner authorization. The accepted Phase 09 capacity profile and manual snapshot policy still apply.
+**Verified integration — 16 December 2026.** [PR #25](https://github.com/mee-lan/mr-white/pull/25) merged into `main` as [`0bb4351`](https://github.com/mee-lan/mr-white/commit/0bb4351c5ef8f6ba145a0e9d5331dd6fd8077baa). The [PR CI run](https://github.com/mee-lan/mr-white/actions/runs/49857988730) passed Maven verify, Chromium E2E, and the Linux/amd64 packaged-image smoke job on `57e0071`. The original owner-triggered Docker Hub job was merged and skipped in PR CI. The accepted Phase 09 capacity profile and manual snapshot policy still apply.
 
 <a id="p10-m02"></a>
 
@@ -48,8 +48,9 @@ Dependencies — P10-M01 and P09-M02.
 
 | Task | State | Work and deliverable |
 | --- | --- | --- |
-| P10-M02-T01 | review | Review the private staging design and Terraform configuration. Confirm AWS account eligibility, permissions, region, and budget before provisioning. |
-| P10-M02-T02 | blocked | Local rehearsal passed. Deployment and cloud verification require an eligible AWS account and owner authorization. |
+| P10-M02-T01 | review | Private staging design and AWS Terraform merged in [PR #26](https://github.com/mee-lan/mr-white/pull/26). Document the selected Azure setup before cloud verification. Revisit Terraform at handoff. |
+| P10-M02-T02 | blocked | Local rehearsal passed. Azure deployment and cloud verification await subscription and region checks and owner authorization. |
+| P10-M02-T03 | review | Use one owner-triggered GHCR publication job for staging and portfolio release images. Record the tested artifact and registry digest on the first authorized run. |
 
 **Technical approach and trade-offs.** Prepare one on-demand AWS EC2 host with an encrypted root volume and restricted access. Compose adds loopback HTTPS and private Prometheus scraping to the balanced topology. The stage keeps PostgreSQL as the health dependency and allows drawing during a transient Redis outage. Keep a short-lived off-host logical backup and use a previous compatible image for app rollback. Cloud work depends on verifying account permissions, credit eligibility, and budget. [Staging runbook](../staging-operations.md)
 
@@ -62,7 +63,11 @@ Dependencies — P10-M01 and P09-M02.
 - **Terraform.** Formatting and validation passed. Four mocked-provider plans passed for Session Manager access, restricted SSH, broad SSH rejection, and missing operator access. No plan against a real AWS account has been run.
 - **Pre-PR review.** The full local rehearsal passed again. Both containers matched the expected image ID before and after rollback, and both disposable projects were removed.
 
-The estimated cost and seven-day archive retention are proposals in the [staging runbook](../staging-operations.md). Actual AWS resource observations, restore and rollback timing, and the deployed image identity remain pending.
+The [staging runbook](../staging-operations.md) records the original AWS proposal and the reusable Compose and recovery procedures. Cloud resource observations, restore and rollback timing, and the deployed image identity remain pending.
+
+**Azure staging decision — 19 December 2026.** AWS phone verification blocked the first cloud rehearsal. Use a dedicated 8 GiB Azure VM for the private rehearsal, with a 4 GiB production candidate subject to measurement. Start with manual Azure provisioning and revisit Terraform at handoff. GHCR is the sole image registry for staging and portfolio releases. The owner controls first publication and VM creation. [Release workflow](../release-artifact.md#publish-through-github-actions)
+
+**GHCR workflow review.** `actionlint` and local dispatch and rerun checks passed for the GHCR-only workflow. The Linux/amd64 image from `88579fe` passed both local Compose smoke paths, including cross-instance SSE and browser reconnect. Saving and loading it preserved the image ID and source label. Successful and failed push responses were simulated locally. A hosted workflow run and registry publish remain pending.
 
 <a id="p10-m03"></a>
 
@@ -89,7 +94,7 @@ Excluded — Unapproved cloud spending, automatic external publication, and perp
 
 ## Decisions and next action
 
-P10-M01 is complete. P10-M02 has passed its local rehearsal. Next, confirm an eligible AWS account, an allowed subnet and operator access method, and the budget for an on-demand EC2 host. Review the real Terraform plan before owner-authorized provisioning. The first Docker Hub publication remains an owner decision.
+P10-M01 is complete and P10-M02 has passed its local rehearsal. Review the GHCR workflow first. The first registry publication requires owner authorization. Before provisioning, confirm Azure credit eligibility, budget, region, and operator access.
 
 ## Change record
 
@@ -98,3 +103,4 @@ P10-M01 is complete. P10-M02 has passed its local rehearsal. Next, confirm an el
 | 2026-12-07 | Establish P10 milestone IDs and this phase ledger. | Owner-approved consolidation. See [migration record](../devlog/documentation-consolidation.md). |
 | 2026-12-16 | Complete P10-M01 after verified integration. | [PR #25](https://github.com/mee-lan/mr-white/pull/25) merged at [`0bb4351`](https://github.com/mee-lan/mr-white/commit/0bb4351c5ef8f6ba145a0e9d5331dd6fd8077baa) after all three CI checks passed. |
 | 2026-12-17 | Validate the P10-M02 staging design locally. | [Staging rehearsal devlog](../devlog/2026-12-17-staging-rehearsal.md) records HTTPS, metrics, restore, and rollback evidence. |
+| 2026-12-19 | Select Azure for the first cloud rehearsal and replace the Docker Hub workflow with GHCR under P10-M02-T03. | AWS phone verification blocked cloud work. Use one registry for staging and portfolio releases, with manual Azure provisioning to follow. |
