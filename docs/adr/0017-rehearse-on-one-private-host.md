@@ -1,8 +1,8 @@
 # ADR 0017 — Rehearse on one private host
 
-**Status** — Staging design implemented locally for P10-M02. AWS provisioning awaits an eligible account and owner approval of the budget and access method.
+**Status** — The one-host staging design was implemented locally for P10-M02. The owner switched the first cloud rehearsal to manual Azure provisioning with a dedicated 8 GiB Linux/amd64 VM, a managed OS disk, and restricted SSH forwarding. The manual Azure rehearsal passed, and the dedicated staging resources were removed after owner review. The [staging runbook](../staging-operations.md) records the active procedure.
 
-Use the balanced Whiteboard topology on one Linux/amd64 EC2 host for the first cloud rehearsal. Terraform describes one instance, its encrypted EBS root volume, and a security group in an existing permitted subnet. An operator reaches loopback services through Session Manager or restricted SSH forwarding. No incoming browser, database, cache, or metrics traffic is allowed from the internet. Use runtime secrets for the database and JWT key and keep them outside Terraform and the deployment artifact.
+The original AWS configuration described one EC2 instance, its encrypted EBS root volume, and a security group in an existing permitted subnet. The Azure design keeps the same balanced topology and private loopback access through restricted SSH. Internet ingress is limited to SSH from the operator's IPv4 address. Use runtime secrets for the database and JWT key and keep them outside the deployment artifact.
 
 The staging Compose overlay gives Nginx the operator-facing TLS endpoint and keeps the app management endpoints on the Compose network for Prometheus. Startup checks wait for PostgreSQL and Redis. Once started, the app health check continues to depend on PostgreSQL during Redis outages because writes and catch-up use the durable event log. Presence can be temporarily unavailable. Apply the same configuration to both app copies so either can serve a reconnecting browser.
 

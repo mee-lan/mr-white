@@ -4,7 +4,7 @@
 
 <https://whiteboard.milangyawali.com.np>
 
-[![Whiteboard architecture showing the Docker Hub release pipeline, AWS staging configuration, Terraform provisioning, and Prometheus and Grafana monitoring](docs/portfolio/combined-architecture.svg)](docs/portfolio/combined-architecture.svg)
+[![Whiteboard architecture showing private Docker Hub delivery by digest, a manually provisioned Azure staging VM with SSH-only access, and Prometheus and Grafana monitoring](docs/portfolio/combined-architecture.svg)](docs/portfolio/combined-architecture.svg)
 
 ## Features
 
@@ -24,8 +24,10 @@
 | Real-time collaboration | Redis Pub/Sub, server-sent events for board updates, WebSocket for presence |
 | Build, testing, and release | Maven, Playwright with Chromium, GitHub Actions, Docker, Docker Hub |
 | Proxy and local orchestration | NGINX, Docker Compose |
-| AWS staging configuration | Terraform, EC2, EBS |
+| Private Azure staging | Azure Linux VM, managed SSD, virtual network, network security group, SSH tunnel |
 | Observability | Spring Boot Actuator, Micrometer, Prometheus, Grafana |
+
+The first cloud rehearsal ran Docker Compose on a single Azure VM with SSH-tunneled HTTPS and private Prometheus. The VM has since been removed. See the [Phase 10 rehearsal results](docs/phases/10-release-and-operations.md#decisions-and-next-action).
 
 ## Run locally
 
@@ -49,7 +51,7 @@ To stop the stack and retain the demo database, run `docker compose -f compose.d
 - [Two-instance NGINX demo](DEVELOPMENT.md#run-the-nginx-load-balancing-demo)
 - [Local development and verification](DEVELOPMENT.md#verify-locally)
 - [Packaged image, Compose profiles, and release workflow](docs/release-artifact.md)
-- [Private staging, Terraform, and recovery procedures](docs/staging-operations.md)
+- [Private Azure staging and recovery procedures](docs/staging-operations.md)
 - [API routes and authentication](docs/api.md)
 - [Diagram asset sources](docs/portfolio/asset-sources.md)
 - [MIT License](LICENSE)

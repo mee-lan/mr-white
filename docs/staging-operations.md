@@ -1,6 +1,6 @@
 # Private staging and recovery rehearsal
 
-P10-M02 uses one Linux/amd64 host. Terraform describes the AWS host and its access rules. Compose runs the same two Whiteboard app containers, Nginx, PostgreSQL, and Redis used in the balanced demo, with HTTPS and Prometheus added for staging. Both apps share the signing key and PostgreSQL data. Losing one app is recoverable. Losing the host brings down the entire stack. [Phase plan](phases/10-release-and-operations.md#p10-m02) · [Release artifact](release-artifact.md)
+P10-M02 uses a dedicated Linux/amd64 Azure VM for the first private cloud rehearsal. Docker Compose runs two Whiteboard app containers, NGINX, PostgreSQL, Redis, and private Prometheus. Losing one app is recoverable. Losing the host brings down the stack. The first cloud rehearsal passed and its dedicated resources were removed. Any new provisioning requires owner authorization. Reflash stays outside the rehearsal resource group. Revisit Terraform at handoff. [Phase plan](phases/10-release-and-operations.md#p10-m02) · [Release artifact](release-artifact.md)
 
 ## Rehearse locally
 
@@ -14,48 +14,132 @@ WHITEBOARD_IMAGE=whiteboard:local \
 
 The rehearsal creates a temporary trusted certificate, synthetic credentials, two isolated Compose projects, and a database archive. It checks HTTPS and Secure cookies, authenticated SSE and WebSocket upgrade, two Prometheus scrape targets, and a write during an app and Redis outage. It backs up after stroke 1, restores it into a separate database, and verifies the restored retry still returns sequence 1. It then switches the original project to the rollback image and shows that the strokes saved after the backup are still there. The script reports elapsed restore and rollback times and cleans up its own projects.
 
-## Start private staging
+## Prepare the rehearsal
 
-After the owner authorizes provisioning and the account is available, verify the account's permitted region, EC2 types, subnet, instance-profile or SSH permissions, expiry, and budget. The [Terraform configuration](../ops/staging/terraform/main.tf) reuses an allowed subnet with outbound internet access. It creates one EC2 instance, an encrypted 20 GiB gp3 root disk, and one security group. Session Manager is the preferred access path if the account can use an existing instance profile and the chosen AMI has SSM Agent. The SSH fallback requires an existing key pair and the operator's IPv4 address with `/32`. The public IPv4 address allows outbound traffic for updates, image pulls, and SSM. The security group has no web ingress.
+1. Complete the [read-only subscription and region checks](#check-the-subscription-and-region) and confirm the owner's spending authorization. Use the selected region's prices and account offer. Where credits are shared, account for Reflash's expected usage as well. [Azure pricing calculator](https://azure.microsoft.com/en-us/pricing/calculator/)
+2. Use the verified private image from [CI run #45](https://github.com/mee-lan/mr-white/actions/runs/50594377813). It was built from `bc8056f798845a580a1c6e90aeaf6b60a69d037c`. CI confirmed HTTP 401 for anonymous manifest access and a signed-in pull of the same digest.
 
-Before using AWS credentials, validate the Terraform configuration locally:
+   ```text
+   docker.io/meelan404/mr-white-staging@sha256:e4d3b084a10872b08bf3965a0776e8de32c7588ea95efa5dd062400024c68404
+   ```
+
+3. Have a separate Docker Hub **Read Only** token ready for the VM. The write token stays in GitHub Actions. Prepare a distinct Linux/amd64 rollback image before the rehearsal. The [Phase 09 compatibility build](release-artifact.md#database-compatibility) is a candidate. Test the actual image pair on an isolated database, record Flyway compatibility and each image identity, and prepare the earlier image for transfer. If using a local archive, record its checksum, transfer it over SSH, and verify the checksum and loaded Docker image ID before use. [Docker Hub tokens](https://docs.docker.com/security/access-tokens/personal-access-tokens/)
+
+## Check the subscription and region
+
+These checks do not require creating a resource group or VM.
+
+1. In the Azure portal, search for **Subscriptions**. Confirm the subscription's offer and that it is enabled. For **Azure for Students**, open the [Azure Sponsorships portal](https://www.microsoftazuresponsorships.com/) with the same account and record the remaining balance and expiry. If your credits come from another offer, use its billing view. [Student credit balance](https://learn.microsoft.com/en-us/azure/cost-management-billing/manage/azurestudents-subscription-disabled)
+2. In **Virtual machines → Create → Azure virtual machine**, use the form to view sizes. Select the subscription, candidate region, and Ubuntu Server 24.04 LTS x64. Open **Size → See all sizes** and search for `B2as_v2`. Record whether `Standard_B2as_v2` is selectable. If it is disabled or absent, record the reason and try another eligible region. Exit the form without creating a resource group or deploying. A selectable SKU does not reserve capacity. [Azure SKU availability](https://learn.microsoft.com/en-us/azure/azure-resource-manager/troubleshooting/error-sku-not-available) · [Azure VM sizes](https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/basv2-series)
+3. In **Quotas → My quotas**, filter to **Compute**, the same subscription, and the same region. Confirm at least two free vCPUs in both the regional total and the VM family quota for the selected size. Record usage and limits. [Azure quota details](https://learn.microsoft.com/en-us/azure/quotas/view-quotas)
+
+## Create the VM in the Azure portal
+
+Follow this section only after the owner authorizes provisioning. The names below are for the dedicated Whiteboard environment. [Azure portal quickstart](https://learn.microsoft.com/en-us/azure/virtual-machines/linux/quick-create-portal)
+
+| Area | Settings to review |
+| --- | --- |
+| Resource group | Create `rg-whiteboard-staging` in the approved subscription and region. Keep every rehearsal resource in that group. |
+| Network security group | Create `nsg-whiteboard-staging` in the same group and region. Add one inbound TCP rule for destination port 22, from the operator's current public IPv4 `/32`. Leave the default internet-deny rule in place and review effective rules on the NIC after deployment. |
+| VM basics | Create `vm-whiteboard-staging` with Ubuntu Server 24.04 LTS x64 and `Standard_B2as_v2` (2 vCPUs, 8 GiB RAM). Use on-demand capacity and SSH public key authentication for `azureuser`. Choose no automatic public inbound ports. |
+| Disk | Select a 64 GiB Standard SSD LRS managed OS disk with platform-managed encryption and delete-with-VM enabled where available. Docker's PostgreSQL volume lives on this disk. |
+| VM networking | Create a dedicated virtual network and subnet. Give the NIC a Standard static public IPv4 address for restricted SSH and explicit outbound access. Select the dedicated NSG under the advanced NIC settings. Review the portal summary for unexpected resources before creation. |
+
+Ports 80, 443, 8443, 9090 and the database, cache, and Spring ports need no Azure inbound allow rules. Review the effective NSG rules before connecting. If the operator IP changes, replace the SSH `/32` rule with the current address. [Azure SSH](https://learn.microsoft.com/en-us/azure/virtual-machines/linux-vm-connect) · [Explicit outbound access](https://learn.microsoft.com/en-us/azure/virtual-network/ip-services/default-outbound-access) · [Managed disk encryption](https://learn.microsoft.com/en-us/azure/virtual-machines/disk-encryption)
+
+## Install and start Whiteboard
+
+1. Connect as `azureuser` using the configured SSH private key and verify the host key. Install Docker Engine and its Compose v2 plugin using [Docker's Ubuntu instructions](https://docs.docker.com/engine/install/ubuntu/). Use the same trusted operator account for Docker login, pulls, and Compose. If granting access through the `docker` group, treat that membership as root-equivalent and log in again before continuing. Confirm `docker version` and Compose v2.24.4 or later.
+2. Clone the repository on the VM and use the verified image's source revision for the Compose files:
+
+   ```sh
+   git clone https://github.com/mee-lan/mr-white.git "$HOME/whiteboard-stage"
+   cd "$HOME/whiteboard-stage"
+   git switch --detach bc8056f798845a580a1c6e90aeaf6b60a69d037c
+   ```
+
+3. On the VM, prepare short-lived TLS for the loopback browser endpoint. The following creates `tls.crt` and `tls.key` in the path used by NGINX. Copy only the public certificate back through SSH and trust it for this rehearsal in the operator's browser. Remove that trust after teardown. Confirm the certificate fingerprint across the transfer and use the stable endpoint `https://127.0.0.1:8443`.
+
+   ```sh
+   umask 077
+   install -d -m 700 "$HOME/.config/whiteboard-stage/tls"
+   tls_dir="$HOME/.config/whiteboard-stage/tls"
+   openssl req -x509 -newkey rsa:2048 -noenc -days 2 \
+     -subj '/CN=127.0.0.1' -addext 'subjectAltName=IP:127.0.0.1' \
+     -keyout "$tls_dir/tls.key" -out "$tls_dir/tls.crt"
+   openssl x509 -in "$tls_dir/tls.crt" -noout -fingerprint -sha256
+   ```
+
+4. Create the following runtime file once. It supplies an independent database password and signing key for the rehearsal. Retain the file for restarts, restore, and rollback.
 
 ```sh
-terraform -chdir=ops/staging/terraform fmt -check
-terraform -chdir=ops/staging/terraform init -backend=false
-terraform -chdir=ops/staging/terraform validate
-terraform -chdir=ops/staging/terraform test
+umask 077
+(
+  set -eu
+  set -C
+  db_password=$(openssl rand -hex 24)
+  jwt_key=$(openssl rand -base64 32)
+  {
+    printf '%s\n' 'export WHITEBOARD_IMAGE=docker.io/meelan404/mr-white-staging@sha256:e4d3b084a10872b08bf3965a0776e8de32c7588ea95efa5dd062400024c68404'
+    printf "export WHITEBOARD_DB_PASSWORD='%s'\n" "$db_password"
+    printf "export WHITEBOARD_AUTH_JWT_KEY='%s'\n" "$jwt_key"
+    printf '%s\n' 'export WHITEBOARD_TLS_DIR="$HOME/.config/whiteboard-stage/tls"'
+  } > "$HOME/.config/whiteboard-stage/runtime.env"
+)
+. "$HOME/.config/whiteboard-stage/runtime.env"
 ```
 
-The Terraform tests use a mocked provider to check operator access, encrypted storage, and rejection of a broad SSH rule. For an approved AWS rehearsal, supply the real account values using [the example inputs](../ops/staging/terraform/terraform.tfvars.example). Review a saved `terraform plan` on the intended account and apply that plan only after review. EC2 setup uses an Ubuntu 24.04 x86-64 AMI and the [Docker Engine and Compose plugin installation instructions](https://docs.docker.com/engine/install/ubuntu/). Keep AWS credentials, Terraform state, plan files, and deployment secrets private.
-
-Give staging its own signing key and PostgreSQL password. Save the runtime settings in a private file outside version control with permissions `0600`. Reuse those values on restart and rollback. Point `WHITEBOARD_IMAGE` at a verified Docker Hub digest after an authorized publication, or transfer a locally verified image archive separately and record its archive checksum and loaded image ID. Compose runs the supplied image. [Private Docker Hub access](release-artifact.md#publish-through-github-actions)
+Sign in with `docker login --username meelan404` and supply the Read Only token at the password prompt. Keep the token out of the runtime file and shell history. Pull and verify the revision before startup:
 
 ```sh
-export WHITEBOARD_IMAGE='<verified image reference>'
-export WHITEBOARD_DB_PASSWORD='<stored staging password>'
-export WHITEBOARD_AUTH_JWT_KEY='<stored Base64 signing key>'
-export WHITEBOARD_TLS_DIR='/path/to/private/tls'
+docker image pull --platform linux/amd64 "$WHITEBOARD_IMAGE"
+docker image inspect "$WHITEBOARD_IMAGE" \
+  --format '{{.Os}}/{{.Architecture}} {{index .Config.Labels "org.opencontainers.image.revision"}}'
 sh ops/staging/compose.sh whiteboard-stage up -d --wait
+sh ops/staging/compose.sh whiteboard-stage ps
 ```
 
-Put `tls.crt` and `tls.key` in that directory. For a private rehearsal, use a certificate trusted by the operator's browser with a subject alternative name matching the browser endpoint, such as `127.0.0.1`. Use [Session Manager port forwarding](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-sessions-start.html#sessions-start-port-forwarding) or SSH forwarding for host ports 8443 and 9090. Keep the local port and HTTPS URL stable across the user journey. Open the workspace at `https://127.0.0.1:8443` and Prometheus at `http://127.0.0.1:9090` through the tunnels. Only HTTPS and Prometheus ports bind to the host, and both bind to loopback.
+The inspection should report `linux/amd64` and `bc8056f798845a580a1c6e90aeaf6b60a69d037c`. Source the runtime file again in each new VM shell. From the laptop, open a separate tunnel and keep it running:
 
-Nginx handles TLS, preserves the browser origin for presence, and forwards WebSocket upgrades and SSE. It blocks the actuator path. Prometheus scrapes the two Spring management listeners over the Compose network. After startup, the readiness decision still depends on PostgreSQL. A Redis outage can interrupt presence or live notices while authenticated writes and catch-up remain available. Use `up{job="whiteboard"}` to confirm both targets, `whiteboard_events_committed_total` to observe saves, and `sum by (instance) (jvm_memory_used_bytes{job="whiteboard",area="heap"})` to observe the heap on each app. Nginx logs show which upstream handled a request. Use `docker stats` for the host's container memory and CPU observations.
+```sh
+ssh -N -o ExitOnForwardFailure=yes -i '<path-to-private-key>' \
+  -L 127.0.0.1:8443:127.0.0.1:8443 \
+  -L 127.0.0.1:9090:127.0.0.1:9090 \
+  'azureuser@<vm-public-ip>'
+```
+
+Replace the SSH placeholders before running the command. Open Whiteboard at `https://127.0.0.1:8443` and Prometheus at `http://127.0.0.1:9090`. On the VM, use `docker port` on the NGINX and Prometheus containers to confirm loopback bindings. The other containers should have no host port mappings.
+
+## Verify private staging
+
+1. Use two browser profiles with synthetic owner and viewer accounts. In the owner profile, create a board, invite the viewer, and save one stroke. Check the viewer's live update, refresh both profiles, and verify that the stroke remains readable. Confirm the viewer cannot write and the board's sequence stays at 1. Take the backup at this checkpoint before continuing.
+2. With both apps healthy, confirm an authenticated SSE stream and the presence WebSocket in the browser network panel. To prove cross-instance delivery, open a viewer stream, save a stroke as owner, observe the matching SSE event, then close the stream to flush its NGINX access-log entry. Compare the POST upstream with the SSE upstream in `sh ops/staging/compose.sh whiteboard-stage logs nginx`. A matching event from a different upstream proves cross-instance delivery. If both requests used the same upstream, reconnect and repeat on a separate disposable verification board to keep the recovery checkpoint clear.
+3. Stop the app serving the viewer and observe the viewer reconnect to the other app. Confirm a new owner save succeeds and that the viewer is still denied a write. Restore both apps afterward. For the Redis check, stop Redis after startup and verify durable reads and writes on a surviving app. Check catch-up after reconnect, then start Redis and confirm presence recovers.
+4. In Prometheus, verify both targets with `up{job="whiteboard"}`, observe `whiteboard_events_committed_total`, and inspect JVM heap with `sum by (instance) (jvm_memory_used_bytes{job="whiteboard",area="heap"})`. Check that NGINX blocks `/actuator/health`. Record `docker stats --no-stream`, disk usage, and Azure CPU credits if available. Record actual observations for the rehearsal VM before drawing production sizing conclusions.
 
 ## Back up and restore a board
 
-Store one encrypted copy of the synthetic demo archive off-host and retain it for seven days unless the owner chooses otherwise. The archive contains account and board data. Keep it private and provision the target's database owner through Compose before restoring. The encrypted EBS root volume preserves Docker data during a normal stop/start, and the Terraform instance deletes that disk on termination.
+Store one encrypted copy of the synthetic demo archive off-host. Seven days is the proposed retention. The archive contains account and board data. Copy it over SSH to private encrypted storage and verify its checksum before teardown. The Azure managed OS disk preserves Docker data across a normal stop, deallocation, and restart.
 
 ```sh
-sh ops/staging/database.sh backup whiteboard-stage /private/export/board.dump
-sh ops/staging/compose.sh whiteboard-restore up -d --wait postgres
-sh ops/staging/database.sh restore whiteboard-restore /private/export/board.dump
-WHITEBOARD_STAGING_PORT=8444 WHITEBOARD_METRICS_PORT=9091 \
-  sh ops/staging/compose.sh whiteboard-restore up -d --wait
+backup_dir="$HOME/.config/whiteboard-stage/backups"
+install -d -m 700 "$backup_dir"
+archive="$backup_dir/board.dump"
+sh ops/staging/database.sh backup whiteboard-stage "$archive"
+sha256sum "$archive"
 ```
 
-The restore command requires an empty database and a project with only PostgreSQL running. It runs the logical restore in one transaction. Open the restored workspace on a separate browser profile and tunnel port because browser cookies are scoped to the host across ports. Sign in, verify the expected board and stroke count, and save a new stroke. Record the archive's checkpoint and how long the rehearsal took. An archive made after sequence 1 does not contain a later save at sequence 2. [PostgreSQL 17 backup](https://www.postgresql.org/docs/17/app-pgdump.html) · [Restore](https://www.postgresql.org/docs/17/app-pgrestore.html)
+Use a separate shell on the VM for the restore project. Source the runtime file and select alternate loopback ports:
+
+```sh
+. "$HOME/.config/whiteboard-stage/runtime.env"
+export WHITEBOARD_STAGING_PORT=8444 WHITEBOARD_METRICS_PORT=9091
+sh ops/staging/compose.sh whiteboard-restore up -d --wait postgres
+sh ops/staging/database.sh restore whiteboard-restore "$HOME/.config/whiteboard-stage/backups/board.dump"
+sh ops/staging/compose.sh whiteboard-restore up -d --wait
+```
+
+The restore command requires an empty database and a project with only PostgreSQL running. It restores the logical archive in one transaction. Open another SSH tunnel using `-L 127.0.0.1:8444:127.0.0.1:8444` and, if needed, `-L 127.0.0.1:9091:127.0.0.1:9091`. Use a separate browser profile for `https://127.0.0.1:8444` because cookies are scoped to the host across ports. Sign in, verify the sequence 1 checkpoint, and save a new stroke at sequence 2. Record the checkpoint and elapsed time through the first new save. Later writes on the original board are outside the archive. [PostgreSQL 17 backup](https://www.postgresql.org/docs/17/app-pgdump.html) · [Restore](https://www.postgresql.org/docs/17/app-pgrestore.html)
 
 ## Roll back the app
 
@@ -63,13 +147,13 @@ Record the deployed candidate and previous image identities and the observed Fly
 
 ```sh
 export WHITEBOARD_IMAGE='<previous compatible image>'
-sh ops/staging/compose.sh whiteboard-stage up -d --no-deps --wait app-a app-b
+sh ops/staging/compose.sh whiteboard-stage up -d --pull never --no-deps --wait app-a app-b
 ```
 
-Repeat login, save, reload, and metrics checks. Existing live streams may reconnect as app containers restart. A rollback leaves the current database in place. If the old app cannot use the current schema, rehearse a separate restore to the chosen recovery point and record which later writes would need recovery before any cutover.
+Repeat login, save, reload, and metrics checks. Confirm the original project still includes writes made after the backup, then save the next stroke and record elapsed time through the first new save. Existing streams may reconnect as app containers restart. A rollback leaves the current database in place. If the old app cannot use the current schema, rehearse a separate restore to the chosen recovery point and record which later writes would need recovery before any cutover.
 
 ## Estimate and close the demo
 
-Using sample US East rates before credits, a `t3.medium` with standard CPU credits, one public IPv4 address, and 20 GiB gp3 is about **$0.39 for eight hours** if all resources are removed after the rehearsal, or **$35.62 for 730 hours**. These estimates exclude taxes, backup storage, and transfer. Confirm the real price and account eligibility before applying. A **$5 rehearsal budget** is proposed. Stopping retains disk charges, while teardown removes the instance and its attached root disk. Verify the off-host backup before teardown and inspect what remains billable. [EC2 estimates](https://docs.aws.amazon.com/prescriptive-guidance/latest/optimize-costs-microsoft-workloads/right-size-selection.html) · [IPv4 pricing](https://aws.amazon.com/vpc/pricing/) · [EBS pricing](https://aws.amazon.com/ebs/pricing/)
-
-Record the verified image, schema, health, smoke, metrics, restore and rollback results in the phase ledger after the cloud rehearsal. The local fixture supplies evidence for the same procedures without cloud infrastructure.
+1. Before provisioning, price the approved region's 8 GiB Linux VM, 64 GiB managed SSD, and Standard static IPv4 for the expected running time. Include any disk transactions and chargeable transfer. Record the estimate and remaining credit. The proposed rehearsal cap is $5 and the proposed run window is eight hours. [Azure pricing calculator](https://azure.microsoft.com/en-us/pricing/calculator/)
+2. Keep the verified off-host backup and private rehearsal evidence. Record the deployed and rollback identities, Flyway schema, health, role checks, delivery, metrics, restore and rollback timings, and limitations in the [phase ledger](phases/10-release-and-operations.md#p10-m02). Close the tunnels and remove the temporary browser trust.
+3. Once the owner approves teardown, inspect the resource group contents and delete only the dedicated Whiteboard group. Verify the VM, OS disk, NIC, and public IP are gone. Inspect Cost Management after usage posts, including any retained resources. If pausing, confirm Azure shows **Stopped (deallocated)**. An allocated VM can still incur compute charges. A retained disk and static IP can still incur charges after deallocation. [Azure VM billing](https://learn.microsoft.com/en-us/azure/virtual-machines/states-billing) · [Public IP pricing](https://azure.microsoft.com/en-us/pricing/details/ip-addresses/)
