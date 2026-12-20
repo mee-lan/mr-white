@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const profile = process.env.WHITEBOARD_SMOKE_PROFILE!;
@@ -29,10 +29,17 @@ async function register(page: Page, username: string) {
 async function post(api: APIRequestContext, path: string, data: object, key?: string) {
   const csrf = await api.get('/auth/csrf');
   expect(csrf.status()).toBe(204);
+  const token = csrf.headers()['x-csrf-token'];
+  expect(Boolean(token), 'CSRF bootstrap returned a token header').toBe(true);
   return api.post(path, { data, headers: {
-    'X-CSRF-TOKEN': csrf.headers()['x-csrf-token'],
+    'X-CSRF-TOKEN': token,
     ...(key ? { 'Idempotency-Key': key } : {}),
   } });
+}
+
+function expectStatus(response: APIResponse, status: number, operation: string) {
+  const upstream = response.headers()[upstreamHeader] ?? 'direct';
+  expect(response.status(), `${operation} (upstream ${upstream})`).toBe(status);
 }
 
 async function openStream(page: Page, path: string, baseURL: string, signal: AbortSignal) {
@@ -91,7 +98,7 @@ test('serves the packaged workspace and persists authenticated drawing', async (
     await viewer.goto(workspace);
     await expect(viewer.getByRole('region', { name: 'Live collaborators' })).toContainText('release_viewer');
     await expect(owner.getByRole('region', { name: 'Live collaborators' })).toContainText('release_viewer');
-    expect((await post(viewer.request, `${board}/strokes`, stroke)).status()).toBe(403);
+    expectStatus(await post(viewer.request, `${board}/strokes`, stroke), 403, 'viewer save before restart');
 
     const first = await openStream(viewer, `${board}/events`, baseURL!, streams.signal);
     await first.readUntil(/event:ready/);
@@ -112,7 +119,7 @@ test('serves the packaged workspace and persists authenticated drawing', async (
 
     const key = randomUUID();
     const saved = await post(owner.request, `${board}/strokes`, stroke, key);
-    expect(saved.status()).toBe(201);
+    expectStatus(saved, 201, 'owner save before restart');
     expect(await saved.json()).toEqual({ sequence: 1 });
     await first.readUntil(/id:1\r?\nevent:StrokeAdded/);
     await second?.readUntil(/id:1\r?\nevent:StrokeAdded/);
@@ -150,14 +157,18 @@ test('serves the packaged workspace and persists authenticated drawing', async (
     }
 
     const retry = await post(owner.request, `${board}/strokes`, stroke, key);
-    expect(retry.status()).toBe(201);
+    expectStatus(retry, 201, 'owner retry after restart');
     expect(await retry.json()).toEqual({ sequence: 1 });
     const read = await viewer.request.get(board);
     expect(read.status()).toBe(200);
     expect(await read.json()).toMatchObject({ role: 'VIEWER', headSequence: 1, strokes: [stroke] });
     const next = await post(owner.request, `${board}/strokes`, stroke, randomUUID());
-    expect(next.status()).toBe(201);
+    expectStatus(next, 201, 'owner fresh save after restart');
     expect(await next.json()).toEqual({ sequence: 2 });
+    expectStatus(await post(viewer.request, `${board}/strokes`, stroke, randomUUID()), 403, 'viewer save after restart');
+    expect(await (await viewer.request.get(board)).json()).toMatchObject({
+      role: 'VIEWER', headSequence: 2, strokes: [stroke, stroke],
+    });
     await viewer.reload();
     await expect(viewer.getByRole('region', { name: 'Live collaborators' })).toContainText('release_viewer');
     await expect(viewer.getByRole('img', { name: 'Whiteboard drawing, 2 strokes' })).toBeVisible();
