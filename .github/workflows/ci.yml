@@ -250,7 +250,11 @@ jobs:
 
   verify-private-staging:
     name: Verify private Docker Hub access by digest
-    if: github.triggering_actor == github.repository_owner
+    # The probe intentionally skips the app checks upstream of publish-staging.
+    if: >-
+      !cancelled() &&
+      needs.publish-staging.result == 'success' &&
+      github.triggering_actor == github.repository_owner
     needs: publish-staging
     environment: docker-hub-staging
     runs-on: ubuntu-latest

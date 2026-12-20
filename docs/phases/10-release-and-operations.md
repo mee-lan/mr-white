@@ -85,6 +85,8 @@ The [staging runbook](../staging-operations.md) records the original AWS proposa
 
 **Docker Hub staging decision — 20 December 2026.** The owner created the private `meelan404/mr-white-staging` repository and authorized a harmless registry probe. The release workflow checks repository visibility before pushing, then verifies anonymous denial and an authenticated pull by digest. A separate owner-triggered run publishes the tested Whiteboard artifact after the probe passes. [Release workflow](../release-artifact.md#publish-through-github-actions)
 
+**First Docker Hub probe.** [CI run #42](https://github.com/mee-lan/mr-white/actions/runs/50592908856) passed the repository privacy check and pushed the harmless probe. GitHub skipped its downstream verifier because the probe intentionally skips the app test jobs. An independent request for the published digest was denied anonymously with HTTP 401. The verifier now explicitly requires a successful push, an uncanceled run, and a repository-owner trigger. A signed-in CI pull still needs to be verified on `main`.
+
 <a id="p10-m03"></a>
 
 ## P10-M03 — Portfolio handoff and completion
