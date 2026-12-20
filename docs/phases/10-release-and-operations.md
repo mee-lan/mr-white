@@ -50,7 +50,7 @@ Dependencies — P10-M01 and P09-M02.
 | --- | --- | --- |
 | P10-M02-T01 | review | Private staging design and AWS Terraform merged in [PR #26](https://github.com/mee-lan/mr-white/pull/26). Document the selected Azure setup before cloud verification. Revisit Terraform at handoff. |
 | P10-M02-T02 | blocked | Local rehearsal passed. Azure deployment and cloud verification await subscription and region checks and owner authorization. |
-| P10-M02-T03 | blocked | The private staging workflow merged in PR #29. Review the post-failover smoke fix in [PR #30](https://github.com/mee-lan/mr-white/pull/30) before attempting another staging publish. Record anonymous denial and an authenticated pull by digest. |
+| P10-M02-T03 | review | The existing `mr-white-staging` package is public. CI targets the unused `mr-white-private-staging` name and checks GitHub's package visibility before publishing. Verify anonymous denial and authenticated pull by digest after integration. |
 
 **Technical approach and trade-offs.** Prepare one on-demand AWS EC2 host with an encrypted root volume and restricted access. Compose adds loopback HTTPS and private Prometheus scraping to the balanced topology. The stage keeps PostgreSQL as the health dependency and allows drawing during a transient Redis outage. Keep a short-lived off-host logical backup and use a previous compatible image for app rollback. Cloud work depends on verifying account permissions, credit eligibility, and budget. [Staging runbook](../staging-operations.md)
 
@@ -77,6 +77,10 @@ The [staging runbook](../staging-operations.md) records the original AWS proposa
 
 **Smoke diagnosis.** A local rerun reproduced the owner 403. Smoke-only Spring Security logs recorded a CSRF rejection on the surviving app. The scripted POSTs had shared cookies with browser pages issuing background requests during recovery. The test now snapshots each signed-in session into its own request context and opens fresh connections across restarts. It checks that the owner can still read, retry sequence 1, and save sequence 2. It also checks the viewer's 403 reason and confirms that the rejected write leaves the board at sequence 2.
 
+**Staging publish attempt — 20 December 2026.** [PR #30](https://github.com/mee-lan/mr-white/pull/30) merged as `7790a47`. In [CI run #38](https://github.com/mee-lan/mr-white/actions/runs/50587954869), Maven, Chromium, and the packaged image smoke tests passed. GHCR accepted the workflow login but denied the push to `mee-lan/mr-white-staging`, so the digest pull job was skipped. The existing package is marked Public in GitHub Packages. An anonymous manifest request succeeded for its existing digest `sha256:3d450414fcd857641946d4da2b8c5bcd1ba00910799c2ccf452585421ce8ed7c`, even though the workflow's anonymous tag-list preflight returned 403. A tag-list denial alone is insufficient to establish package privacy.
+
+**Revised staging destination.** The signed-in GitHub Packages list had no entry for `mr-white-private-staging`. Use that name with GitHub package metadata before publication. After a successful push, require both an anonymous denial on the exact manifest and an authenticated pull of the same digest.
+
 <a id="p10-m03"></a>
 
 ## P10-M03 — Portfolio handoff and completion
@@ -102,7 +106,7 @@ Excluded — Unapproved cloud spending, automatic external publication, and perp
 
 ## Decisions and next action
 
-P10-M01 is complete and P10-M02 has passed its local rehearsal. Verify and review the smoke fix before another staging dispatch. Then collect the anonymous denial, the pull by digest with `GITHUB_TOKEN`, and the verified image reference. Azure provisioning remains on hold.
+P10-M01 is complete and P10-M02 has passed its local rehearsal. Review and integrate the corrected staging workflow before dispatching on `main`. Collect the anonymous manifest denial and the pull by digest with `GITHUB_TOKEN`. Azure provisioning remains on hold.
 
 ## Change record
 

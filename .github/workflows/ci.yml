@@ -181,16 +181,17 @@ jobs:
         run: |
           repository="${GITHUB_REPOSITORY,,}"
           case "$RELEASE_CHANNEL" in
-            staging) repository="$repository-staging" ;;
+            staging) repository="$repository-private-staging" ;;
             portfolio) ;;
             *) echo 'Unknown GHCR release channel' >&2; exit 1 ;;
           esac
           printf 'repository=%s\n' "$repository" >> "$GITHUB_OUTPUT"
-      - name: Reject an existing public staging package
+      - name: Check staging package visibility before publishing
         if: inputs.release_channel == 'staging'
         env:
           GHCR_REPOSITORY: ${{ steps.destination.outputs.repository }}
-        run: python3 ops/release/check-ghcr-private.py "$GHCR_REPOSITORY"
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 ops/release/check-ghcr-private.py --before-publish "$GHCR_REPOSITORY"
       - uses: actions/download-artifact@v8
         with:
           name: ${{ needs.image.outputs.release-artifact }}
