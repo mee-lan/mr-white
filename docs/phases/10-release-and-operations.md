@@ -50,7 +50,7 @@ Dependencies — P10-M01 and P09-M02.
 | --- | --- | --- |
 | P10-M02-T01 | review | Private staging design and AWS Terraform merged in [PR #26](https://github.com/mee-lan/mr-white/pull/26). Document the selected Azure setup before cloud verification. Revisit Terraform at handoff. |
 | P10-M02-T02 | blocked | Local rehearsal passed. Azure deployment and cloud verification await subscription and region checks and owner authorization. |
-| P10-M02-T03 | blocked | The private staging workflow merged in PR #29. The packaged-image smoke test rejects an authenticated write after failover in CI. Diagnose that failure before attempting another staging publish, then record anonymous denial and an authenticated pull by digest. |
+| P10-M02-T03 | blocked | The private staging workflow merged in PR #29. Review the post-failover smoke fix in [PR #30](https://github.com/mee-lan/mr-white/pull/30) before attempting another staging publish. Record anonymous denial and an authenticated pull by digest. |
 
 **Technical approach and trade-offs.** Prepare one on-demand AWS EC2 host with an encrypted root volume and restricted access. Compose adds loopback HTTPS and private Prometheus scraping to the balanced topology. The stage keeps PostgreSQL as the health dependency and allows drawing during a transient Redis outage. Keep a short-lived off-host logical backup and use a previous compatible image for app rollback. Cloud work depends on verifying account permissions, credit eligibility, and budget. [Staging runbook](../staging-operations.md)
 
@@ -74,6 +74,8 @@ The [staging runbook](../staging-operations.md) records the original AWS proposa
 **Private staging publish blocked — 20 December 2026.** [PR #29](https://github.com/mee-lan/mr-white/pull/29) merged as `dfe6502` after verify-only CI passed. [The first staging dispatch](https://github.com/mee-lan/mr-white/actions/runs/50521005723) and its failed-jobs rerun both reached sequence 1 and reconnected the browser after stopping an app. The next authenticated owner stroke returned HTTP 403 instead of HTTP 201. Maven and Chromium E2E passed. Both attempts skipped publication and the private pull check. The cause of the HTTP 403 is still unconfirmed.
 
 **Local comparison.** Built the same source revision as a Linux/amd64 image and ran the unchanged packaged smoke script. Both Compose paths passed locally, including cross-instance delivery, reconnect, and the post-failover save. The failure remains reproducible in the hosted run.
+
+**Smoke diagnosis.** A local rerun reproduced the owner 403. Smoke-only Spring Security logs recorded a CSRF rejection on the surviving app. The scripted POSTs had shared cookies with browser pages issuing background requests during recovery. The test now snapshots each signed-in session into its own request context and opens fresh connections across restarts. It checks that the owner can still read, retry sequence 1, and save sequence 2. It also checks the viewer's 403 reason and confirms that the rejected write leaves the board at sequence 2.
 
 <a id="p10-m03"></a>
 
@@ -100,7 +102,7 @@ Excluded — Unapproved cloud spending, automatic external publication, and perp
 
 ## Decisions and next action
 
-P10-M01 is complete and P10-M02 has passed its local rehearsal. Diagnose the repeatable CI smoke failure before another staging dispatch. Then collect the anonymous denial, the pull by digest with `GITHUB_TOKEN`, and the verified image reference. Azure provisioning remains on hold.
+P10-M01 is complete and P10-M02 has passed its local rehearsal. Verify and review the smoke fix before another staging dispatch. Then collect the anonymous denial, the pull by digest with `GITHUB_TOKEN`, and the verified image reference. Azure provisioning remains on hold.
 
 ## Change record
 

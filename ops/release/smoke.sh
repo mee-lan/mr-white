@@ -8,6 +8,7 @@ export WHITEBOARD_DB_PASSWORD="$(openssl rand -hex 24)"
 export WHITEBOARD_AUTH_JWT_KEY="$(openssl rand -base64 32)"
 export WHITEBOARD_DEMO_PORT=0
 export WHITEBOARD_SMOKE_CSRF_LOG_LEVEL=DEBUG
+export WHITEBOARD_SMOKE_ERROR_MESSAGES=always
 
 smoke_stack() (
     export WHITEBOARD_SMOKE_PROFILE="$1"
