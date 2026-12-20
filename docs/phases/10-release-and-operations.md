@@ -48,11 +48,11 @@ Dependencies — P10-M01 and P09-M02.
 
 | Task | State | Work and deliverable |
 | --- | --- | --- |
-| P10-M02-T01 | review | Private staging design and AWS Terraform merged in [PR #26](https://github.com/mee-lan/mr-white/pull/26). Document the selected Azure setup before cloud verification. Revisit Terraform at handoff. |
+| P10-M02-T01 | review | The runbook documents the approved manual Azure design and pins the verified Docker Hub image. Subscription, region, budget, and operator access still need confirmation before provisioning. Revisit Terraform at handoff. |
 | P10-M02-T02 | blocked | Local rehearsal passed. Azure deployment and cloud verification await subscription and region checks and owner authorization. |
-| P10-M02-T03 | review | Restore Docker Hub publishing for private staging. Verify anonymous denial and authenticated pull by digest for a harmless image before publishing Whiteboard. |
+| P10-M02-T03 | completed | The Docker Hub workflow is integrated through PR #33. The harmless probe and the first tested Whiteboard image both passed anonymous denial and signed-in pull by digest. |
 
-**Technical approach and trade-offs.** Prepare one on-demand AWS EC2 host with an encrypted root volume and restricted access. Compose adds loopback HTTPS and private Prometheus scraping to the balanced topology. The stage keeps PostgreSQL as the health dependency and allows drawing during a transient Redis outage. Keep a short-lived off-host logical backup and use a previous compatible image for app rollback. Cloud work depends on verifying account permissions, credit eligibility, and budget. [Staging runbook](../staging-operations.md)
+**Technical approach and trade-offs.** Rehearse on a dedicated on-demand Azure Linux VM with an encrypted managed OS disk and restricted SSH access. Compose adds loopback HTTPS and private Prometheus scraping to the balanced topology. The stage keeps PostgreSQL as the health dependency and allows drawing during a transient Redis outage. Keep a short-lived off-host logical backup and use a previous compatible image for app rollback. The earlier AWS Terraform configuration remains as evidence from [PR #26](https://github.com/mee-lan/mr-white/pull/26). [Staging runbook](../staging-operations.md)
 
 **Acceptance and validation.** Record deployed revision, health, authenticated smoke results, resource observations, successful restore and rollback, and migration compatibility. Document recovery limits and operating costs.
 
@@ -65,7 +65,7 @@ Dependencies — P10-M01 and P09-M02.
 
 The [staging runbook](../staging-operations.md) records the original AWS proposal and the reusable Compose and recovery procedures. Cloud resource observations, restore and rollback timing, and the deployed image identity remain pending.
 
-**Azure staging decision — 19 December 2026.** AWS phone verification blocked the first cloud rehearsal. Use a dedicated 8 GiB Azure VM for the private rehearsal, with a 4 GiB production candidate subject to measurement. Start with manual Azure provisioning and revisit Terraform at handoff. GHCR is the sole image registry for staging and portfolio releases. The owner controls first publication and VM creation. [Release workflow](../release-artifact.md#publish-through-github-actions)
+**Azure staging decision — 19 December 2026.** AWS phone verification blocked the first cloud rehearsal. Use a dedicated 8 GiB Azure VM for the private rehearsal, with a 4 GiB production candidate subject to measurement. Start with manual Azure provisioning and revisit Terraform at handoff. The owner controls VM creation. [Manual staging procedure](../staging-operations.md#create-the-vm-in-the-azure-portal)
 
 **GHCR workflow review.** `actionlint` and local dispatch and rerun checks passed for the GHCR-only workflow. The Linux/amd64 image from `88579fe` passed both local Compose smoke paths, including cross-instance SSE and browser reconnect. Saving and loading it preserved the image ID and source label. Successful and failed push responses were simulated locally before hosted verification.
 
@@ -86,6 +86,10 @@ The [staging runbook](../staging-operations.md) records the original AWS proposa
 **Docker Hub staging decision — 20 December 2026.** The owner created the private `meelan404/mr-white-staging` repository and authorized a harmless registry probe. The release workflow checks repository visibility before pushing, then verifies anonymous denial and an authenticated pull by digest. A separate owner-triggered run publishes the tested Whiteboard artifact after the probe passes. [Release workflow](../release-artifact.md#publish-through-github-actions)
 
 **First Docker Hub probe.** [CI run #42](https://github.com/mee-lan/mr-white/actions/runs/50592908856) passed the repository privacy check and pushed the harmless probe. GitHub skipped its downstream verifier because the probe intentionally skips the app test jobs. An independent request for the published digest was denied anonymously with HTTP 401. The verifier now explicitly requires a successful push, an uncanceled run, and a repository-owner trigger. A signed-in CI pull still needs to be verified on `main`.
+
+**Docker Hub probe verified — 20 December 2026.** [PR #33](https://github.com/mee-lan/mr-white/pull/33) merged as `bc8056f` after [PR CI](https://github.com/mee-lan/mr-white/actions/runs/50593753257) passed. [CI run #44](https://github.com/mee-lan/mr-white/actions/runs/50594042483) pushed only the scratch probe. Docker Hub reported private repository visibility and returned HTTP 401 to an anonymous manifest request. A fresh runner signed in, pulled `docker.io/meelan404/mr-white-staging@sha256:2f423161b68dbc8aaa1d4fcc0fd5aa85cc83bac9fdb0ee31acaec1b2d0403037`, and confirmed the probe label. The signed-in pull digest matched the push digest. Whiteboard publication and Azure provisioning were outside this run.
+
+**Whiteboard image verified — 20 December 2026.** The owner dispatched `publish-staging` on `main` at `bc8056f798845a580a1c6e90aeaf6b60a69d037c`. [CI run #45](https://github.com/mee-lan/mr-white/actions/runs/50594377813) passed Maven, Chromium E2E, and both packaged smoke paths. The publisher loaded and checked the tested image before pushing `docker.io/meelan404/mr-white-staging@sha256:e4d3b084a10872b08bf3965a0776e8de32c7588ea95efa5dd062400024c68404`. A separate runner got HTTP 401 on the anonymous manifest request, signed in, pulled the same digest, and verified the revision label. This provides the verified staging artifact. Azure provisioning remains on hold.
 
 <a id="p10-m03"></a>
 
@@ -112,7 +116,7 @@ Excluded — Unapproved cloud spending, automatic external publication, and perp
 
 ## Decisions and next action
 
-P10-M01 is complete and P10-M02 has passed its local rehearsal. Run the Docker Hub registry probe on `main`, confirm anonymous denial and a signed-in pull by digest, and record the result before publishing Whiteboard. Azure provisioning remains on hold.
+P10-M01 is complete. P10-M02 has passed its local rehearsal and verified private registry delivery. Review the updated runbook, confirm the subscription, region, and budget, and prepare a verified compatible rollback image. Azure provisioning remains on hold pending separate owner authorization.
 
 ## Change record
 
