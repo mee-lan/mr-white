@@ -5,24 +5,25 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
-      publish_image:
-        description: Publish the tested image to GHCR after all checks pass
-        type: boolean
-        default: false
-      release_channel:
-        description: GHCR destination when publishing is enabled
+      staging_action:
+        description: Verify the code, test Docker Hub with a harmless image, or publish Whiteboard
         type: choice
-        default: staging
+        default: verify-only
         options:
-          - staging
-          - portfolio
+          - verify-only
+          - probe-docker-hub
+          - publish-staging
 
 permissions:
   contents: read
 
+env:
+  STAGING_REPOSITORY: meelan404/mr-white-staging
+
 jobs:
   verify:
     name: Maven verify (Java 21)
+    if: inputs.staging_action != 'probe-docker-hub'
     runs-on: ubuntu-latest
     steps:
       - name: Check out the pull request
@@ -44,6 +45,7 @@ jobs:
 
   browser:
     name: Browser E2E (Chromium)
+    if: inputs.staging_action != 'probe-docker-hub'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -90,6 +92,7 @@ jobs:
 
   image:
     name: Packaged image (Linux amd64)
+    if: inputs.staging_action != 'probe-docker-hub'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -136,7 +139,7 @@ jobs:
           github.ref == 'refs/heads/main' &&
           github.actor == github.repository_owner &&
           github.triggering_actor == github.repository_owner &&
-          inputs.publish_image == true
+          inputs.staging_action == 'publish-staging'
         run: printf 'artifact=tested-image-%s\n' "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - name: Save tested image
         if: steps.release.outputs.artifact != ''
@@ -151,113 +154,130 @@ jobs:
           compression-level: 0
           retention-days: 1
 
-  publish-ghcr:
-    name: Publish verified image to GHCR
-    # A failed-job rerun can reuse the image job output from an earlier attempt.
-    if: needs.image.outputs.release-artifact != '' && github.triggering_actor == github.repository_owner
+  publish-staging:
+    name: Push image to private Docker Hub staging
+    if: >-
+      !cancelled() &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == github.repository_owner &&
+      github.triggering_actor == github.repository_owner &&
+      (inputs.staging_action == 'probe-docker-hub' ||
+      (inputs.staging_action == 'publish-staging' &&
+      needs.verify.result == 'success' && needs.browser.result == 'success' &&
+      needs.image.result == 'success' && needs.image.outputs.release-artifact != ''))
     needs: [verify, browser, image]
-    permissions:
-      contents: read
-      packages: write
+    environment: docker-hub-staging
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
-      group: ghcr-${{ github.sha }}
+      group: docker-hub-staging
       cancel-in-progress: false
     env:
       WHITEBOARD_IMAGE: whiteboard:sha-${{ github.sha }}
       TESTED_IMAGE_ID: ${{ needs.image.outputs.image-id }}
-      RELEASE_CHANNEL: ${{ inputs.release_channel }}
     outputs:
-      image: ${{ steps.push.outputs.image }}
       digest: ${{ steps.push.outputs.digest }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Select GHCR destination
-        id: destination
+      - name: Verify Docker Hub reports a private repository
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: python3 ops/release/check-dockerhub-private.py --before-publish "$STAGING_REPOSITORY"
+      - name: Authenticate to Docker Hub
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "${STAGING_REPOSITORY%/*}" --password-stdin
+      - name: Require a private registry probe before publishing Whiteboard
+        if: inputs.staging_action == 'publish-staging'
         shell: bash
         run: |
-          repository="${GITHUB_REPOSITORY,,}"
-          case "$RELEASE_CHANNEL" in
-            staging) repository="$repository-private-staging" ;;
-            portfolio) ;;
-            *) echo 'Unknown GHCR release channel' >&2; exit 1 ;;
-          esac
-          printf 'repository=%s\n' "$repository" >> "$GITHUB_OUTPUT"
-      - name: Check staging package visibility before publishing
-        if: inputs.release_channel == 'staging'
-        env:
-          GHCR_REPOSITORY: ${{ steps.destination.outputs.repository }}
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 ops/release/check-ghcr-private.py --before-publish "$GHCR_REPOSITORY"
+          probe="docker.io/$STAGING_REPOSITORY:staging-access-probe"
+          docker image pull --platform linux/amd64 "$probe" | tee "$RUNNER_TEMP/docker-hub-probe.log"
+          test "$(docker image inspect "$probe" --format '{{index .Config.Labels "dev.whiteboard.registry-probe"}}')" = 'true'
+          digest=$(awk '/^Digest: sha256:/ {print $2}' "$RUNNER_TEMP/docker-hub-probe.log")
+          python3 ops/release/check-dockerhub-private.py "$STAGING_REPOSITORY" "$digest"
       - uses: actions/download-artifact@v8
+        if: inputs.staging_action == 'publish-staging'
         with:
           name: ${{ needs.image.outputs.release-artifact }}
           path: ${{ runner.temp }}
       - name: Load and verify tested image
+        if: inputs.staging_action == 'publish-staging'
         run: |
           docker image load -i "$RUNNER_TEMP/whiteboard.tar"
           test "$(docker image inspect "$WHITEBOARD_IMAGE" --format '{{.Id}}')" = "$TESTED_IMAGE_ID"
           test "$(docker image inspect "$WHITEBOARD_IMAGE" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$GITHUB_SHA"
-      - name: Authenticate to GHCR
-        env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-      - name: Push the tested image and record its registry digest
+      - name: Build the harmless registry probe
+        if: inputs.staging_action == 'probe-docker-hub'
+        run: |
+          context=$(mktemp -d)
+          trap 'unlink "$context/probe.txt"; rmdir "$context"' EXIT
+          printf '%s\n' 'Whiteboard registry access check' > "$context/probe.txt"
+          docker build --platform linux/amd64 -t whiteboard-registry-probe:local -f- "$context" <<'DOCKERFILE'
+          FROM scratch
+          LABEL dev.whiteboard.registry-probe="true"
+          COPY probe.txt /probe.txt
+          DOCKERFILE
+      - name: Push the selected image and record its digest
         id: push
         env:
-          GHCR_REPOSITORY: ${{ steps.destination.outputs.repository }}
+          STAGING_ACTION: ${{ inputs.staging_action }}
         shell: bash
         run: |
-          image="ghcr.io/$GHCR_REPOSITORY"
-          tag="$image:sha-$GITHUB_SHA"
-          docker image tag "$WHITEBOARD_IMAGE" "$tag"
-          docker image push "$tag" | tee "$RUNNER_TEMP/whiteboard-push.log"
-          digest=$(awk '/digest: sha256:/ {print $3}' "$RUNNER_TEMP/whiteboard-push.log")
+          image="docker.io/$STAGING_REPOSITORY"
+          if [[ "$STAGING_ACTION" == 'probe-docker-hub' ]]; then
+            source_image=whiteboard-registry-probe:local
+            tag="$image:staging-access-probe"
+          else
+            source_image="$WHITEBOARD_IMAGE"
+            tag="$image:sha-$GITHUB_SHA"
+          fi
+          docker image tag "$source_image" "$tag"
+          docker image push "$tag" | tee "$RUNNER_TEMP/docker-hub-push.log"
+          digest=$(awk '/digest: sha256:/ {print $3}' "$RUNNER_TEMP/docker-hub-push.log")
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-          {
-            printf 'image=%s\n' "$image"
-            printf 'digest=%s\n' "$digest"
-          } >> "$GITHUB_OUTPUT"
+          printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
           {
             printf 'Published `%s`\n\n' "$tag"
             printf 'Registry reference `%s@%s`\n\n' "$image" "$digest"
-            printf 'Source `%s`, tested image `%s`\n' "$GITHUB_SHA" "$TESTED_IMAGE_ID"
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Clear GHCR credentials
+      - name: Clear Docker Hub credentials
         if: always()
-        run: docker logout ghcr.io
+        run: docker logout
 
-  verify-staging-ghcr:
-    name: Verify private staging image in GHCR
-    if: inputs.release_channel == 'staging' && github.triggering_actor == github.repository_owner
-    needs: publish-ghcr
-    permissions:
-      contents: read
-      packages: read
+  verify-private-staging:
+    name: Verify private Docker Hub access by digest
+    if: github.triggering_actor == github.repository_owner
+    needs: publish-staging
+    environment: docker-hub-staging
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      GHCR_IMAGE: ${{ needs.publish-ghcr.outputs.image }}
-      GHCR_DIGEST: ${{ needs.publish-ghcr.outputs.digest }}
+      STAGING_DIGEST: ${{ needs.publish-staging.outputs.digest }}
+      STAGING_ACTION: ${{ inputs.staging_action }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Confirm anonymous manifest access is denied
-        run: python3 ops/release/check-ghcr-private.py "${GHCR_IMAGE#ghcr.io/}" "$GHCR_DIGEST"
-      - name: Authenticate to GHCR with read access
+        run: python3 ops/release/check-dockerhub-private.py "$STAGING_REPOSITORY" "$STAGING_DIGEST"
+      - name: Authenticate to Docker Hub
         env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "${STAGING_REPOSITORY%/*}" --password-stdin
       - name: Pull and verify the published digest
         run: |
-          reference="$GHCR_IMAGE@$GHCR_DIGEST"
+          reference="docker.io/$STAGING_REPOSITORY@$STAGING_DIGEST"
           docker image pull --platform linux/amd64 "$reference"
-          test "$(docker image inspect "$reference" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$GITHUB_SHA"
-          printf 'Verified private staging image `%s`\n' "$reference" >> "$GITHUB_STEP_SUMMARY"
-      - name: Clear GHCR credentials
+          if [ "$STAGING_ACTION" = 'probe-docker-hub' ]; then
+            test "$(docker image inspect "$reference" --format '{{index .Config.Labels "dev.whiteboard.registry-probe"}}')" = 'true'
+          else
+            test "$(docker image inspect "$reference" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$GITHUB_SHA"
+          fi
+          printf 'Verified anonymous denial and authenticated pull for `%s`\n' "$reference" >> "$GITHUB_STEP_SUMMARY"
+      - name: Clear Docker Hub credentials
         if: always()
-        run: docker logout ghcr.io
+        run: docker logout

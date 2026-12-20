@@ -10,9 +10,9 @@ The completion target is a versioned portfolio release deployed to a separate en
 
 Phases 07–09 are integrated. [Phase 09 — Performance and resilience](docs/phases/09-performance-and-resilience.md) is completed through [PR #24](https://github.com/mee-lan/mr-white/pull/24), merged on 16 December 2026 as `f46a93c` after Maven and Chromium CI passed. The accepted local budgets and unmet stretch goals remain recorded in the phase plan.
 
-[P10-M01 — Reproducible release artifact](docs/phases/10-release-and-operations.md#p10-m01) is complete through [PR #25](https://github.com/mee-lan/mr-white/pull/25). P10-M02 adopts GHCR for staging and portfolio release images. The first publication awaits owner authorization.
+[P10-M01 — Reproducible release artifact](docs/phases/10-release-and-operations.md#p10-m01) is complete through [PR #25](https://github.com/mee-lan/mr-white/pull/25). P10-M02 uses a private Docker Hub repository for staging images.
 
-Active: [P10-M02 — Deploy, observe, restore, and roll back](docs/phases/10-release-and-operations.md#p10-m02). The local staging rehearsal passed. Prepare private GHCR delivery for the first cloud rehearsal on a manually provisioned Azure VM. Task status and evidence live in the phase plan.
+Active: [P10-M02 — Deploy, observe, restore, and roll back](docs/phases/10-release-and-operations.md#p10-m02). The local staging rehearsal passed. Verify private Docker Hub delivery before publishing the application image. Azure provisioning is on hold. Task status and evidence live in the phase plan.
 
 ## Requirements and scope
 
