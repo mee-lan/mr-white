@@ -29,7 +29,7 @@ terraform -chdir=ops/staging/terraform test
 
 The Terraform tests use a mocked provider to check operator access, encrypted storage, and rejection of a broad SSH rule. For an approved AWS rehearsal, supply the real account values using [the example inputs](../ops/staging/terraform/terraform.tfvars.example). Review a saved `terraform plan` on the intended account and apply that plan only after review. EC2 setup uses an Ubuntu 24.04 x86-64 AMI and the [Docker Engine and Compose plugin installation instructions](https://docs.docker.com/engine/install/ubuntu/). Keep AWS credentials, Terraform state, plan files, and deployment secrets private.
 
-Give staging its own signing key and PostgreSQL password. Save the runtime settings in a private file outside version control with permissions `0600`. Reuse those values on restart and rollback. Point `WHITEBOARD_IMAGE` at a verified GHCR digest after an authorized publication, or transfer a locally verified image archive separately and record its archive checksum and loaded image ID. Compose runs the supplied image. [Private GHCR access](release-artifact.md#publish-through-github-actions)
+Give staging its own signing key and PostgreSQL password. Save the runtime settings in a private file outside version control with permissions `0600`. Reuse those values on restart and rollback. Point `WHITEBOARD_IMAGE` at a verified Docker Hub digest after an authorized publication, or transfer a locally verified image archive separately and record its archive checksum and loaded image ID. Compose runs the supplied image. [Private Docker Hub access](release-artifact.md#publish-through-github-actions)
 
 ```sh
 export WHITEBOARD_IMAGE='<verified image reference>'

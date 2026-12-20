@@ -4,7 +4,7 @@
 
 <https://whiteboard.milangyawali.com.np>
 
-[![Whiteboard architecture showing the build and release pipeline, AWS staging runtime, Terraform provisioning, and Prometheus and Grafana monitoring](docs/portfolio/combined-architecture.svg)](docs/portfolio/combined-architecture.svg)
+[![Whiteboard architecture showing the Docker Hub release pipeline, AWS staging configuration, Terraform provisioning, and Prometheus and Grafana monitoring](docs/portfolio/combined-architecture.svg)](docs/portfolio/combined-architecture.svg)
 
 ## Features
 
@@ -22,7 +22,7 @@
 | API and authentication | Java 21, Spring Boot, Spring Security, JWT cookies |
 | Storage and migrations | PostgreSQL, Flyway |
 | Real-time collaboration | Redis Pub/Sub, server-sent events for board updates, WebSocket for presence |
-| Build, testing, and release | Maven, Playwright with Chromium, GitHub Actions, Docker, GitHub Container Registry |
+| Build, testing, and release | Maven, Playwright with Chromium, GitHub Actions, Docker, Docker Hub |
 | Proxy and local orchestration | NGINX, Docker Compose |
 | AWS staging configuration | Terraform, EC2, EBS |
 | Observability | Spring Boot Actuator, Micrometer, Prometheus, Grafana |
