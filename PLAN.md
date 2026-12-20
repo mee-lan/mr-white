@@ -12,7 +12,7 @@ Phases 07–09 are integrated. [Phase 09 — Performance and resilience](docs/ph
 
 [P10-M01 — Reproducible release artifact](docs/phases/10-release-and-operations.md#p10-m01) is complete through [PR #25](https://github.com/mee-lan/mr-white/pull/25). P10-M02 uses a private Docker Hub repository for staging images.
 
-Active: [P10-M02 — Deploy, observe, restore, and roll back](docs/phases/10-release-and-operations.md#p10-m02). The local staging rehearsal passed. Verify private Docker Hub delivery before publishing the application image. Azure provisioning is on hold. Task status and evidence live in the phase plan.
+Active: [P10-M02 — Deploy, observe, restore, and roll back](docs/phases/10-release-and-operations.md#p10-m02). The private Docker Hub release and manual Azure rehearsal passed. The staging resources have been removed and the rehearsal evidence is in review. Task status and evidence live in the phase plan.
 
 ## Requirements and scope
 

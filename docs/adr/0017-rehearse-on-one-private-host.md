@@ -1,6 +1,6 @@
 # ADR 0017 — Rehearse on one private host
 
-**Status** — The one-host staging design was implemented locally for P10-M02. The owner switched the first cloud rehearsal to manual Azure provisioning with a dedicated 8 GiB Linux/amd64 VM, a managed OS disk, and restricted SSH forwarding. Provisioning awaits owner authorization. The [staging runbook](../staging-operations.md) records the active procedure.
+**Status** — The one-host staging design was implemented locally for P10-M02. The owner switched the first cloud rehearsal to manual Azure provisioning with a dedicated 8 GiB Linux/amd64 VM, a managed OS disk, and restricted SSH forwarding. The manual Azure rehearsal passed, and the dedicated staging resources were removed after owner review. The [staging runbook](../staging-operations.md) records the active procedure.
 
 The original AWS configuration described one EC2 instance, its encrypted EBS root volume, and a security group in an existing permitted subnet. The Azure design keeps the same balanced topology and private loopback access through restricted SSH. Internet ingress is limited to SSH from the operator's IPv4 address. Use runtime secrets for the database and JWT key and keep them outside the deployment artifact.
 

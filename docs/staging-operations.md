@@ -1,6 +1,6 @@
 # Private staging and recovery rehearsal
 
-P10-M02 uses a dedicated Linux/amd64 Azure VM for the first private cloud rehearsal. Docker Compose runs two Whiteboard app containers, NGINX, PostgreSQL, Redis, and private Prometheus. Losing one app is recoverable. Losing the host brings down the stack. Azure provisioning is on hold pending the owner's authorization. Reflash stays outside the rehearsal resource group. Revisit Terraform at handoff. [Phase plan](phases/10-release-and-operations.md#p10-m02) · [Release artifact](release-artifact.md)
+P10-M02 uses a dedicated Linux/amd64 Azure VM for the first private cloud rehearsal. Docker Compose runs two Whiteboard app containers, NGINX, PostgreSQL, Redis, and private Prometheus. Losing one app is recoverable. Losing the host brings down the stack. The first cloud rehearsal passed and its dedicated resources were removed. Any new provisioning requires owner authorization. Reflash stays outside the rehearsal resource group. Revisit Terraform at handoff. [Phase plan](phases/10-release-and-operations.md#p10-m02) · [Release artifact](release-artifact.md)
 
 ## Rehearse locally
 
