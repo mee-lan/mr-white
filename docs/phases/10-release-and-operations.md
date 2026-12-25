@@ -91,6 +91,8 @@ The [staging runbook](../staging-operations.md) records the manual Azure procedu
 
 **Whiteboard image verified — 20 December 2026.** The owner dispatched `publish-staging` on `main` at `bc8056f798845a580a1c6e90aeaf6b60a69d037c`. [CI run #45](https://github.com/mee-lan/mr-white/actions/runs/50594377813) passed Maven, Chromium E2E, and both packaged smoke paths. The publisher loaded and checked the tested image before pushing `docker.io/meelan404/mr-white-staging@sha256:e4d3b084a10872b08bf3965a0776e8de32c7588ea95efa5dd062400024c68404`. A separate runner got HTTP 401 on the anonymous manifest request, signed in, pulled the same digest, and verified the revision label. This artifact was later deployed to the Azure rehearsal VM.
 
+**Dev Compose follow-up — 25 December 2026.** The root dev stack now starts PostgreSQL, Redis, Prometheus, and Grafana. The local override still adds RedisInsight. Before the change, the shared configuration resolved to PostgreSQL alone. The updated shared and local configurations resolved to the expected services. An isolated dev run reported the Spring target `UP`, provisioned the 13-panel dashboard, and returned a commit count of one through Grafana after one authenticated stroke. [Dev startup and monitoring](../../DEVELOPMENT.md#run-the-dev-environment)
+
 <a id="p10-m03"></a>
 
 ## P10-M03 — Portfolio handoff and completion

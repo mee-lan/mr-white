@@ -47,6 +47,7 @@ To stop the stack and retain the demo database, run `docker compose -f compose.d
 ## Developer resources
 
 - [Development guide](DEVELOPMENT.md)
+- [Run the dev environment with monitoring](DEVELOPMENT.md#run-the-dev-environment)
 - [Architecture and design decisions](docs/architecture.md)
 - [Two-instance NGINX demo](DEVELOPMENT.md#run-the-nginx-load-balancing-demo)
 - [Local development and verification](DEVELOPMENT.md#verify-locally)

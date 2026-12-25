@@ -10,7 +10,7 @@ With the backend running, open [Swagger UI](http://localhost:8080/swagger-ui/ind
 
 - [`backend/`](backend) contains the Spring Boot API, Java tests, Flyway migrations, and Maven Wrapper.
 - [`frontend/`](frontend/README.md) contains the React workspace and its browser tests.
-- [`compose.yaml`](compose.yaml) runs local PostgreSQL and offers an optional Redis profile. Shared project documentation lives in [`docs/`](docs).
+- [`compose.yaml`](compose.yaml) runs local PostgreSQL, Redis, Prometheus, and Grafana. Shared project documentation lives in [`docs/`](docs).
 
 ## Run the packaged demo
 
@@ -70,6 +70,32 @@ export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
 ```
 
 In IntelliJ IDEA, open [`backend/pom.xml`](backend/pom.xml) as a Maven project and select JDK 21 as the Project SDK. Run `PostgreSqlStartupTest` for the database startup check, or `WhiteboardApplicationTest` for the web startup check. For Docker Desktop on Linux, use the same two environment variables in the `PostgreSqlStartupTest` run configuration. Use the resolved Docker socket URI as the `DOCKER_HOST` value.
+
+## Run the dev environment
+
+Use JDK 21, Node 22.12 or later, OpenSSL, and Docker Compose v2 with [`include` support](https://docs.docker.com/reference/compose-file/include/). From the repository root, start PostgreSQL, Redis, Prometheus, and Grafana together:
+
+```sh
+docker compose up -d --wait
+```
+
+The Redis profile requires a JWT signing key. Generate one for local development with `openssl rand -base64 32` and reuse it across restarts. In IntelliJ IDEA, set `WHITEBOARD_AUTH_JWT_KEY` to that value in the run configuration's **Environment variables** and run `WhiteboardApplication.main()` with `--spring.profiles.active=local,redis,observability` in **Program arguments**. For a first launch with the Maven Wrapper:
+
+```sh
+export WHITEBOARD_AUTH_JWT_KEY="$(openssl rand -base64 32)"
+./backend/mvnw -f backend/pom.xml spring-boot:run -Dspring-boot.run.profiles=local,redis,observability
+```
+
+In another terminal, start React with Vite:
+
+```sh
+npm --prefix frontend ci
+npm --prefix frontend run dev
+```
+
+Open [Whiteboard registration](http://localhost:5173/register). Vite proxies API calls to Spring on port `8080`. If the packaged demo uses that port, stop it before starting Spring or set a different Spring port and point Vite at it with `WHITEBOARD_API_URL`.
+
+RedisInsight is an optional addition in a developer's own `compose.override.yaml`. Stop the dev services with `docker compose down` to keep the database volume.
 
 ## Run with local PostgreSQL
 
@@ -154,7 +180,7 @@ The stream emits `ready` on connection and `StrokeAdded` after each committed sa
 Start the shared services from the repository root.
 
 ```sh
-docker compose --profile redis up -d --wait postgres redis
+docker compose up -d --wait postgres redis
 ```
 
 Set the same demo account passwords and `WHITEBOARD_AUTH_JWT_KEY` in both terminals before starting the instances. Generate a Base64 signing key from at least 32 random bytes with `openssl rand -base64 32` and keep its value private. Then start each instance with the `local,redis` profiles and a distinct HTTP port. The default loopback setup uses HTTP. Outside local development, serve HTTPS and keep the default Secure cookies enabled.
@@ -208,13 +234,11 @@ In IntelliJ run those two methods from `CrossInstanceBoardUpdatesTest`. They sta
 
 ## Inspect operational metrics locally
 
-Add `observability` to the app profiles, for example `--spring.profiles.active=local,redis,observability`. The optional profile exposes health and Prometheus on **127.0.0.1:9091**, separate from the application port, and formats console logs as JSON. Start the Linux monitoring stack:
+The root dev Compose stack starts Prometheus and Grafana by default. To start just those services, run `docker compose up -d prometheus grafana`. Start Spring with `--spring.profiles.active=local,redis,observability`. The `observability` profile exposes [health](http://127.0.0.1:9091/actuator/health) and Prometheus on **127.0.0.1:9091**, separate from the application port, and formats console logs as JSON.
 
-```sh
-docker compose -f ops/observability/compose.yaml up -d
-```
+Open [Prometheus targets](http://127.0.0.1:9090/targets) and wait for `whiteboard` to show **UP**, then open [Whiteboard operations](http://127.0.0.1:3000/d/whiteboard-operations). Both monitoring services bind to loopback, and Grafana permits local anonymous viewing. The stack uses Linux host networking to reach Spring. On Docker Desktop, enable host networking before starting the monitoring services. Use `docker compose stop prometheus grafana` to stop them separately.
 
-Open [Whiteboard operations](http://127.0.0.1:3000/d/whiteboard-operations) or [Prometheus targets](http://127.0.0.1:9090/targets). Both monitoring services bind to loopback. The dashboard permits local anonymous viewing. It is a local operator setup, not a deployment access policy. The stack uses Linux host networking to scrape the management listener; Docker Desktop needs host-network support enabled or a separately reviewed network configuration. Stop it with `docker compose -f ops/observability/compose.yaml down`.
+If you still have the old standalone monitoring project running, stop it with `docker compose -f ops/observability/compose.yaml down` before starting the root dev stack. Both use ports `9090` and `3000`.
 
 For two apps, keep the first management port at 9091, give the second `--management.server.port=9092`, and add `127.0.0.1:9092` to the target list in `ops/observability/prometheus.yaml`. Restart Prometheus after changing that file. Do not point targets at the HTTP application port or expose the management listener publicly.
 
