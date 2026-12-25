@@ -46,6 +46,8 @@ See the [board API reference](../docs/api.md) for request examples, authenticati
 
 ## Run the workspace
 
+For everyday development with Vite and the local monitoring stack, follow [Run the dev environment](../DEVELOPMENT.md#run-the-dev-environment). The steps below build the workspace for Spring to serve and set up the optional Workshop board.
+
 With Node 22.12 or later, build the workspace from the repository root.
 
 ```sh

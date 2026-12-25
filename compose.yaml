@@ -1,4 +1,7 @@
-services: #containers to run
+include:
+  - ops/observability/compose.yaml
+
+services:
   postgres:
     image: postgres:17
     environment:
@@ -18,7 +21,6 @@ services: #containers to run
 
   redis:
     image: redis:7-alpine
-    profiles: [redis]
     ports:
       - "127.0.0.1:6379:6379"
     healthcheck:
