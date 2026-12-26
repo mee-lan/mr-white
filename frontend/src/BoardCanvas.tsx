@@ -7,12 +7,13 @@ import 'konva/lib/shapes/Text';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState,
   type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { Circle, Ellipse, Group, Layer, Line, Rect, Stage, Text } from 'react-konva/lib/ReactKonvaCore.js';
-import type { DrawingShape, Point, ShapeEdit, Stroke } from './board-api';
+import type { DrawingShape, GeometricKind, Point, ShapeEdit, Stroke } from './board-api';
 import type { PresenceCursor } from './board-presence';
 import { BoardTextEditor, boardTextFont, boardTextSize } from './BoardTextEditor';
 import { anchorZoom, dragBounds, fromCreation, initialCamera, initialFrame, isGeometric, maxZoom, minZoom,
   normalizeRotation, previewDrawing, shapeCenter,
   type Bounds, type DrawingPreview } from './drawing-tools';
+import { DrawingStyleControls, defaultOutlineWidth, drawingColors, outlineWidths, penWidths } from './DrawingStyleControls';
 import { PenPath } from './pen-path';
 import { activateOnTouchEnd } from './touch-activation';
 import { WorkspaceIcon } from './WorkspaceIcon';
@@ -26,9 +27,6 @@ const arrowDirections: Record<string, Point | undefined> = {
   ArrowUp: { x: 0, y: -1 },
   ArrowDown: { x: 0, y: 1 },
 };
-const penColor = '#285fc8';
-const penWidth = 8;
-const outlineWidth = 3;
 const rotationHandleGap = 26;
 
 type Props = {
@@ -44,12 +42,12 @@ type Props = {
   onGestureChange: (active: boolean) => void;
 };
 
-type Tool = 'pen' | 'rectangle' | 'ellipse' | 'text' | 'select' | 'hand';
+type Tool = 'pen' | 'rectangle' | 'ellipse' | 'diamond' | 'text' | 'select' | 'hand';
 type Gesture = { pointerId: number } & (
-  | { kind: 'draw'; path: PenPath }
+  | { kind: 'draw'; path: PenPath; color: string; width: number }
   | { kind: 'pan'; previous: Point }
-  | { kind: 'shape'; shapeKind: 'RECTANGLE' | 'ELLIPSE'; start: Point }
-  | { kind: 'text'; start: Point }
+  | { kind: 'shape'; shapeKind: GeometricKind; start: Point; color: string; outlineWidth: number }
+  | { kind: 'text'; start: Point; color: string }
   | { kind: 'move'; id: string; start: Point; position: Point }
   | { kind: 'rotate'; id: string; center: Point; startingAngle: number; rotation: number }
 );
@@ -60,6 +58,7 @@ type DragPreview =
 
 const toolGlyphs: { tool: Exclude<Tool, 'pen' | 'select'>; label: string }[] = [
   { tool: 'rectangle', label: 'Rectangle' }, { tool: 'ellipse', label: 'Ellipse' },
+  { tool: 'diamond', label: 'Diamond' },
   { tool: 'text', label: 'Text' }, { tool: 'hand', label: 'Hand' },
 ];
 
@@ -90,7 +89,7 @@ const DrawnObject = memo(function DrawnObject({ shape, listening, hitWidth }: {
     // Konva also uses this flag when painting its hit canvas.
     fillEnabled: shape.data.filled !== false,
     stroke: shape.data.filled === undefined ? undefined : shape.data.color,
-    strokeWidth: outlineWidth,
+    strokeWidth: shape.data.outlineWidth ?? defaultOutlineWidth,
     hitStrokeWidth: hitWidth,
   } : undefined;
   return <Group x={x} y={y} id={id} name="drawing-object" listening={listening}>
@@ -98,10 +97,14 @@ const DrawnObject = memo(function DrawnObject({ shape, listening, hitWidth }: {
       <DrawnStroke stroke={shape.data} />
     </Group>}
     {isGeometric(shape) && <Group x={shape.data.width / 2} y={shape.data.height / 2} rotation={shape.data.rotation ?? 0}>
-      {shape.kind === 'RECTANGLE'
-        ? <Rect x={-shape.data.width / 2} y={-shape.data.height / 2}
-          width={shape.data.width} height={shape.data.height} {...appearance} />
-        : <Ellipse radiusX={shape.data.width / 2} radiusY={shape.data.height / 2} {...appearance} />}
+      {shape.kind === 'RECTANGLE' && <Rect x={-shape.data.width / 2} y={-shape.data.height / 2}
+        width={shape.data.width} height={shape.data.height} {...appearance} />}
+      {shape.kind === 'ELLIPSE' && <Ellipse radiusX={shape.data.width / 2}
+        radiusY={shape.data.height / 2} {...appearance} />}
+      {shape.kind === 'DIAMOND' && <Line closed points={[
+        0, -shape.data.height / 2, shape.data.width / 2, 0,
+        0, shape.data.height / 2, -shape.data.width / 2, 0,
+      ]} {...appearance} />}
     </Group>}
     {shape.kind === 'TEXT' && <Text text={shape.data.text} fill={shape.data.color}
       fontFamily={boardTextFont} fontSize={boardTextSize} />}
@@ -120,9 +123,14 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
   const [gestureKind, setGestureKind] = useState<Gesture['kind'] | null>(null);
   const [dragPreview, setDragPreview] = useState<DragPreview | null>(null);
   const [tool, setTool] = useState<Tool>('select');
+  const [color, setColor] = useState<string>(drawingColors[0].value);
+  const [penWidth, setPenWidth] = useState(8);
+  const [shapeWidth, setShapeWidth] = useState(defaultOutlineWidth);
+  const penDraft = gesture.current?.kind === 'draw' ? gesture.current : null;
+  const showStyle = editable && tool !== 'select' && tool !== 'hand';
   const [selectedId, setSelectedId] = useState<string>();
   const [outline, setOutline] = useState<Bounds | null>(null);
-  const [textPosition, setTextPosition] = useState<Point | null>(null);
+  const [textDraft, setTextDraft] = useState<{ position: Point; color: string } | null>(null);
   const [menuPosition, setMenuPosition] = useState<Point | null>(null);
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -156,7 +164,7 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
     // A draft must use one input transform and permission level throughout its gesture.
     if (gesture.current && gesture.current.kind !== 'pan') clearGesture();
     if (!editable) {
-      setTextPosition(null);
+      setTextDraft(null);
       setSelectedId(undefined);
       setMenuPosition(null);
     }
@@ -302,7 +310,7 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
   }
 
   function showShapeMenu(event: MouseEvent<HTMLDivElement>) {
-    if (!editable || !scale || gesture.current || textPosition) return;
+    if (!editable || !scale || gesture.current || textDraft) return;
     const screen = pixel(event);
     const object = objectAt(screen);
     if (!isGeometric(object)) return;
@@ -347,7 +355,7 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
   function begin(event: PointerEvent<HTMLDivElement>) {
     reportPointer(event);
     if (event.button === 0) setMenuPosition(null);
-    if (!scale || !event.isPrimary || event.button !== 0 || gesture.current || textPosition) return;
+    if (!scale || !event.isPrimary || event.button !== 0 || gesture.current || textDraft) return;
     event.currentTarget.focus({ preventScroll: true });
     const pointerId = event.pointerId;
     const screen = pixel(event);
@@ -360,12 +368,13 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
       if (!object) return;
       gesture.current = { kind: 'move', pointerId, id: object.id, start, position: { x: object.x, y: object.y } };
     } else if (tool === 'pen') {
-      gesture.current = { kind: 'draw', pointerId, path: new PenPath() };
+      gesture.current = { kind: 'draw', pointerId, path: new PenPath(), color, width: penWidth };
       addPoint(start, gesture.current);
     } else if (tool === 'text') {
-      gesture.current = { kind: 'text', pointerId, start };
+      gesture.current = { kind: 'text', pointerId, start, color };
     } else {
-      gesture.current = { kind: 'shape', pointerId, shapeKind: tool === 'rectangle' ? 'RECTANGLE' : 'ELLIPSE', start };
+      gesture.current = { kind: 'shape', pointerId, shapeKind: tool === 'rectangle' ? 'RECTANGLE' : tool === 'ellipse' ? 'ELLIPSE' : 'DIAMOND',
+        start, color, outlineWidth: shapeWidth };
     }
     event.currentTarget.setPointerCapture(pointerId);
     setGestureKind(gesture.current.kind);
@@ -398,7 +407,7 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
         break;
       case 'shape':
         setDragPreview({ kind: 'shape', shape: fromCreation({ type: 'ShapeCreated', id: 'draft', kind: active.shapeKind,
-          color: penColor, filled: false, ...dragBounds(active.start, point) }) });
+          color: active.color, outlineWidth: active.outlineWidth, filled: false, ...dragBounds(active.start, point) }) });
         break;
       case 'move':
         setDragPreview({ kind: 'move', id: active.id, ...movedPosition(active, point) });
@@ -424,18 +433,19 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
     switch (active.kind) {
       case 'draw':
         active.path.add(point);
-        onStroke({ points: active.path.points, color: penColor, width: penWidth });
+        onStroke({ points: active.path.points, color: active.color, width: active.width });
         break;
       case 'shape': {
         const bounds = dragBounds(active.start, point);
         if (bounds.width * scale >= 3 && bounds.height * scale >= 3) {
           onShapeEdit({ type: 'ShapeCreated', id: crypto.randomUUID(), kind: active.shapeKind,
-            color: penColor, filled: false, ...bounds });
+            color: active.color, outlineWidth: active.outlineWidth, filled: false, ...bounds });
+          setTool('select');
         }
         break;
       }
       case 'text':
-        setTextPosition(active.start);
+        setTextDraft({ position: active.start, color: active.color });
         break;
       case 'move': {
         const position = movedPosition(active, point);
@@ -487,7 +497,7 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
   }
 
   function closeText() {
-    setTextPosition(null);
+    setTextDraft(null);
     surface.current?.focus({ preventScroll: true });
   }
 
@@ -528,14 +538,15 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
                     display = { ...shape, data: { ...shape.data, rotation: dragPreview.rotation } };
                   }
                   return <DrawnObject key={shape.id} listening={editable && committedIds.has(shape.id)} shape={display}
-                    hitWidth={isGeometric(shape) && shape.data.filled === false ? Math.max(outlineWidth, 12 / scale) : undefined} />;
+                    hitWidth={isGeometric(shape) && shape.data.filled === false ? Math.max(shape.data.outlineWidth ?? defaultOutlineWidth, 12 / scale) : undefined} />;
                 })}
                 {dragPreview?.kind === 'shape' && <DrawnObject shape={dragPreview.shape} listening={false} />}
                 {selected && outline && <Rect listening={false} {...outline} stroke={dark ? '#93c5fd' : '#1d4ed8'}
                   strokeScaleEnabled={false} strokeWidth={1.5} dash={[4, 3]} />}
-                <Line ref={penPreview} listening={false} points={[]} stroke={penColor} strokeWidth={penWidth}
+                <Line ref={penPreview} listening={false} points={[]} stroke={penDraft?.color ?? color} strokeWidth={penDraft?.width ?? penWidth}
                   lineCap="round" lineJoin="round" />
-                <Circle ref={penDot} listening={false} visible={false} radius={penWidth / 2} fill={penColor} />
+                <Circle ref={penDot} listening={false} visible={false} radius={(penDraft?.width ?? penWidth) / 2}
+                  fill={penDraft?.color ?? color} />
               </Group>
             </Layer>
           </Stage>}
@@ -551,7 +562,7 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
             </div>
           ))}
         </div>}
-        {center && handleDistance !== undefined && !textPosition && !spaceHeld && gestureKind !== 'move' &&
+        {center && handleDistance !== undefined && !textDraft && !spaceHeld && gestureKind !== 'move' &&
           <div className="rotation-control" style={{
             left: left + center.x * scale + Math.sin(handleAngle) * handleDistance,
             top: top + center.y * scale - Math.cos(handleAngle) * handleDistance,
@@ -579,15 +590,19 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
             closeMenu();
           }}>{turn < 0 ? 'Rotate left 90°' : 'Rotate right 90°'}</button>)}
         </div>}
-        {editable && textPosition && <BoardTextEditor position={{
-          x: left + textPosition.x * scale, y: top + textPosition.y * scale,
-        }} viewport={size} color={penColor} scale={scale} onCancel={closeText} onSave={text => {
-          onShapeEdit({ type: 'ShapeCreated', id: crypto.randomUUID(), kind: 'TEXT', text, color: penColor, ...textPosition });
+        {editable && textDraft && <BoardTextEditor position={{
+          x: left + textDraft.position.x * scale, y: top + textDraft.position.y * scale,
+        }} viewport={size} color={textDraft.color} scale={scale} onCancel={closeText} onSave={text => {
+          onShapeEdit({ type: 'ShapeCreated', id: crypto.randomUUID(), kind: 'TEXT', text, color: textDraft.color, ...textDraft.position });
           closeText();
         }} />}
-        {hint && !gestureKind && !textPosition && <p className="board-hint">{hint}</p>}
+        {hint && !gestureKind && !textDraft && <p className="board-hint">{hint}</p>}
       </div>
       <div className="canvas-controls frost" role="group" aria-label="Canvas controls">
+        {showStyle && <DrawingStyleControls color={color} onColor={setColor}
+          width={tool === 'text' ? undefined : tool === 'pen'
+            ? { levels: penWidths, value: penWidth, change: setPenWidth }
+            : { levels: outlineWidths, value: shapeWidth, change: setShapeWidth }} />}
         {editable && <div className="canvas-control-group">
           <Control label="Select" pressed={tool === 'select'} action={() => chooseTool('select')}>
             <WorkspaceIcon name="select" />

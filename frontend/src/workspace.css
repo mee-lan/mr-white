@@ -413,6 +413,44 @@ button:disabled { cursor: default; opacity: 0.55; }
 
 .canvas-control-group { display: flex; flex-wrap: wrap; justify-content: center; max-width: 100%; }
 
+.drawing-style-controls {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.drawing-colors { display: flex; }
+
+.drawing-swatch span {
+  display: block;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--control-border);
+  border-radius: 50%;
+}
+
+.drawing-swatch[aria-pressed='true'] span {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.drawing-width {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 6px;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.drawing-width input { width: 78px; accent-color: var(--focus); }
+.drawing-width output { min-width: 2ch; text-align: right; }
+
 .board-text-input {
   display: grid;
   gap: 8px;

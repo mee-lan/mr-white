@@ -16,8 +16,10 @@ export function canEdit(role?: BoardRole) {
   return role === 'OWNER' || role === 'EDITOR';
 }
 
-export type GeometricShape = { id: string; kind: 'RECTANGLE' | 'ELLIPSE'; x: number; y: number;
-  data: { width: number; height: number; color: string; filled?: boolean; rotation?: number } };
+export type GeometricKind = 'RECTANGLE' | 'ELLIPSE' | 'DIAMOND';
+
+export type GeometricShape = { id: string; kind: GeometricKind; x: number; y: number;
+  data: { width: number; height: number; color: string; filled?: boolean; rotation?: number; outlineWidth?: number } };
 
 export type DrawingShape =
   | { id: string; kind: 'STROKE'; x: number; y: number; data: Stroke }
@@ -25,8 +27,8 @@ export type DrawingShape =
   | { id: string; kind: 'TEXT'; x: number; y: number; data: { text: string; color: string } };
 
 export type ShapeEdit =
-  | { type: 'ShapeCreated'; id: string; kind: 'RECTANGLE' | 'ELLIPSE'; x: number; y: number;
-      width: number; height: number; color: string; filled?: boolean }
+  | { type: 'ShapeCreated'; id: string; kind: GeometricKind; x: number; y: number;
+      width: number; height: number; color: string; filled?: boolean; outlineWidth?: number }
   | { type: 'ShapeCreated'; id: string; kind: 'TEXT'; x: number; y: number; text: string; color: string }
   | { type: 'ShapeMoved'; id: string; x: number; y: number }
   | { type: 'ShapeFillChanged'; id: string; filled: boolean }

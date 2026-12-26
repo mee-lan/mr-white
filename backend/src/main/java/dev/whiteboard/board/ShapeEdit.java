@@ -10,12 +10,14 @@ import tools.jackson.databind.node.ObjectNode;
 record ShapeEdit(
         @Schema(allowableValues = {"ShapeCreated", "ShapeMoved", "ShapeDeleted", "ShapeFillChanged", "ShapeRotated"})
         String type,
-        String id, @Schema(allowableValues = {"RECTANGLE", "ELLIPSE", "TEXT"}) String kind,
+        String id, @Schema(allowableValues = {"RECTANGLE", "ELLIPSE", "DIAMOND", "TEXT"}) String kind,
         Double x, Double y, Double width, Double height, String text, String color,
-        @Schema(description = "Fill state for rectangle and ellipse creation or a fill change. Omitted on legacy creation.")
+        @Schema(description = "Fill state for geometric shape creation or a fill change. Omitted on legacy creation.")
         Boolean filled,
         @Schema(description = "Absolute clockwise angle in degrees in [0, 360). Used for rotation edits.")
-        Double rotation) {
+        Double rotation,
+        @Schema(description = "Optional positive, finite outline width in board units for geometric shape creation.")
+        Double outlineWidth) {
 
     JsonNode payload(JsonMapper json) {
         if (id == null || type == null) {
@@ -35,13 +37,21 @@ record ShapeEdit(
             payload.put("kind", kind);
             ObjectNode data = payload.putObject("data").put("color", color);
             switch (kind) {
-                case "RECTANGLE", "ELLIPSE" -> {
+                case "RECTANGLE", "ELLIPSE", "DIAMOND" -> {
                     if (!finite(width) || !finite(height) || width <= 0 || height <= 0) {
                         throw new IllegalArgumentException("Width and height must be positive and finite");
                     }
                     data.put("width", width).put("height", height);
                     if (filled != null) {
                         data.put("filled", filled);
+                    } else if ("DIAMOND".equals(kind)) {
+                        data.put("filled", false);
+                    }
+                    if (outlineWidth != null) {
+                        if (!finite(outlineWidth) || outlineWidth <= 0) {
+                            throw new IllegalArgumentException("Outline width must be positive and finite");
+                        }
+                        data.put("outlineWidth", outlineWidth);
                     }
                 }
                 case "TEXT" -> {

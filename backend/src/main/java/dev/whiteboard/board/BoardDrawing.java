@@ -51,8 +51,8 @@ final class BoardDrawing {
 
     private void changeAppearance(JsonNode payload, String property) {
         Shape shape = requirePresent(payload);
-        if (!shape.kind().equals("RECTANGLE") && !shape.kind().equals("ELLIPSE")) {
-            throw new IllegalArgumentException("Only rectangles and ellipses support fill and rotation");
+        if (!shape.kind().equals("RECTANGLE") && !shape.kind().equals("ELLIPSE") && !shape.kind().equals("DIAMOND")) {
+            throw new IllegalArgumentException("Only rectangles, ellipses, and diamonds support fill and rotation");
         }
         ObjectNode data = (ObjectNode) shape.data().deepCopy();
         data.set(property, payload.get(property));
