@@ -71,7 +71,7 @@ ON CONFLICT DO NOTHING;
 SQL
 ```
 
-Open [Workshop board](http://localhost:8080/workspace/11111111-1111-4111-8111-111111111111) in separate browser profiles so each can sign in with its own account. Draw in Maya’s editor, confirm the stroke appears in Lee’s viewer without a reload, then reload Lee’s view. The viewer can follow updates and inspect the board version, and the pen is available to the editor.
+Open [Workshop board](http://localhost:8080/workspace/11111111-1111-4111-8111-111111111111) in separate browser profiles so each can sign in with its own account. Choose **Pen** in Maya’s editor and draw a stroke. Confirm the stroke appears in Lee’s viewer without a reload, then reload Lee’s view. The viewer can follow updates and inspect the board version, and the pen is available to the editor.
 
 From **My boards**, create and reopen a named board. Its owner can choose **Menu → Manage access**, invite Lee by username as an editor, or create a one-use viewer link. Lee can accept a username invite in **My boards** or open the link and accept after signing in. Check that a demotion hides the pen on the open board and removal clears the drawing.
 
@@ -81,13 +81,13 @@ On a narrow viewport, draw above the center of the board and reload once the str
 
 With Maya and Lee both live, select the **Clear board** icon as Maya and confirm. Both live canvases become empty. Select the previous version in History to see the drawing again. **Return to live** returns to the empty board. If the clear response is lost, **Retry clear** uses the original key.
 
-As Maya, select an earlier version in History, use **Fork this version**, and confirm. The child opens with that version's drawing and shows the origin in its header. Add another stroke on the child and reopen the parent to see that its drawing and version are independent. If fork creation is unconfirmed, use **Back to history** to stay on the source version.
+As Maya, select an earlier version in History, use **Fork this version**, and confirm. The child opens with that version's drawing and shows the origin in its header. Choose **Pen**, add another stroke on the child, and reopen the parent to see that its drawing and version are independent. If fork creation is unconfirmed, use **Back to history** to stay on the source version.
 
 Draw a second stroke as Maya. Open **History** as Lee and select the first stroke’s version. Maya can save a third stroke while Lee stays at the selected version. Check that the clock details and History show the latest version, then use **Return to live** to see all three strokes. In History, arrow keys move focus, Home and End jump to the latest and earliest rows, Enter selects a version, and Escape returns focus to the History button.
 
 For Vite development, keep Spring running and use `npm --prefix frontend run dev`. Open the same workspace path on Vite’s printed URL. The development server proxies `/boards/**` and `/auth/**` to Spring on port 8080. Set `WHITEBOARD_API_URL` before starting Vite if Spring uses another port.
 
-Use **Rectangle** or **Ellipse** to drag out a shape. Use **Text** to place a label, or **Select** to pick the topmost object and move or delete it. The focused canvas accepts the Delete key, and the toolbar provides **Delete selection**. Ctrl+wheel zooms around the pointer. The zoom buttons use the center, and **Reset view** restores default pan and zoom. [Gesture and camera design](../docs/adr/0012-canvas-gestures-and-camera-zoom.md)
+Editable boards open with **Select** active. Use **Rectangle** or **Ellipse** to draw an outline, then right-click its edge or select it and open **Shape options** to add fill or rotate by 90°. Drag the rotation handle to turn it freely. With **Text** active, click to type directly on the board, then press Shift+Enter to add a line or Enter to save. Scroll to pan, or use Ctrl+wheel to zoom around the pointer. The zoom buttons use the center, and **Reset view** restores default pan and zoom. [Workspace interaction](../docs/design/workspace.md)
 
 Draw as Maya and use **Undo** to remove the stroke. Check that Lee sees the new version. Reload Maya's workspace and use **Redo** to restore it. Open **Menu → Activity** from either account to see the create, undo, and redo entries. Choose the undo version in History to see the board as it was then. [Undo and activity design](../docs/adr/0013-compensate-board-actions-per-user.md)
 

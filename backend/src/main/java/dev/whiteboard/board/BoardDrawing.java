@@ -42,9 +42,21 @@ final class BoardDrawing {
                 shapes.put(shape.id(), moved);
             }
             case BoardEvent.SHAPE_DELETED -> shapes.remove(requirePresent(payload).id());
+            case BoardEvent.SHAPE_FILL_CHANGED -> changeAppearance(payload, "filled");
+            case BoardEvent.SHAPE_ROTATED -> changeAppearance(payload, "rotation");
             case BoardEvent.ACTION_UNDONE, BoardEvent.ACTION_REDONE -> applyCompensation(payload);
             default -> throw new IllegalArgumentException("Unknown board event type " + type);
         }
+    }
+
+    private void changeAppearance(JsonNode payload, String property) {
+        Shape shape = requirePresent(payload);
+        if (!shape.kind().equals("RECTANGLE") && !shape.kind().equals("ELLIPSE")) {
+            throw new IllegalArgumentException("Only rectangles and ellipses support fill and rotation");
+        }
+        ObjectNode data = (ObjectNode) shape.data().deepCopy();
+        data.set(property, payload.get(property));
+        shapes.put(shape.id(), new Shape(shape.id(), shape.kind(), shape.x(), shape.y(), data));
     }
 
     private void applyCompensation(JsonNode payload) {

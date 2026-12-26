@@ -1,4 +1,4 @@
-import type { DrawingShape, Point, ShapeEdit, Stroke } from './board-api';
+import type { DrawingShape, GeometricShape, Point, ShapeEdit, Stroke } from './board-api';
 
 export type Bounds = Point & { width: number; height: number };
 export type Camera = { center: Point; zoom: number };
@@ -30,7 +30,19 @@ export function dragBounds(start: Point, end: Point): Bounds {
 export function fromCreation(edit: Extract<ShapeEdit, { type: 'ShapeCreated' }>): DrawingShape {
   const { id, x, y, color } = edit;
   if (edit.kind === 'TEXT') return { id, kind: edit.kind, x, y, data: { text: edit.text, color } };
-  return { id, kind: edit.kind, x, y, data: { width: edit.width, height: edit.height, color } };
+  return { id, kind: edit.kind, x, y, data: { width: edit.width, height: edit.height, color, filled: edit.filled } };
+}
+
+export function isGeometric(shape: DrawingShape | undefined): shape is GeometricShape {
+  return shape?.kind === 'RECTANGLE' || shape?.kind === 'ELLIPSE';
+}
+
+export function normalizeRotation(degrees: number) {
+  return ((degrees % 360) + 360) % 360;
+}
+
+export function shapeCenter(shape: GeometricShape): Point {
+  return { x: shape.x + shape.data.width / 2, y: shape.y + shape.data.height / 2 };
 }
 
 export function previewDrawing(committed: DrawingShape[], pending: DrawingPreview[]) {
@@ -55,6 +67,15 @@ export function previewDrawing(committed: DrawingShape[], pending: DrawingPrevie
       case 'ShapeDeleted':
         drawing.delete(edit.id);
         break;
+      case 'ShapeFillChanged':
+      case 'ShapeRotated': {
+        const shape = drawing.get(edit.id);
+        if (isGeometric(shape)) {
+          const change = edit.type === 'ShapeFillChanged' ? { filled: edit.filled } : { rotation: edit.rotation };
+          drawing.set(shape.id, { ...shape, data: { ...shape.data, ...change } });
+        }
+        break;
+      }
     }
   }
   return [...drawing.values()];

@@ -1,5 +1,6 @@
 import { boardApi, BoardHttpError, canEdit, type Board, type CatchUpPage, type DrawingShape, type ShapeEdit, type Stroke,
   type UndoDirection } from './board-api';
+import { isGeometric } from './drawing-tools';
 
 type BoardAction = { kind: 'stroke'; stroke: Stroke } | { kind: 'clear' } | { kind: 'shape'; edit: ShapeEdit }
   | { kind: 'compensation'; direction: UndoDirection };
@@ -92,7 +93,8 @@ function applyPage(board: Board, page: CatchUpPage, target: number): Board {
         }
         if (shape.kind === 'TEXT' ? typeof shape.data.text !== 'string'
           : !Number.isFinite(shape.data.width) || !Number.isFinite(shape.data.height)
-            || shape.data.width <= 0 || shape.data.height <= 0) {
+            || shape.data.width <= 0 || shape.data.height <= 0
+            || (shape.data.filled !== undefined && typeof shape.data.filled !== 'boolean')) {
           throw new Error('Invalid shape geometry');
         }
         shapes.set(shape.id, shape);
@@ -111,6 +113,19 @@ function applyPage(board: Board, page: CatchUpPage, target: number): Board {
           throw new Error('Invalid shape deletion');
         }
         break;
+      case 'ShapeFillChanged':
+      case 'ShapeRotated': {
+        const shape = shapes.get(event.payload?.id);
+        const change = event.type === 'ShapeFillChanged'
+          ? { filled: event.payload?.filled } : { rotation: event.payload?.rotation };
+        if (event.schemaVersion !== 2 || !isGeometric(shape)
+          || ('filled' in change ? typeof change.filled !== 'boolean'
+            : !Number.isFinite(change.rotation) || change.rotation < 0 || change.rotation >= 360)) {
+          throw new Error('Invalid shape appearance edit');
+        }
+        shapes.set(shape.id, { ...shape, data: { ...shape.data, ...change } });
+        break;
+      }
       case 'ActionUndone':
       case 'ActionRedone': {
         const { id, shape, beforeId } = event.payload;
@@ -184,6 +199,8 @@ export function startBoardSession(boardId: string, publish: (state: BoardSession
     subscription.addEventListener('ShapeCreated', refresh);
     subscription.addEventListener('ShapeMoved', refresh);
     subscription.addEventListener('ShapeDeleted', refresh);
+    subscription.addEventListener('ShapeFillChanged', refresh);
+    subscription.addEventListener('ShapeRotated', refresh);
     subscription.addEventListener('ActionUndone', refresh);
     subscription.addEventListener('ActionRedone', refresh);
     subscription.onerror = () => {

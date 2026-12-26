@@ -126,8 +126,9 @@ class BoardController {
 
     @PostMapping("/boards/{boardId}/shape-edits")
     @ResponseStatus(HttpStatus.CREATED)
-    @Operation(summary = "Create, move, or delete a board object",
-            description = "Requires CSRF and a UUID idempotency key. Moves set an absolute world position.",
+    @Operation(summary = "Create, move, delete, fill, or rotate a board object",
+            description = "Requires CSRF and a UUID idempotency key. Moves set an absolute world position. "
+                    + "Fill and rotation edits apply to rectangles and ellipses.",
             parameters = @Parameter(name = "X-CSRF-TOKEN", in = ParameterIn.HEADER, required = true),
             responses = {@ApiResponse(responseCode = "429", description = "New write budget exhausted",
                     headers = @Header(name = "Retry-After", description = "Seconds before retrying",
@@ -382,7 +383,7 @@ class BoardController {
     @Schema(requiredProperties = {"sequence", "type", "payload"})
     private record CatchUpEvent(long sequence,
             @Schema(allowableValues = {"StrokeAdded", "BoardCleared", "ShapeCreated", "ShapeMoved", "ShapeDeleted",
-                    "ActionUndone", "ActionRedone"}) String type,
+                    "ShapeFillChanged", "ShapeRotated", "ActionUndone", "ActionRedone"}) String type,
             @Schema(type = "object", description = "Payload for the named event and its schema version.")
             JsonNode payload,
             @JsonInclude(JsonInclude.Include.NON_NULL)

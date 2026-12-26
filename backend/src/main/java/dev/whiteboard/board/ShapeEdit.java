@@ -8,9 +8,14 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 record ShapeEdit(
-        @Schema(allowableValues = {"ShapeCreated", "ShapeMoved", "ShapeDeleted"}) String type,
+        @Schema(allowableValues = {"ShapeCreated", "ShapeMoved", "ShapeDeleted", "ShapeFillChanged", "ShapeRotated"})
+        String type,
         String id, @Schema(allowableValues = {"RECTANGLE", "ELLIPSE", "TEXT"}) String kind,
-        Double x, Double y, Double width, Double height, String text, String color) {
+        Double x, Double y, Double width, Double height, String text, String color,
+        @Schema(description = "Fill state for rectangle and ellipse creation or a fill change. Omitted on legacy creation.")
+        Boolean filled,
+        @Schema(description = "Absolute clockwise angle in degrees in [0, 360). Used for rotation edits.")
+        Double rotation) {
 
     JsonNode payload(JsonMapper json) {
         if (id == null || type == null) {
@@ -35,6 +40,9 @@ record ShapeEdit(
                         throw new IllegalArgumentException("Width and height must be positive and finite");
                     }
                     data.put("width", width).put("height", height);
+                    if (filled != null) {
+                        data.put("filled", filled);
+                    }
                 }
                 case "TEXT" -> {
                     if (text == null || text.isBlank() || text.length() > 1000) {
@@ -52,6 +60,18 @@ record ShapeEdit(
             switch (type) {
                 case BoardEvent.SHAPE_MOVED -> setPosition(payload);
                 case BoardEvent.SHAPE_DELETED -> { }
+                case BoardEvent.SHAPE_FILL_CHANGED -> {
+                    if (filled == null) {
+                        throw new IllegalArgumentException("Fill state is required");
+                    }
+                    payload.put("filled", filled);
+                }
+                case BoardEvent.SHAPE_ROTATED -> {
+                    if (!finite(rotation) || rotation < 0 || rotation >= 360) {
+                        throw new IllegalArgumentException("Rotation must be in [0, 360) degrees");
+                    }
+                    payload.put("rotation", rotation);
+                }
                 default -> throw new IllegalArgumentException("Unknown shape edit type");
             }
         }

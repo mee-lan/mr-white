@@ -195,6 +195,12 @@ class StrokeSaveReloadTest {
             JsonNode edit = paths.path("/boards/{boardId}/shape-edits").path("post");
             assertThat(edit.path("parameters").toString()).contains("Idempotency-Key", CSRF_HEADER);
             assertThat(edit.path("responses").has("409")).isTrue();
+            JsonNode editProperties = document.at("/components/schemas/ShapeEdit/properties");
+            assertThat(editProperties.at("/type/enum").toString()).contains("ShapeFillChanged", "ShapeRotated");
+            assertThat(editProperties.at("/filled/type").asString()).isEqualTo("boolean");
+            assertThat(editProperties.at("/rotation/type").asString()).isEqualTo("number");
+            assertThat(document.at("/components/schemas/CatchUpEvent/properties/type/enum").toString())
+                    .contains("ShapeFillChanged", "ShapeRotated");
             for (String direction : List.of("undo", "redo")) {
                 JsonNode compensation = paths.path("/boards/{boardId}/" + direction).path("post");
                 assertThat(compensation.path("parameters").toString()).contains("Idempotency-Key", CSRF_HEADER);
@@ -224,6 +230,44 @@ class StrokeSaveReloadTest {
             assertThat(uiConfig.statusCode()).as("Swagger UI config status").isEqualTo(200);
             assertThat(JsonMapper.builder().build().readTree(uiConfig.body()).path("url").asString())
                     .isEqualTo("/v3/api-docs");
+        }
+    }
+
+    @Test
+    void streamsShapeAppearanceEditsAndRejectsInvalidOrViewerWrites() throws Exception {
+        UUID board = createBoard();
+        addMember(board, "lee", "VIEWER");
+        String id = UUID.randomUUID().toString();
+        String create = """
+                {"type":"ShapeCreated","id":"%s","kind":"ELLIPSE","x":10,"y":20,
+                 "width":60,"height":40,"color":"blue","filled":false}
+                """.formatted(id);
+        String fill = """
+                {"type":"ShapeFillChanged","id":"%s","filled":true}
+                """.formatted(id);
+        String rotate = """
+                {"type":"ShapeRotated","id":"%s","rotation":45}
+                """.formatted(id);
+        try (HttpClient editor = clientWithCookies(); HttpClient viewer = clientWithCookies();
+                BoardWatcher watcher = watcher(viewer, board);
+                BoardWatcher.Subscription stream = watcher.connect()) {
+            stream.ready().get(5, TimeUnit.SECONDS);
+            assertThat(sendEdit(editor, board, "maya", MAYA_PASSWORD, create, UUID.randomUUID()).statusCode()).isEqualTo(201);
+            assertThat(sendEdit(viewer, board, "lee", LEE_PASSWORD, fill, UUID.randomUUID()).statusCode()).isEqualTo(403);
+            assertThat(sendEdit(editor, board, "maya", MAYA_PASSWORD, rotate.replace(":45", ":360"), UUID.randomUUID())
+                    .statusCode()).isEqualTo(400);
+            UUID key = UUID.randomUUID();
+            assertThat(sendEdit(editor, board, "maya", MAYA_PASSWORD, fill, key).body()).isEqualTo("{\"sequence\":2}");
+            assertThat(sendEdit(editor, board, "maya", MAYA_PASSWORD, rotate, UUID.randomUUID()).body())
+                    .isEqualTo("{\"sequence\":3}");
+            assertThat(sendEdit(editor, board, "maya", MAYA_PASSWORD, fill, key).body()).isEqualTo("{\"sequence\":2}");
+            await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
+                var state = watcher.state().get(5, TimeUnit.SECONDS);
+                assertThat(state.cursor()).isEqualTo(3);
+                var data = state.shapes().getFirst().path("data");
+                assertThat(data.path("filled").asBoolean()).isTrue();
+                assertThat(data.path("rotation").asDouble()).isEqualTo(45);
+            });
         }
     }
 

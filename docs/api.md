@@ -134,7 +134,7 @@ The response is `201 Created` with an `X-CSRF-TOKEN` header and the committed bo
 | `404` | The board is unknown. |
 | `409` | The same user and board already used this key for a different board action. |
 
-## Create, move, and delete a drawable object
+## Create or edit a drawable object
 
 `POST /boards/{boardId}/shape-edits` requires owner or editor access, the CSRF cookie and header, and a UUID `Idempotency-Key`.
 
@@ -143,6 +143,10 @@ The response is `201 Created` with an `X-CSRF-TOKEN` header and the committed bo
 | `ShapeCreated` | `type`, a new UUID `id`, `kind`, finite world `x` and `y`, and nonblank `color`. Use positive finite `width` and `height` for `RECTANGLE` or `ELLIPSE`, or nonblank `text` for `TEXT` |
 | `ShapeMoved` | `type`, an active object's `id` from the board view, and finite absolute world `x` and `y` |
 | `ShapeDeleted` | `type` and an active object's `id` |
+| `ShapeFillChanged` | `type`, an active rectangle or ellipse `id`, and boolean `filled` |
+| `ShapeRotated` | `type`, an active rectangle or ellipse `id`, and finite absolute clockwise `rotation` in degrees from 0 inclusive to 360 exclusive |
+
+On rectangle or ellipse creation, send `"filled": false` for an outline. Existing clients that omit `filled` retain their original solid appearance. Text supports internal line breaks and the existing limit of 1,000 characters. Fill and rotation are independent absolute updates ordered by board sequence. Rotation pivots around the shape center and preserves its world position. Both changes appear as named SSE notices and schema-2 catch-up events. The live view, History, snapshots, and forks include their effects. Undo and redo use the existing same-object conflict rule. A fill or rotation command against a non-geometric object returns `409`.
 
 Creation uses the top-left of the shape's bounds as its world position. Move and delete also accept the `legacy-<sequence>` IDs of strokes. If two moves succeed, the last committed one sets the position. A move after deletion or clear returns `409` without advancing the head. Reusing an object ID or using an idempotency key for a different action also returns `409`. An accepted request and its same-key retry return `201` and `{"sequence":3}` with the original sequence. Missing or invalid input returns `400`, missing authentication returns `401`, missing write permission or CSRF returns `403`, and an unknown board returns `404`.
 

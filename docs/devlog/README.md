@@ -38,3 +38,4 @@ Use the [Build in Public strategy](../build-in-public/strategy.md) at handoff an
 
 - [Package the whiteboard and test it through Nginx](2026-12-16-release-artifact.md) records the packaged build and cross-instance delivery evidence.
 - [Restore a board and roll back its app separately](2026-12-17-staging-rehearsal.md) records the local HTTPS staging and recovery rehearsal.
+- [Whiteboard editing and navigation](2026-12-26-whiteboard-editing.md) records the canvas controls and saved shape appearance follow-up.
