@@ -52,9 +52,9 @@ type DragPreview =
   | { kind: 'shape'; shape: DrawingShape }
   | { kind: 'move'; id: string; x: number; y: number };
 
-const toolGlyphs: { tool: Exclude<Tool, 'pen'>; label: string }[] = [
+const toolGlyphs: { tool: Exclude<Tool, 'pen' | 'select'>; label: string }[] = [
   { tool: 'rectangle', label: 'Rectangle' }, { tool: 'ellipse', label: 'Ellipse' },
-  { tool: 'text', label: 'Text' }, { tool: 'select', label: 'Select' }, { tool: 'hand', label: 'Hand' },
+  { tool: 'text', label: 'Text' }, { tool: 'hand', label: 'Hand' },
 ];
 
 function Control({ label, action, children, pressed, disabled }: {
@@ -97,7 +97,7 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
   const gesture = useRef<Gesture | null>(null);
   const [gestureKind, setGestureKind] = useState<Gesture['kind'] | null>(null);
   const [dragPreview, setDragPreview] = useState<DragPreview | null>(null);
-  const [tool, setTool] = useState<Tool>('pen');
+  const [tool, setTool] = useState<Tool>('select');
   const [selectedId, setSelectedId] = useState<string>();
   const [outline, setOutline] = useState<Bounds | null>(null);
   const [textPosition, setTextPosition] = useState<Point | null>(null);
@@ -150,9 +150,22 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
   useEffect(() => {
     const element = surface.current!;
     function wheel(event: WheelEvent) {
-      if (!event.ctrlKey) return;
       event.preventDefault();
-      if (!fit || gesture.current || event.deltaY === 0) return;
+      if (!fit || gesture.current) return;
+      if (!event.ctrlKey) {
+        const line = event.deltaMode === WheelEvent.DOM_DELTA_LINE;
+        const page = event.deltaMode === WheelEvent.DOM_DELTA_PAGE;
+        const dx = event.deltaX * (line ? 16 : page ? size.width : 1);
+        const dy = event.deltaY * (line ? 16 : page ? size.height : 1);
+        if (dx || dy) {
+          setCamera(current => ({
+            ...current,
+            center: { x: current.center.x + dx / (fit * current.zoom), y: current.center.y + dy / (fit * current.zoom) },
+          }));
+        }
+        return;
+      }
+      if (event.deltaY === 0) return;
       const rect = element.getBoundingClientRect();
       const anchor = { x: event.clientX - rect.left, y: event.clientY - rect.top };
       setCamera(current => anchorZoom(current, size, fit, anchor, event.deltaY < 0 ? 1 : -1));
@@ -366,7 +379,7 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
 
   const cursor = gestureKind === 'pan' ? 'grabbing' : gestureKind === 'move' ? 'move'
     : !editable || tool === 'hand' || spaceHeld ? 'grab' : tool === 'select' ? 'default' : 'crosshair';
-  const hint = emptyHint && editable && tool === 'hand' ? 'Select Pen to draw' : emptyHint;
+  const hint = emptyHint && editable && (tool === 'hand' || tool === 'select') ? 'Select Pen to draw' : emptyHint;
   const strokeCount = shapes.filter(shape => shape.kind === 'STROKE').length;
   const shapeCount = shapes.length - strokeCount;
   const drawingLabel = `Whiteboard drawing, ${strokeCount} ${strokeCount === 1 ? 'stroke' : 'strokes'}`
@@ -375,8 +388,8 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
   return (
     <>
       <div ref={surface} className="drawing-surface" role="region" aria-label="Whiteboard canvas"
-        aria-description={editable ? 'Use arrow keys to pan, Ctrl plus wheel to zoom, and Delete for a selected object.'
-          : 'Drag or use arrow keys to pan. Use Ctrl plus wheel to zoom.'}
+        aria-description={editable ? 'Scroll or use arrow keys to pan. Use Ctrl plus wheel to zoom and Delete to remove a selected object.'
+          : 'Scroll, drag, or use arrow keys to pan. Use Ctrl plus wheel to zoom.'}
         tabIndex={0} onKeyDown={navigate} onPointerDown={begin} onPointerMove={move} onPointerUp={finish}
         onPointerLeave={event => { if (event.isPrimary) onPresencePoint?.(null); }}
         onPointerCancel={event => {
@@ -416,6 +429,9 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
       </div>
       <div className="canvas-controls frost" role="group" aria-label="Canvas controls">
         {editable && <div className="canvas-control-group">
+          <Control label="Select" pressed={tool === 'select'} action={() => chooseTool('select')}>
+            <WorkspaceIcon name="select" />
+          </Control>
           <Control label="Pen" pressed={tool === 'pen'} action={() => chooseTool('pen')}>
             <img src={dark ? penDark : penLight} alt="" />
           </Control>

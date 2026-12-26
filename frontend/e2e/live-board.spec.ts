@@ -96,7 +96,7 @@ test('hides the live roster and cursors in History and restores them on return t
     await expect(leeRoster.getByText('maya', { exact: true })).toBeVisible();
     await expect(mayaRoster.getByText('lee', { exact: true })).toBeVisible();
 
-    await drag(maya, [500, 370], [560, 370]);
+    await dragStroke(maya, [500, 370], [560, 370]);
     await expect(lee.getByRole('button', { name: 'Live, version 1' })).toBeVisible();
     await lee.getByRole('button', { name: 'Zoom in', exact: true }).click();
     await maya.mouse.move(540, 405);
@@ -115,7 +115,7 @@ test('hides the live roster and cursors in History and restores them on return t
     await expect(leeRoster).toHaveCount(0);
     await expect(mayaCursor).toHaveCount(0);
     await expect(mayaRoster.getByText('lee', { exact: true })).toHaveCount(0);
-    await drag(maya, [600, 390], [660, 390]);
+    await dragStroke(maya, [600, 390], [660, 390]);
     await expect(maya.getByRole('button', { name: 'Live, version 2' })).toBeVisible();
     await expect(lee.getByRole('img', { name: 'Whiteboard drawing, 0 strokes' })).toBeVisible();
     await expect(mayaCursor).toHaveCount(0);
@@ -209,7 +209,7 @@ test('clears presence during a Redis state outage and rejoins after recovery', a
     await expect(roster.getByRole('status')).toHaveText('Presence temporarily unavailable.', { timeout: 8000 });
     await expect(cursor).toHaveCount(0);
     await expect(roster.getByText('maya', { exact: true })).toHaveCount(0);
-    await drag(maya, [640, 440], [700, 440]);
+    await dragStroke(maya, [640, 440], [700, 440]);
     await expect(lee.getByRole('img', { name: 'Whiteboard drawing, 1 stroke' })).toBeVisible();
 
     expect(permissions('+')).toBe('OK');
@@ -233,7 +233,7 @@ test('keeps presence disabled in PostgreSQL-only mode while drawing works', asyn
     await page.goto(`/workspace/${presenceBoardId}`);
     const response = await editor.request.get(`/boards/${presenceBoardId}`);
     expect(response.headers()['x-board-presence']).toBe('false');
-    await drag(page, [500, 360], [560, 360]);
+    await dragStroke(page, [500, 360], [560, 360]);
     await expect(page.getByRole('button', { name: 'Live, version 1' })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Live collaborators' })).toHaveCount(0);
     expect(sockets).toEqual([]);
@@ -255,6 +255,7 @@ test('history stays pinned as live advances and Return to live restores the late
     const path = `/workspace/${historyBoardId}`;
     await Promise.all([maya.goto(path), lee.goto(path)]);
     const drawing = lee.getByRole('img', { name: /Whiteboard drawing/ });
+    await maya.getByRole('button', { name: 'Pen', exact: true }).click();
     for (const [index, x] of [500, 650].entries()) {
       await expect(maya.getByRole('button', { name: 'Pen', exact: true })).toBeEnabled();
       await maya.mouse.move(x, 405);
@@ -364,6 +365,12 @@ async function drag(page: Page, from: [number, number], to: [number, number]) {
   await page.mouse.up();
 }
 
+async function dragStroke(page: Page, from: [number, number], to: [number, number]) {
+  const pen = page.getByRole('button', { name: 'Pen', exact: true });
+  if (await pen.getAttribute('aria-pressed') !== 'true') await pen.click();
+  await drag(page, from, to);
+}
+
 test('periodic catch-up recovers a missed final stroke on the same browser stream', async ({ browser, baseURL }) => {
   const editor = await accountContext(browser, 'maya', { baseURL,
   });
@@ -421,7 +428,7 @@ test('periodic catch-up recovers a missed final stroke on the same browser strea
 
     const save = maya.waitForResponse(response =>
       response.request().method() === 'POST' && new URL(response.url()).pathname === `${boardURL}/strokes`);
-    await drag(maya, [500, 405], [500, 490]);
+    await dragStroke(maya, [500, 405], [500, 490]);
     const receipt = await save;
     expect(receipt.status()).toBe(201);
     expect(await receipt.json()).toEqual({ sequence: 1 });
@@ -611,7 +618,7 @@ test('two editors converge on both strokes after overlapping saves', async ({ br
     // Hold both client requests at the same point so a fast first save cannot finish before the second starts.
     await Promise.all(pages.map((page, index) => {
       const { from, to, y } = lines[index];
-      return drag(page, [from, y], [to, y]);
+      return dragStroke(page, [from, y], [to, y]);
     }));
     await expect.poll(() => submitted.size).toBe(2);
     for (const [index, drawing] of drawings.entries()) {
@@ -665,7 +672,7 @@ test('forks a selected version with independent ink and handles an uncertain res
     await Promise.all([maya.goto(path), lee.goto(path)]);
     await expect(maya.getByRole('button', { name: 'Live, version 0' })).toBeVisible();
     for (const [index, y] of [300, 360, 420].entries()) {
-      await drag(maya, [200, y], [260, y]);
+      await dragStroke(maya, [200, y], [260, y]);
       await expect(maya.getByRole('button', { name: `Live, version ${index + 1}` })).toBeVisible();
     }
     await lee.getByRole('button', { name: 'Open History' }).click();
@@ -728,7 +735,7 @@ test('forks a selected version with independent ink and handles an uncertain res
     await expect(maya.getByRole('img', { name: 'Whiteboard drawing, 1 stroke' })).toBeVisible();
     await maya.reload();
     await expect(lineage).toBeVisible();
-    await drag(maya, [200, 480], [260, 480]);
+    await dragStroke(maya, [200, 480], [260, 480]);
     await expect(maya.getByRole('button', { name: 'Live, version 2' })).toBeVisible();
     await lee.getByRole('button', { name: 'Return to live' }).click();
     await expect(lee.getByRole('button', { name: 'Live, version 3' })).toBeVisible();
@@ -750,7 +757,7 @@ test('clear requires confirmation and empties the shared board while preserving 
     const workspace = `/workspace/${clearBoardId}`;
     await Promise.all([maya.goto(workspace), lee.goto(workspace)]);
     await expect(maya.getByRole('button', { name: 'Live, version 0' })).toBeVisible();
-    await drag(maya, [200, 300], [260, 300]);
+    await dragStroke(maya, [200, 300], [260, 300]);
     const viewerDrawing = lee.getByRole('img', { name: /Whiteboard drawing/ });
     await expect(viewerDrawing).toHaveAccessibleName('Whiteboard drawing, 1 stroke');
     await expect(lee.getByRole('button', { name: 'Clear board' })).toHaveCount(0);
@@ -794,7 +801,7 @@ test('draws outside the original frame and reloads the saved world points', asyn
     const page = await editor.newPage();
     await page.goto(`/workspace/${edgeBoardId}`);
     await expect(page.getByRole('button', { name: 'Live, version 0' })).toBeVisible();
-    await drag(page, [80, 120], [160, 120]);
+    await dragStroke(page, [80, 120], [160, 120]);
     await expect(page.getByRole('button', { name: 'Live, version 1' })).toBeVisible();
 
     const scale = 390 / 1440;
@@ -829,7 +836,7 @@ test('pans without saving, draws at the transformed coordinates, and carries the
     await page.goto(`/workspace/${panBoardId}`);
     const drawing = page.getByRole('img', { name: /Whiteboard drawing/ });
     await expect(page.getByRole('button', { name: 'Live, version 0' })).toBeVisible();
-    await drag(page, [200, 300], [260, 300]);
+    await dragStroke(page, [200, 300], [260, 300]);
     await expect(page.getByRole('button', { name: 'Live, version 1' })).toBeVisible();
     const first = await (await viewer.request.get(boardURL)).json();
 
@@ -845,7 +852,7 @@ test('pans without saving, draws at the transformed coordinates, and carries the
     await page.getByRole('button', { name: 'Open History' }).click();
     const [reply] = await Promise.all([
       page.waitForResponse(response => new URL(response.url()).pathname === `${boardURL}/strokes`),
-      drag(page, [400, 390], [460, 390]),
+      dragStroke(page, [400, 390], [460, 390]),
     ]);
     expect(reply.status()).toBe(201);
     await expect(page.getByRole('button', { name: 'Live, version 2' })).toBeVisible();
@@ -908,6 +915,7 @@ test('one finger pans in Hand and a cancelled Pen gesture leaves no ink', async 
       await input.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x2, y }] });
       await input.send('Input.dispatchTouchEvent', { type: cancel ? 'touchCancel' : 'touchEnd', touchPoints: [] });
     };
+    await page.getByRole('button', { name: 'Pen', exact: true }).tap();
     await gesture(90, 150, 420, true);
     await gesture(90, 150, 400);
     await expect(page.getByRole('button', { name: 'Live, version 1' })).toBeVisible();
@@ -958,6 +966,7 @@ test('one saved stroke reaches a read-only viewer and survives reload', async ({
     let navigations = 0;
     lee.on('framenavigated', frame => { if (frame === lee.mainFrame()) navigations++; });
 
+    await maya.getByRole('button', { name: 'Pen', exact: true }).click();
     await maya.mouse.move(560, 400);
     await maya.mouse.down();
     await maya.mouse.move(680, 400, { steps: 8 });
@@ -1025,6 +1034,7 @@ test('slow saves keep ink solid, allow drawing, and persist in order', async ({ 
     await expect(maya.getByRole('button', { name: 'Live, version 0' })).toBeVisible();
     await maya.route(isSave, async route => { await hold; await route.continue(); }, { times: 1 });
     const drawing = maya.getByRole('img', { name: /Whiteboard drawing/ });
+    await maya.getByRole('button', { name: 'Pen', exact: true }).click();
     const draw = async (y: number) => {
       await maya.mouse.move(500, y);
       await maya.mouse.down();
@@ -1092,6 +1102,7 @@ test('retry after a lost touch save response preserves queued stroke order', asy
     const firstReply = new Promise<{ requestId: string; responseStatusCode?: number }>(
       resolve => input.once('Fetch.requestPaused', resolve),
     );
+    await maya.getByRole('button', { name: 'Pen', exact: true }).tap();
     await input.send('Fetch.enable', { patterns: [{ urlPattern: `*${boardURL}/strokes`, requestStage: 'Response' }] });
     await input.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 110, y: 395, id: 1 }] });
     await input.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 148, y: 418, id: 1 }] });
@@ -1206,6 +1217,7 @@ test('creates and lists a board, accepts a username invite, and applies live acc
 
     const anotherMaya = await owner.newPage();
     await anotherMaya.goto(workspace);
+    await lee.getByRole('button', { name: 'Pen', exact: true }).click();
     await lee.mouse.move(500, 410);
     await lee.mouse.down();
     await lee.mouse.move(580, 480, { steps: 6 });
@@ -1283,7 +1295,7 @@ test('versioned edits move an existing stroke live while the original version re
     const lee = await viewer.newPage();
     await Promise.all([maya.goto(`/workspace/${shapeReplayBoardId}`), lee.goto(`/workspace/${shapeReplayBoardId}`)]);
     await expect(maya.getByRole('button', { name: 'Live, version 0' })).toBeVisible();
-    await drag(maya, [500, 420], [560, 420]);
+    await dragStroke(maya, [500, 420], [560, 420]);
     const drawing = lee.getByRole('img', { name: /Whiteboard drawing/ });
     await expect.poll(() => inkAt(drawing, 530, 420)).toBeGreaterThan(0);
 
@@ -1322,6 +1334,7 @@ test('draws rectangle, ellipse, and text through versioned creation commands', a
     const startingVersion = `Live, version ${before.headSequence}`;
     await expect(page.getByRole('button', { name: startingVersion })).toBeVisible();
     await expect(observing.getByRole('button', { name: startingVersion })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Select', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
     await drag(page, [470, 360], [550, 405]);
     await page.getByRole('button', { name: 'Ellipse', exact: true }).click();
@@ -1446,9 +1459,16 @@ test('anchors Ctrl-wheel at the pointer, centers button zoom, and saves unscaled
     await page.goto(url);
     const drawing = page.getByRole('img', { name: /Whiteboard drawing/ });
     await expect(page.getByRole('button', { name: 'Live, version 0' })).toBeVisible();
-    await drag(page, [500, 300], [560, 300]);
+    await dragStroke(page, [500, 300], [560, 300]);
     await expect(page.getByRole('button', { name: 'Live, version 1' })).toBeVisible();
     const before = await (await lee.request.get(path)).json();
+
+    await page.mouse.move(500, 300);
+    await page.mouse.wheel(40, 65);
+    await expect.poll(() => inkAt(drawing, 490, 235)).toBeGreaterThan(0);
+    expect(await inkAt(drawing, 530, 300)).toBe(0);
+    expect(await (await lee.request.get(path)).json()).toEqual(before);
+    await page.getByRole('button', { name: 'Reset view' }).click();
 
     await page.mouse.move(500, 300);
     await page.keyboard.down('Control');
@@ -1459,7 +1479,7 @@ test('anchors Ctrl-wheel at the pointer, centers button zoom, and saves unscaled
 
     const [saved] = await Promise.all([
       page.waitForResponse(response => new URL(response.url()).pathname === `${path}/strokes`),
-      drag(page, [600, 400], [650, 400]),
+      dragStroke(page, [600, 400], [650, 400]),
     ]);
     expect(saved.status()).toBe(201);
     await expect(page.getByRole('button', { name: 'Live, version 2' })).toBeVisible();
@@ -1508,7 +1528,7 @@ test('retries a committed undo once, redoes after reload, and shows activity to 
     const url = `/workspace/${undoBoardId}`;
     await Promise.all([editor.goto(url), viewer.goto(url)]);
     await expect(editor.getByRole('button', { name: 'Live, version 0' })).toBeVisible();
-    await drag(editor, [450, 350], [520, 350]);
+    await dragStroke(editor, [450, 350], [520, 350]);
     const drawing = viewer.getByRole('img', { name: /Whiteboard drawing/ });
     await expect(drawing).toHaveAccessibleName('Whiteboard drawing, 1 stroke');
     await expect(viewer.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(0);

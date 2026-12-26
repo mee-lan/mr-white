@@ -69,7 +69,7 @@ ON CONFLICT DO NOTHING;
 SQL
 ```
 
-Open [Workshop board](http://localhost:8080/workspace/11111111-1111-4111-8111-111111111111) in separate browser profiles so each can sign in with its own account. Draw in Maya’s editor, confirm the stroke appears in Lee’s viewer without a reload, then reload Lee’s view. The viewer can follow updates and inspect the board version, and the pen is available to the editor.
+Open [Workshop board](http://localhost:8080/workspace/11111111-1111-4111-8111-111111111111) in separate browser profiles so each can sign in with its own account. Choose **Pen** in Maya’s editor and draw a stroke. Confirm the stroke appears in Lee’s viewer without a reload, then reload Lee’s view. The viewer can follow updates and inspect the board version, and the pen is available to the editor.
 
 From **My boards**, create and reopen a named board. Its owner can choose **Menu → Manage access**, invite Lee by username as an editor, or create a one-use viewer link. Lee can accept a username invite in **My boards** or open the link and accept after signing in. Check that a demotion hides the pen on the open board and removal clears the drawing.
 
@@ -79,7 +79,7 @@ On a narrow viewport, draw above the center of the board and reload once the str
 
 With Maya and Lee both live, select the **Clear board** icon as Maya and confirm. Both live canvases become empty. Select the previous version in History to see the drawing again. **Return to live** returns to the empty board. If the clear response is lost, **Retry clear** uses the original key.
 
-As Maya, select an earlier version in History, use **Fork this version**, and confirm. The child opens with that version's drawing and shows the origin in its header. Add another stroke on the child and reopen the parent to see that its drawing and version are independent. If fork creation is unconfirmed, use **Back to history** to stay on the source version.
+As Maya, select an earlier version in History, use **Fork this version**, and confirm. The child opens with that version's drawing and shows the origin in its header. Choose **Pen**, add another stroke on the child, and reopen the parent to see that its drawing and version are independent. If fork creation is unconfirmed, use **Back to history** to stay on the source version.
 
 Draw a second stroke as Maya. Open **History** as Lee and select the first stroke’s version. Maya can save a third stroke while Lee stays at the selected version. Check that the clock details and History show the latest version, then use **Return to live** to see all three strokes. In History, arrow keys move focus, Home and End jump to the latest and earliest rows, Enter selects a version, and Escape returns focus to the History button.
 
