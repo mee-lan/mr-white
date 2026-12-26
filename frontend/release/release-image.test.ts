@@ -98,8 +98,8 @@ test('serves the packaged workspace and persists authenticated drawing', async (
     expect(invite.status()).toBe(201);
     expect((await post(viewer.request, '/boards/invitations/redeem', { code: (await invite.json()).code })).status()).toBe(200);
     await viewer.goto(workspace);
-    await expect(viewer.getByRole('region', { name: 'Live collaborators' })).toContainText('release_viewer');
-    await expect(owner.getByRole('region', { name: 'Live collaborators' })).toContainText('release_viewer');
+    await expect(viewer.getByRole('region', { name: 'Live collaborators' }).getByRole('button', { name: 'release_viewer', exact: true })).toHaveText('re');
+    await expect(owner.getByRole('region', { name: 'Live collaborators' }).getByRole('button', { name: 'release_viewer', exact: true })).toHaveText('re');
     // Snapshot each signed-in session so browser requests cannot change its cookies
     // during a scripted write. Use fresh connections across app replacement.
     const writeClientOptions = { baseURL, extraHTTPHeaders: { Connection: 'close' } };
@@ -188,7 +188,7 @@ test('serves the packaged workspace and persists authenticated drawing', async (
       role: 'VIEWER', headSequence: 2, strokes: [stroke, stroke],
     });
     await viewer.reload();
-    await expect(viewer.getByRole('region', { name: 'Live collaborators' })).toContainText('release_viewer');
+    await expect(viewer.getByRole('region', { name: 'Live collaborators' }).getByRole('button', { name: 'release_viewer', exact: true })).toHaveText('re');
     await expect(viewer.getByRole('img', { name: 'Whiteboard drawing, 2 strokes' })).toBeVisible();
   } finally {
     streams.abort();

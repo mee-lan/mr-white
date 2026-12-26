@@ -83,6 +83,15 @@ test.beforeAll(() => {
   `);
 });
 
+async function expectCollaborator(roster: Locator, username: string) {
+  await expect(roster).toBeVisible();
+  await expect.poll(async () => {
+    const badge = roster.getByRole('button', { name: username, exact: true });
+    const overflow = roster.locator('.presence-overflow li').filter({ hasText: new RegExp(`^${username}$`) });
+    return await badge.count() + await overflow.count();
+  }, { timeout: 8000 }).toBe(1);
+}
+
 test('hides the live roster and cursors in History and restores them on return to live', async ({ browser, baseURL }) => {
   test.skip(!process.env.WHITEBOARD_E2E_REDIS, 'Presence requires Redis');
   const editor = await accountContext(browser, 'maya', { baseURL, viewport: { width: 1440, height: 900 } });
@@ -95,8 +104,8 @@ test('hides the live roster and cursors in History and restores them on return t
     const mayaRoster = maya.getByRole('region', { name: 'Live collaborators' });
     const leeRoster = lee.getByRole('region', { name: 'Live collaborators' });
     const mayaCursor = lee.getByTestId('presence-cursor').filter({ hasText: 'maya' });
-    await expect(leeRoster.getByText('maya', { exact: true })).toBeVisible();
-    await expect(mayaRoster.getByText('lee', { exact: true })).toBeVisible();
+    await expectCollaborator(leeRoster, 'maya');
+    await expectCollaborator(mayaRoster, 'lee');
 
     await dragStroke(maya, [500, 370], [560, 370]);
     await expect(lee.getByRole('button', { name: 'Live, version 1' })).toBeVisible();
@@ -116,7 +125,7 @@ test('hides the live roster and cursors in History and restores them on return t
     await expect(lee.getByRole('img', { name: 'Whiteboard drawing, 0 strokes' })).toBeVisible();
     await expect(leeRoster).toHaveCount(0);
     await expect(mayaCursor).toHaveCount(0);
-    await expect(mayaRoster.getByText('lee', { exact: true })).toHaveCount(0);
+    await expect(mayaRoster.getByRole('button', { name: 'lee', exact: true })).toHaveCount(0);
     await dragStroke(maya, [600, 390], [660, 390]);
     await expect(maya.getByRole('button', { name: 'Live, version 2' })).toBeVisible();
     await expect(lee.getByRole('img', { name: 'Whiteboard drawing, 0 strokes' })).toBeVisible();
@@ -124,8 +133,8 @@ test('hides the live roster and cursors in History and restores them on return t
 
     await lee.getByRole('button', { name: /Return to live/i }).click();
     await expect(lee.getByRole('img', { name: 'Whiteboard drawing, 2 strokes' })).toBeVisible();
-    await expect(leeRoster.getByText('maya', { exact: true })).toBeVisible();
-    await expect(mayaRoster.getByText('lee', { exact: true })).toBeVisible();
+    await expectCollaborator(leeRoster, 'maya');
+    await expectCollaborator(mayaRoster, 'lee');
     await maya.mouse.move(550, 410);
     await expect.poll(() => mayaCursor.evaluate(element => parseFloat(element.style.left))).toBeCloseTo(137.4479, 1);
     const saved = await viewer.request.get(`/boards/${presenceBoardId}`);
@@ -141,8 +150,8 @@ test('hides the live roster and cursors in History and restores them on return t
       maya.waitForURL(url => url.pathname.startsWith('/workspace/') && url.pathname !== path),
       maya.getByRole('dialog', { name: 'Fork this version?' }).getByRole('button', { name: 'Create fork' }).click(),
     ]);
-    await expect(mayaRoster.getByRole('listitem')).toHaveText(['maya']);
-    await expect(leeRoster.getByRole('listitem')).toHaveText(['lee']);
+    await expect(mayaRoster.getByRole('button', { name: 'maya', exact: true })).toHaveText('ma');
+    await expect(leeRoster.getByRole('button', { name: 'lee', exact: true })).toHaveText('le');
     await expect(mayaCursor).toHaveCount(0);
   } finally {
     await Promise.all([editor.close(), viewer.close()]);
@@ -160,9 +169,9 @@ test('groups tabs by account and a viewer touch cursor clears on release', async
     const path = `/workspace/${presenceTabsBoardId}`;
     await Promise.all([maya.goto(path), second.goto(path), lee.goto(path)]);
     const roster = lee.getByRole('region', { name: 'Live collaborators' });
-    await expect(roster.getByRole('listitem')).toHaveCount(2);
-    await expect(roster.getByText('maya', { exact: true })).toHaveCount(1);
-    await expect(second.getByRole('region', { name: 'Live collaborators' }).getByText('lee', { exact: true })).toBeVisible();
+    await expect(roster.getByRole('button', { name: '1 more collaborator' })).toBeVisible();
+    await expectCollaborator(roster, 'maya');
+    await expectCollaborator(second.getByRole('region', { name: 'Live collaborators' }), 'lee');
 
     await maya.mouse.move(500, 380);
     await second.mouse.move(650, 480);
@@ -172,7 +181,7 @@ test('groups tabs by account and a viewer touch cursor clears on release', async
     // Moving onto the floating header leaves the canvas and clears only that tab's cursor.
     await second.mouse.move(400, 45);
     await expect(mayaCursors).toHaveCount(1);
-    await expect(roster.getByText('maya', { exact: true })).toBeVisible();
+    await expectCollaborator(roster, 'maya');
 
     const touch = await viewer.newCDPSession(lee);
     const leeCursor = maya.getByTestId('presence-cursor').filter({ hasText: 'lee' });
@@ -202,7 +211,7 @@ test('clears presence during a Redis state outage and rejoins after recovery', a
     const path = `/workspace/${presenceOutageBoardId}`;
     await Promise.all([maya.goto(path), lee.goto(path)]);
     const roster = lee.getByRole('region', { name: 'Live collaborators' });
-    await expect(roster.getByText('maya', { exact: true })).toBeVisible();
+    await expectCollaborator(roster, 'maya');
     await maya.mouse.move(480, 370);
     const cursor = lee.getByTestId('presence-cursor').filter({ hasText: 'maya' });
     await expect(cursor).toBeVisible();
@@ -210,18 +219,46 @@ test('clears presence during a Redis state outage and rejoins after recovery', a
     expect(permissions('-')).toBe('OK');
     await expect(roster.getByRole('status')).toHaveText('Presence temporarily unavailable.', { timeout: 8000 });
     await expect(cursor).toHaveCount(0);
-    await expect(roster.getByText('maya', { exact: true })).toHaveCount(0);
+    await expect(roster.getByRole('button', { name: 'maya', exact: true })).toHaveCount(0);
     await dragStroke(maya, [640, 440], [700, 440]);
     await expect(lee.getByRole('img', { name: 'Whiteboard drawing, 1 stroke' })).toBeVisible();
 
     expect(permissions('+')).toBe('OK');
-    await expect(roster.getByText('maya', { exact: true })).toBeVisible({ timeout: 8000 });
-    await expect(maya.getByRole('region', { name: 'Live collaborators' }).getByText('lee', { exact: true })).toBeVisible();
+    await expectCollaborator(roster, 'maya');
+    await expectCollaborator(maya.getByRole('region', { name: 'Live collaborators' }), 'lee');
     await maya.mouse.move(500, 380);
     await expect(cursor).toBeVisible();
   } finally {
     permissions('+');
     await Promise.all([editor.close(), viewer.close()]);
+  }
+});
+
+test('places collaborator badges in the header and discloses overflow on touch', async ({ browser, baseURL }) => {
+  test.skip(!process.env.WHITEBOARD_E2E_REDIS, 'Presence requires Redis');
+  const desktop = await accountContext(browser, 'maya', { baseURL });
+  const narrow = await accountContext(browser, 'lee', { baseURL, viewport: { width: 390, height: 844 }, hasTouch: true });
+  try {
+    const maya = await desktop.newPage();
+    const lee = await narrow.newPage();
+    const path = `/workspace/${presenceTabsBoardId}`;
+    await Promise.all([maya.goto(path), lee.goto(path)]);
+    const header = maya.locator('header');
+    const badge = header.getByRole('button', { name: 'lee', exact: true });
+    await expect(badge).toHaveText('le');
+    await badge.hover();
+    await expect(header.getByText('lee', { exact: true })).toBeVisible();
+    await badge.focus();
+    await maya.mouse.move(700, 240);
+    await expect(header.getByText('lee', { exact: true })).toBeVisible();
+    await expect(header.getByRole('button', { name: 'Undo', exact: true })).toBeVisible();
+    await expect(lee.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(0);
+    const overflow = lee.getByRole('button', { name: '1 more collaborator' });
+    await overflow.tap();
+    await expect(overflow).toHaveAttribute('aria-expanded', 'true');
+    await expect(lee.getByRole('region', { name: 'Live collaborators' }).getByRole('listitem')).toHaveText(/maya|lee/);
+  } finally {
+    await Promise.all([desktop.close(), narrow.close()]);
   }
 });
 
@@ -1579,7 +1616,7 @@ test('retries a committed undo once, redoes after reload, and shows activity to 
         await route.continue();
       }
     });
-    await editor.getByRole('button', { name: 'Undo', exact: true }).press('Enter');
+    await editor.keyboard.press('Control+z');
     await expect(editor.getByRole('status')).toHaveText('Undo unconfirmed');
     await expect(drawing).toHaveAccessibleName('Whiteboard drawing, 0 strokes');
     const [retry] = await Promise.all([
@@ -1591,7 +1628,14 @@ test('retries a committed undo once, redoes after reload, and shows activity to 
     await expect(editor.getByRole('button', { name: 'Live, version 2' })).toBeVisible();
     await editor.reload();
     await expect(editor.getByRole('button', { name: 'Live, version 2' })).toBeVisible();
-    await editor.getByRole('button', { name: 'Redo', exact: true }).click();
+    await editor.getByRole('button', { name: 'Text', exact: true }).click();
+    await editor.mouse.click(700, 460);
+    const draft = editor.getByRole('textbox', { name: 'Board text' });
+    await draft.pressSequentially('x');
+    await draft.press('Control+z');
+    await expect(draft).toHaveValue('');
+    await draft.press('Escape');
+    await editor.keyboard.press('Control+y');
     await expect(viewer.getByRole('button', { name: 'Live, version 3' })).toBeVisible();
     await expect(drawing).toHaveAccessibleName('Whiteboard drawing, 1 stroke');
 

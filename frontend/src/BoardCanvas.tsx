@@ -7,7 +7,7 @@ import 'konva/lib/shapes/Text';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState,
   type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { Circle, Ellipse, Group, Layer, Line, Rect, Stage, Text } from 'react-konva/lib/ReactKonvaCore.js';
-import type { DrawingShape, Point, ShapeEdit, Stroke, UndoDirection } from './board-api';
+import type { DrawingShape, Point, ShapeEdit, Stroke } from './board-api';
 import type { PresenceCursor } from './board-presence';
 import { BoardTextEditor, boardTextFont, boardTextSize } from './BoardTextEditor';
 import { anchorZoom, dragBounds, fromCreation, initialCamera, initialFrame, isGeometric, maxZoom, minZoom,
@@ -41,8 +41,7 @@ type Props = {
   onPresencePoint?: (point: Point | null) => void;
   onStroke: (stroke: Stroke) => void;
   onShapeEdit: (edit: ShapeEdit) => void;
-  onCompensate: (direction: UndoDirection) => void;
-  canCompensate: boolean;
+  onGestureChange: (active: boolean) => void;
 };
 
 type Tool = 'pen' | 'rectangle' | 'ellipse' | 'text' | 'select' | 'hand';
@@ -110,7 +109,7 @@ const DrawnObject = memo(function DrawnObject({ shape, listening, hitWidth }: {
 });
 
 export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStroke, onShapeEdit,
-  onCompensate, canCompensate, remoteCursors, onPresencePoint }: Props) {
+  onGestureChange, remoteCursors, onPresencePoint }: Props) {
   const surface = useRef<HTMLDivElement>(null);
   const stage = useRef<Konva.Stage>(null);
   const world = useRef<Konva.Group>(null);
@@ -342,6 +341,7 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
       startingAngle: angleAt(worldPoint(pixel(event)), center), rotation: geometry.data.rotation ?? 0 };
     surface.current?.setPointerCapture(pointerId);
     setGestureKind('rotate');
+    onGestureChange(true);
   }
 
   function begin(event: PointerEvent<HTMLDivElement>) {
@@ -369,6 +369,7 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
     }
     event.currentTarget.setPointerCapture(pointerId);
     setGestureKind(gesture.current.kind);
+    onGestureChange(true);
   }
 
   function panTo(event: PointerEvent<HTMLDivElement>, active: Extract<Gesture, { kind: 'pan' }>) {
@@ -459,6 +460,7 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
     penDot.current?.hide();
     setDragPreview(null);
     setGestureKind(null);
+    onGestureChange(false);
   }
 
   function cancel(event: PointerEvent<HTMLDivElement>) {
@@ -603,9 +605,6 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
           </Control>}
         </div>}
         <div className="canvas-control-group">
-          {editable && (['undo', 'redo'] as const).map(direction => <Control key={direction}
-            label={direction === 'undo' ? 'Undo' : 'Redo'} disabled={!canCompensate || !!gestureKind}
-            action={() => onCompensate(direction)}><WorkspaceIcon name={direction} /></Control>)}
           <Control label="Zoom out" disabled={!fit || camera.zoom <= minZoom} action={() => buttonZoom(-1)}>
             <WorkspaceIcon name="zoomOut" />
           </Control>
