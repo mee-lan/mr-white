@@ -293,6 +293,7 @@ public final class BoardWatcher implements AutoCloseable {
                 });
                 case BoardEvent.STROKE_ADDED, BoardEvent.BOARD_CLEARED, BoardEvent.SHAPE_CREATED,
                             BoardEvent.SHAPE_MOVED, BoardEvent.SHAPE_DELETED,
+                            BoardEvent.SHAPE_FILL_CHANGED, BoardEvent.SHAPE_ROTATED,
                             BoardEvent.ACTION_UNDONE, BoardEvent.ACTION_REDONE -> checkFrom(endpoint);
                 default -> {
                     // Unknown stream frames do not trigger catch-up.

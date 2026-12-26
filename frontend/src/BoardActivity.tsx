@@ -6,6 +6,8 @@ const descriptions: Record<string, string> = {
   ShapeCreated: 'Created a shape',
   ShapeMoved: 'Moved an object',
   ShapeDeleted: 'Deleted an object',
+  ShapeFillChanged: 'Changed a shape fill',
+  ShapeRotated: 'Rotated a shape',
   BoardCleared: 'Cleared the board',
   ActionUndone: 'Undid an action',
   ActionRedone: 'Redid an action',

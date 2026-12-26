@@ -145,6 +145,38 @@ class BoardEventStoreTest {
     }
 
     @Test
+    void shapeAppearanceReplaysAcrossSnapshotsAndForksAndRespectsUndoConflicts() {
+        UUID board = createBoardWithEditors();
+        String id = UUID.randomUUID().toString();
+        JsonMapper json = JsonMapper.builder().build();
+        var shape = json.readTree("""
+                {"id":"%s","kind":"RECTANGLE","x":1,"y":2,
+                 "data":{"width":40,"height":20,"color":"blue","filled":false}}
+                """.formatted(id));
+        var fill = json.createObjectNode().put("id", id).put("filled", true);
+        var rotate = json.createObjectNode().put("id", id).put("rotation", 30);
+        assertThat(events.appendShapeEdit(board, "maya", BoardEvent.SHAPE_CREATED, shape, UUID.randomUUID())).hasValue(1L);
+        assertThat(events.appendShapeEdit(board, "maya", BoardEvent.SHAPE_FILL_CHANGED, fill, UUID.randomUUID())).hasValue(2L);
+        assertThat(events.appendShapeEdit(board, "lee", BoardEvent.SHAPE_ROTATED, rotate, UUID.randomUUID())).hasValue(3L);
+        assertThatThrownBy(() -> events.compensate(board, "maya", false, UUID.randomUUID()))
+                .isInstanceOf(BoardEventStore.ShapeConflictException.class);
+        var full = read(board, null);
+        assertThat(full.displayedSequence()).isEqualTo(3);
+        snapshots.generate(board, 2, 1);
+        var fromSnapshot = read(board, null);
+        assertThat(fromSnapshot.snapshotSequence()).isEqualTo(2);
+        assertThat(fromSnapshot.shapes()).isEqualTo(full.shapes());
+
+        UUID child = forks.fork(board, 2, "maya").orElseThrow();
+        assertThat(read(child, null).shapes()).isEqualTo(read(board, 2L).shapes());
+        assertThat(read(child, null).shapes().getFirst().data().has("rotation")).isFalse();
+        assertThat(events.appendShapeEdit(child, "maya", BoardEvent.SHAPE_ROTATED, rotate, UUID.randomUUID())).hasValue(3L);
+        assertThat(events.compensate(child, "maya", false, UUID.randomUUID())).hasValue(4L);
+        assertThat(read(child, null).shapes()).isEqualTo(read(board, 2L).shapes());
+        assertThat(read(board, null).shapes()).isEqualTo(full.shapes());
+    }
+
+    @Test
     void compensationRestoresLayerOrderAndRespectsSnapshotForkClearAndRedoBoundaries() {
         UUID board = createBoardWithEditors();
         String stroke = """

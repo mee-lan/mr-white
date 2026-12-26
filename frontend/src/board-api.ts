@@ -16,17 +16,21 @@ export function canEdit(role?: BoardRole) {
   return role === 'OWNER' || role === 'EDITOR';
 }
 
+export type GeometricShape = { id: string; kind: 'RECTANGLE' | 'ELLIPSE'; x: number; y: number;
+  data: { width: number; height: number; color: string; filled?: boolean; rotation?: number } };
+
 export type DrawingShape =
   | { id: string; kind: 'STROKE'; x: number; y: number; data: Stroke }
-  | { id: string; kind: 'RECTANGLE' | 'ELLIPSE'; x: number; y: number;
-      data: { width: number; height: number; color: string } }
+  | GeometricShape
   | { id: string; kind: 'TEXT'; x: number; y: number; data: { text: string; color: string } };
 
 export type ShapeEdit =
   | { type: 'ShapeCreated'; id: string; kind: 'RECTANGLE' | 'ELLIPSE'; x: number; y: number;
-      width: number; height: number; color: string }
+      width: number; height: number; color: string; filled?: boolean }
   | { type: 'ShapeCreated'; id: string; kind: 'TEXT'; x: number; y: number; text: string; color: string }
   | { type: 'ShapeMoved'; id: string; x: number; y: number }
+  | { type: 'ShapeFillChanged'; id: string; filled: boolean }
+  | { type: 'ShapeRotated'; id: string; rotation: number }
   | { type: 'ShapeDeleted'; id: string };
 
 export type Board = {
@@ -48,6 +52,8 @@ export type CatchUpPage = {
     | { sequence: number; type: 'BoardCleared'; payload: Record<string, never> }
     | { sequence: number; schemaVersion: 2; type: 'ShapeCreated'; payload: Exclude<DrawingShape, { kind: 'STROKE' }> }
     | { sequence: number; schemaVersion: 2; type: 'ShapeMoved'; payload: { id: string; x: number; y: number } }
+    | { sequence: number; schemaVersion: 2; type: 'ShapeFillChanged'; payload: { id: string; filled: boolean } }
+    | { sequence: number; schemaVersion: 2; type: 'ShapeRotated'; payload: { id: string; rotation: number } }
     | { sequence: number; schemaVersion: 2; type: 'ShapeDeleted'; payload: { id: string } }
     | { sequence: number; schemaVersion: 3; type: 'ActionUndone' | 'ActionRedone';
       payload: { targetSequence: number; id: string; shape: DrawingShape | null; beforeId?: string } }

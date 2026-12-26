@@ -23,6 +23,7 @@ const undoBoardId = '11234567-89ab-4cde-8fab-0123456789ab';
 const presenceBoardId = '21234567-89ab-4cde-8fab-0123456789ab';
 const presenceTabsBoardId = '31234567-89ab-4cde-8fab-0123456789ab';
 const presenceOutageBoardId = '41234567-89ab-4cde-8fab-0123456789ab';
+const appearanceBoardId = '51234567-89ab-4cde-8fab-0123456789ab';
 
 function runFixtureSql(sql: string) {
   const database = process.env.WHITEBOARD_E2E_DB;
@@ -54,7 +55,7 @@ test.beforeAll(() => {
         ('${queueBoardId}'), ('${edgeBoardId}'), ('${panBoardId}'), ('${touchPanBoardId}'), ('${clearBoardId}'),
         ('${forkBoardId}'), ('${sharedBoardId}'), ('${recoveryBoardId}'), ('${reconnectBoardId}'), ('${accessBoardId}'),
         ('${shapeReplayBoardId}'), ('${toolEditBoardId}'), ('${zoomBoardId}'), ('${undoBoardId}'),
-        ('${presenceBoardId}'), ('${presenceTabsBoardId}'), ('${presenceOutageBoardId}')
+        ('${presenceBoardId}'), ('${presenceTabsBoardId}'), ('${presenceOutageBoardId}'), ('${appearanceBoardId}')
       ON CONFLICT DO NOTHING;
       UPDATE whiteboard.boards SET name = 'Workshop board' WHERE id = '${boardId}';
       INSERT INTO whiteboard.board_memberships (board_id, account_id, role)
@@ -75,7 +76,8 @@ test.beforeAll(() => {
              ('${undoBoardId}', 'maya', 'EDITOR'), ('${undoBoardId}', 'lee', 'VIEWER'),
              ('${presenceBoardId}', 'maya', 'EDITOR'), ('${presenceBoardId}', 'lee', 'VIEWER'),
              ('${presenceTabsBoardId}', 'maya', 'EDITOR'), ('${presenceTabsBoardId}', 'lee', 'VIEWER'),
-             ('${presenceOutageBoardId}', 'maya', 'EDITOR'), ('${presenceOutageBoardId}', 'lee', 'VIEWER'))
+             ('${presenceOutageBoardId}', 'maya', 'EDITOR'), ('${presenceOutageBoardId}', 'lee', 'VIEWER'),
+             ('${appearanceBoardId}', 'maya', 'EDITOR'), ('${appearanceBoardId}', 'lee', 'VIEWER'))
       AS fixture(board_id, username, role)
       JOIN whiteboard.accounts account ON account.username = fixture.username ON CONFLICT DO NOTHING;
   `);
@@ -1354,8 +1356,8 @@ test('draws rectangle, ellipse, and text through versioned creation commands', a
     await expect(observing.getByRole('img', { name: /Whiteboard drawing/ })).toHaveAccessibleName(/, 3 shapes$/);
     const board = await (await viewer.request.get(path)).json();
     expect(board.shapes.slice(-3)).toEqual([
-      expect.objectContaining({ kind: 'RECTANGLE', x: 470, y: 360, data: expect.objectContaining({ width: 80, height: 45 }) }),
-      expect.objectContaining({ kind: 'ELLIPSE', x: 640, y: 370, data: expect.objectContaining({ width: 90, height: 70 }) }),
+      expect.objectContaining({ kind: 'RECTANGLE', x: 470, y: 360, data: expect.objectContaining({ width: 80, height: 45, filled: false }) }),
+      expect.objectContaining({ kind: 'ELLIPSE', x: 640, y: 370, data: expect.objectContaining({ width: 90, height: 70, filled: false }) }),
       expect.objectContaining({ kind: 'TEXT', x: 680, y: 515, data: expect.objectContaining({ text: 'Sketch\nnotes' }) }),
     ]);
     await expect(page.getByRole('button', { name: `Live, version ${sequence}` })).toBeVisible();
@@ -1606,5 +1608,73 @@ test('retries a committed undo once, redoes after reload, and shows activity to 
     await expect(drawing).toHaveAccessibleName('Whiteboard drawing, 0 strokes');
   } finally {
     await Promise.all([maya.close(), lee.close()]);
+  }
+});
+
+test('fills and rotates outlines as shared edits while a fork keeps its original angle', async ({ browser, baseURL }) => {
+  const editor = await accountContext(browser, 'maya', { baseURL });
+  const viewer = await accountContext(browser, 'lee', { baseURL });
+  try {
+    const page = await editor.newPage();
+    const observing = await viewer.newPage();
+    const url = `/workspace/${appearanceBoardId}`;
+    const path = `/boards/${appearanceBoardId}`;
+    await Promise.all([page.goto(url), observing.goto(url)]);
+    const ink = observing.getByRole('img', { name: /Whiteboard drawing/ });
+    await page.getByRole('button', { name: 'Text', exact: true }).click();
+    await page.mouse.click(490, 338);
+    const input = page.getByRole('textbox', { name: 'Board text' });
+    await input.fill('Note');
+    await input.press('Enter');
+    await expect(page.getByRole('button', { name: 'Live, version 1' })).toBeVisible();
+    await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
+    await drag(page, [440, 300], [600, 380]);
+    await expect(observing.getByRole('button', { name: 'Live, version 2' })).toBeVisible();
+    await expect.poll(() => inkAt(ink, 440, 340)).toBeGreaterThan(0);
+    expect(await inkAt(ink, 575, 350)).toBe(0);
+
+    await page.getByRole('button', { name: 'Select', exact: true }).click();
+    await page.mouse.click(501, 354);
+    await expect(page.getByRole('button', { name: 'Delete selection' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Rotate shape', exact: true })).toHaveCount(0);
+
+    await page.mouse.click(440, 340, { button: 'right' });
+    const menu = page.getByRole('group', { name: 'Shape options' });
+    await expect(menu.getByRole('button', { name: 'Fill shape' })).toBeFocused();
+    await menu.getByRole('button', { name: 'Fill shape' }).press('Enter');
+    await expect(observing.getByRole('button', { name: 'Live, version 3' })).toBeVisible();
+    await expect.poll(() => inkAt(ink, 575, 350)).toBeGreaterThan(0);
+    await expect(page.getByRole('button', { name: 'Live, version 3' })).toBeVisible();
+
+    const handle = await page.getByRole('button', { name: 'Rotate shape', exact: true }).boundingBox();
+    if (!handle) throw new Error('Rotation handle is missing');
+    await drag(page, [handle.x + handle.width / 2, handle.y + handle.height / 2], [586, 340]);
+    await expect(observing.getByRole('button', { name: 'Live, version 4' })).toBeVisible();
+    const live = await (await viewer.request.get(path)).json();
+    expect(live.shapes[1]).toMatchObject({ x: 440, y: 300, data: { filled: true, rotation: 90 } });
+    await expect.poll(() => inkAt(ink, 520, 270)).toBeGreaterThan(0);
+    expect(await inkAt(ink, 575, 350)).toBe(0);
+
+    await expect(page.getByRole('button', { name: 'Live, version 4' })).toBeVisible();
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(observing.getByRole('button', { name: 'Live, version 5' })).toBeVisible();
+    await expect.poll(() => inkAt(ink, 575, 350)).toBeGreaterThan(0);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(observing.getByRole('button', { name: 'Live, version 6' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Open History' }).click();
+    await page.getByRole('button', { name: /^Version 3,/ }).click();
+    await expect(page.getByRole('button', { name: 'Viewing version 3, latest version 6' })).toBeVisible();
+    await page.getByRole('button', { name: 'Fork this version' }).click();
+    await Promise.all([
+      page.waitForURL(destination => destination.pathname.startsWith('/workspace/') && destination.pathname !== url),
+      page.getByRole('button', { name: 'Create fork' }).click(),
+    ]);
+    const forkId = new URL(page.url()).pathname.split('/').at(-1);
+    const fork = await (await editor.request.get(`/boards/${forkId}`)).json();
+    expect(fork.shapes[1].data).toMatchObject({ filled: true });
+    expect(fork.shapes[1].data).not.toHaveProperty('rotation');
+  } finally {
+    await Promise.all([editor.close(), viewer.close()]);
   }
 });

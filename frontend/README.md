@@ -85,7 +85,7 @@ Draw a second stroke as Maya. Open **History** as Lee and select the first strok
 
 For Vite development, keep Spring running and use `npm --prefix frontend run dev`. Open the same workspace path on Vite’s printed URL. The development server proxies `/boards/**` and `/auth/**` to Spring on port 8080. Set `WHITEBOARD_API_URL` before starting Vite if Spring uses another port.
 
-Use **Rectangle** or **Ellipse** to drag out a shape. Use **Text** to place a label, or **Select** to pick the topmost object and move or delete it. The focused canvas accepts the Delete key, and the toolbar provides **Delete selection**. Ctrl+wheel zooms around the pointer. The zoom buttons use the center, and **Reset view** restores default pan and zoom. [Gesture and camera design](../docs/adr/0012-canvas-gestures-and-camera-zoom.md)
+Editable boards open with **Select** active. Use **Rectangle** or **Ellipse** to draw an outline, then right-click its edge or select it and open **Shape options** to add fill or rotate by 90°. Drag the rotation handle to turn it freely. With **Text** active, click to type directly on the board, then press Shift+Enter to add a line or Enter to save. Scroll to pan, or use Ctrl+wheel to zoom around the pointer. The zoom buttons use the center, and **Reset view** restores default pan and zoom. [Workspace interaction](../docs/design/workspace.md)
 
 Draw as Maya and use **Undo** to remove the stroke. Check that Lee sees the new version. Reload Maya's workspace and use **Redo** to restore it. Open **Menu → Activity** from either account to see the create, undo, and redo entries. Choose the undo version in History to see the board as it was then. [Undo and activity design](../docs/adr/0013-compensate-board-actions-per-user.md)
 
