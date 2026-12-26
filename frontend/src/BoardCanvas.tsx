@@ -405,6 +405,9 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
           {remoteCursors.map(({ id, name, point }) => (
             <div key={id} className="presence-cursor" data-testid="presence-cursor"
               style={{ left: left + point.x * scale, top: top + point.y * scale }}>
+              <svg width="17" height="22" viewBox="0 0 17 22" aria-hidden="true">
+                <path d="M1 1 16 12 10 13 7 20Z" />
+              </svg>
               <span>{name}</span>
             </div>
           ))}

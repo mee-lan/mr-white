@@ -93,27 +93,26 @@ button:disabled { cursor: default; opacity: 0.55; }
 
 .presence-cursor {
   position: absolute;
-  width: 10px;
-  height: 10px;
+  width: 17px;
+  height: 22px;
   font-size: 0.75rem;
   line-height: 16px;
 }
 
-.presence-cursor::before {
-  content: '';
+.presence-cursor svg {
   position: absolute;
-  inset: -5px auto auto -5px;
-  width: 10px;
-  height: 10px;
-  border: 2px solid var(--panel);
-  border-radius: 50%;
-  background: var(--focus);
+  top: -1px;
+  left: -1px;
+  fill: var(--focus);
+  stroke: var(--panel);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
 }
 
 .presence-cursor span {
   position: absolute;
-  top: 8px;
-  left: 8px;
+  top: 14px;
+  left: 13px;
   width: max-content;
   max-width: 160px;
   padding: 2px 6px;

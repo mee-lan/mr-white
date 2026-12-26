@@ -101,6 +101,7 @@ test('hides the live roster and cursors in History and restores them on return t
     await lee.getByRole('button', { name: 'Zoom in', exact: true }).click();
     await maya.mouse.move(540, 405);
     await expect(mayaCursor).toBeVisible();
+    await expect(mayaCursor.locator('svg')).toBeVisible();
     await expect.poll(() => mayaCursor.evaluate(element => parseFloat(element.style.left))).toBeCloseTo(134.0625, 1);
     await expect.poll(() => mayaCursor.evaluate(element => parseFloat(element.style.top))).toBeCloseTo(406.765625, 1);
     const canvas = lee.getByRole('region', { name: 'Whiteboard canvas' });

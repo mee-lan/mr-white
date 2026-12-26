@@ -20,7 +20,7 @@ The [Workspace page](https://www.figma.com/design/x1TH4xTpyyfPWdSkUHz1AC/Time-Tr
 ## Live presence
 
 - Place the **Live collaborators** roster below the left edge of the workspace header, opposite the History and recovery panels. Use the existing frost surface and compact metadata type. Keep a single row per account and allow longer rosters to scroll. Keep names readable at the narrow width.
-- Show a small labeled marker for each remote tab on the drawing surface. Keep labels at a constant screen size and use the same camera offset and scale as the drawing. Ignore the markers in pointer hit testing and screen-reader navigation. The roster supplies collaborator names to assistive technology.
+- Show an arrow and name label for each remote tab. Place the arrow tip at the reported point using the drawing camera. Keep the arrow and label at a constant screen size. Ignore them in pointer hit testing and screen-reader navigation. The roster supplies collaborator names to assistive technology.
 - Owners, editors, and viewers share pointers while viewing Live. Clear a pointer on canvas exit, touch end, or cancellation. Selecting a History version hides the roster and cursor overlay and ends that tab's presence lease. Merely opening the History panel leaves the live view active. **Return to live** rejoins and renders the new snapshot. A fork shows collaborators on the child board.
 - Clear stale presence when delivery is unavailable and use a short status within the roster. In PostgreSQL-only mode the workspace omits this feature. Presence does not advance the board version or change the drawing or History selection.
 
