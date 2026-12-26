@@ -1168,7 +1168,7 @@ test('signs in on a workspace URL and returns there after authentication', async
   await expect(page.getByRole('button', { name: 'Pen', exact: true })).toBeEnabled();
   await expect(page).toHaveURL(new RegExp(`/workspace/${boardId}$`));
 
-  await page.locator('summary').filter({ hasText: 'Menu' }).click();
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   await expect(page.getByRole('img', { name: /Whiteboard drawing/ })).toHaveCount(0);
@@ -1185,11 +1185,11 @@ test('creates and lists a board, accepts a username invite, and applies live acc
     await maya.getByRole('button', { name: 'Create board' }).click();
     await expect(maya.getByRole('heading', { name: 'Architecture sketches' })).toBeVisible();
     const workspace = maya.url();
-    await maya.locator('summary').filter({ hasText: 'Menu' }).click();
+    await maya.getByRole('button', { name: 'Menu', exact: true }).click();
     await maya.getByRole('link', { name: 'My boards' }).click();
     await maya.getByRole('link', { name: 'Architecture sketches' }).click();
     await expect(maya).toHaveURL(workspace);
-    await maya.locator('summary').filter({ hasText: 'Menu' }).click();
+    await maya.getByRole('button', { name: 'Menu', exact: true }).click();
     await maya.getByRole('link', { name: 'Manage access' }).click();
     await maya.getByLabel('Invitation role').selectOption('EDITOR');
     await maya.getByLabel('Username').fill('lee');
@@ -1235,7 +1235,7 @@ test('a share link survives sign-in, grants viewer access on accept, and can onl
     await maya.getByRole('button', { name: 'Create board' }).click();
     await expect(maya.getByRole('heading', { name: 'View-only sketches' })).toBeVisible();
     const workspace = maya.url();
-    await maya.locator('summary').filter({ hasText: 'Menu' }).click();
+    await maya.getByRole('button', { name: 'Menu', exact: true }).click();
     await maya.getByRole('link', { name: 'Manage access' }).click();
     await maya.getByRole('button', { name: 'Create share link' }).click();
     const linkField = maya.getByLabel('Share link', { exact: true });
@@ -1538,7 +1538,7 @@ test('retries a committed undo once, redoes after reload, and shows activity to 
     await expect(viewer.getByRole('button', { name: 'Live, version 3' })).toBeVisible();
     await expect(drawing).toHaveAccessibleName('Whiteboard drawing, 1 stroke');
 
-    await viewer.getByText('Menu', { exact: true }).click();
+    await viewer.getByRole('button', { name: 'Menu', exact: true }).click();
     await viewer.getByRole('button', { name: 'Activity', exact: true }).click();
     const activity = viewer.getByRole('dialog', { name: 'Board activity' });
     await expect(activity.getByRole('listitem').first()).toContainText('Redid an action');

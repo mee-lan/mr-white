@@ -61,8 +61,8 @@ export function Workspace({ boardId, accountActions, accountError }: {
   const historyToggle = useRef<HTMLButtonElement>(null);
   const clearToggle = useRef<HTMLButtonElement>(null);
   const forkToggle = useRef<HTMLButtonElement>(null);
-  const workspaceMenu = useRef<HTMLDetailsElement>(null);
-  const workspaceMenuToggle = useRef<HTMLElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const workspaceMenuToggle = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
   const dark = theme === 'dark';
   const { board, history, pending, connection, readError, editConflict } = state;
@@ -235,19 +235,31 @@ export function Workspace({ boardId, accountActions, accountError }: {
             aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'}>
             <span className="icon-surface"><img src={dark ? sun : moon} alt="" /></span>
           </button>
-          <details className="workspace-menu" ref={workspaceMenu}>
-            <summary className="text-button" ref={workspaceMenuToggle}>Menu</summary>
-            <div className="workspace-menu-links">
+          <div className="workspace-menu" onBlur={event => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false);
+          }} onKeyDown={event => {
+            if (event.key === 'Escape' && menuOpen) {
+              event.stopPropagation();
+              setMenuOpen(false);
+              workspaceMenuToggle.current?.focus();
+            }
+          }}>
+            <button type="button" className="icon-target" ref={workspaceMenuToggle} aria-label="Menu" title="Menu"
+              aria-expanded={menuOpen} aria-controls={menuOpen ? 'workspace-menu-links' : undefined}
+              onClick={() => setMenuOpen(open => !open)}>
+              <span className="icon-surface"><WorkspaceIcon name="more" /></span>
+            </button>
+            {menuOpen && <div className="workspace-menu-links" id="workspace-menu-links">
               <a className="text-button" href="/">My boards</a>
               {board?.role === 'OWNER' && <a className="text-button" href={`/workspace/${boardId}/manage`}>Manage access</a>}
               {board && <button className="text-button" type="button" aria-haspopup="dialog"
                 onClick={() => {
-                  if (workspaceMenu.current) workspaceMenu.current.open = false;
+                  setMenuOpen(false);
                   setActivityOpen(true);
                 }}>Activity</button>}
               {accountActions}
-            </div>
-          </details>
+            </div>}
+          </div>
         </div>
       </header>
       {accountError && <p className="board-hint" role="alert">{accountError}</p>}

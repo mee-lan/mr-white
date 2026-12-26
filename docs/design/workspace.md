@@ -44,7 +44,7 @@ These presence states extend the browser workspace. The linked Figma matrix repr
 
 ## Board discovery and access
 
-After signing in, show **My boards** with the names and membership roles returned by the server, a board creation form, and pending username invites. The workspace **Menu** leads back to the board list and shows **Manage access** to owners. Use that page to choose editor or viewer access, send a username invite or create a share link, revoke an invitation, and change or remove a member. A share link keeps the requested destination through sign-in and asks for explicit acceptance. Present errors in the same screen where they occur. During an open board session, a role change updates available controls and loss of membership hides the drawing.
+After signing in, show **My boards** with the names and membership roles returned by the server, a board creation form, and pending username invites. The three-dot workspace control is named **Menu** and leads back to the board list. It shows **Manage access** to owners. Use that page to choose editor or viewer access, send a username invite or create a share link, revoke an invitation, and change or remove a member. A share link keeps the requested destination through sign-in and asks for explicit acceptance. Present errors in the same screen where they occur. During an open board session, a role change updates available controls and loss of membership hides the drawing.
 
 ## Engineering and verification
 

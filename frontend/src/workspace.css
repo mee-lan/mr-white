@@ -619,10 +619,6 @@ button:disabled { cursor: default; opacity: 0.55; }
   position: relative;
 }
 
-.workspace-menu summary {
-  cursor: pointer;
-}
-
 .workspace-menu-links {
   position: absolute;
   inset: calc(100% + 4px) 0 auto auto;

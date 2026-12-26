@@ -5,6 +5,7 @@ const glyphs = {
   ellipse: 'M20 12a8 6 0 1 1-16 0 8 6 0 1 1 16 0z',
   text: 'M5 7V4h14v3m-7-3v16m-4 0h8',
   select: 'm5 3 14 9-7 1-3 7z',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
   zoomIn: 'M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12zm4 10 5 5m-12-9h6m-3-3v6',
   zoomOut: 'M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12zm4 10 5 5m-12-9h6',
   hand: 'M8 13V5a2 2 0 0 1 4 0V3a2 2 0 0 1 4 0v2a2 2 0 0 1 4 0v5a2 2 0 0 1 4 0v5a7 7 0 0 1-7 7h-2a7 7 0 0 1-5-2l-6-6a2 2 0 0 1 3-3l1 2m4-8v6m4-6v6m4-1v3',
@@ -16,7 +17,8 @@ const glyphs = {
 export function WorkspaceIcon({ name }: { name: keyof typeof glyphs }) {
   return (
     <svg width="20" height="20" viewBox={name === 'hand' ? '1 -1 26 26' : '0 0 24 24'}
-      aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={name === 'more' ? 3 : 1.8}
+      strokeLinecap="round" strokeLinejoin="round">
       <path d={glyphs[name]} />
     </svg>
   );
