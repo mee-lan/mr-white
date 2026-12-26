@@ -84,6 +84,29 @@ Dependencies — P07-M01..M02.
 
 [ADR 0013](../adr/0013-compensate-board-actions-per-user.md)
 
+<a id="p07-m04"></a>
+
+## P07-M04 — Whiteboard editing and navigation
+
+Dependencies — P07-M01..M03 and P08-M01.
+
+| Task | State | Work and deliverable |
+| --- | --- | --- |
+| P07-M04-T01 | review | Open in Select mode, draw collaborator arrows, fix workspace menu alignment, pan on scroll, and preserve pointer-anchored zoom. |
+| P07-M04-T02 | review | Place multiline text directly on the board with matching draft and saved geometry. |
+| P07-M04-T03 | review | Make new geometries outlines, add fill and center rotation, and preserve collaboration, undo, History, and forks. |
+| P07-M04-T04 | review | Smooth newly captured pen paths and preserve existing ink. |
+
+**Acceptance and validation.** Scroll pans on both available axes without changing the board head. Ctrl+scroll keeps the world point under the pointer fixed. In-place text preserves line breaks and the placement transform. Hollow centers allow selecting objects underneath. Fill and rotation replay identically from events and snapshots, work across sessions, respect viewer and undo rules, and remain independent in forks. A gentle bend becomes smoother while dots, sharp corners, and earlier ink keep their appearance. [Workspace design](../design/workspace.md) · [ADR 0018](../adr/0018-save-shape-appearance-edits.md)
+
+**Initial checks.** Chromium reported Select was not pressed on board entry. The backend reducer rejected the new appearance events before support was added.
+
+**Backend verification.** `./backend/mvnw -f backend/pom.xml -B verify` passed with 79 tests, six skipped cases, and zero Checkstyle violations. `StrokeSaveReloadTest` covers the API schema, viewer rejection, idempotency, and live delivery. `BoardEventStoreTest` checks same-object undo conflicts, snapshot replay, and independent forks. Run either class from IntelliJ with JDK 21 and Docker.
+
+**Browser verification.** Chromium passed all 27 Redis-backed cases with the PostgreSQL-only case skipped. A separate PostgreSQL-only run passed the fallback and shape appearance cases. An earlier run intermittently failed to save a stroke after returning from History. The focused and full diagnostic reruns passed without reproducing it. The clean build passed after removing temporary logging, and the final browser rerun was interrupted. A physical mouse and touchpad check remains pending.
+
+**Next action.** Review the whiteboard changes and rerun Chromium on the review branch. Verify both physical scroll inputs before integration. [Devlog](../devlog/2026-12-26-whiteboard-editing.md)
+
 ## Phase completion and exclusions
 
 Complete when all required tasks meet their milestone acceptance and the [shared Definition of Done](../README.md#definition-of-done). Deliverables are the working increments above, regression evidence, updated API/setup/design references where affected, and recorded decisions.
@@ -92,7 +115,7 @@ Excluded — CRDT/OT implementation, per-field conflict resolution, and destruct
 
 ## Decisions and next action
 
-All three Phase 07 milestones integrated on 12 December 2026 in [PR #22](https://github.com/mee-lan/mr-white/pull/22). GitHub confirmed merge commit [`9046b60`](https://github.com/mee-lan/mr-white/commit/9046b608fff3a19ac29634ba25d64f28ac69951a) on `main` and successful CI for Phase 07 head `9a6e961`. Continue with [P08-M01](08-presence-and-cursors.md#p08-m01).
+The first three Phase 07 milestones integrated on 12 December 2026 in [PR #22](https://github.com/mee-lan/mr-white/pull/22). GitHub confirmed merge commit [`9046b60`](https://github.com/mee-lan/mr-white/commit/9046b608fff3a19ac29634ba25d64f28ac69951a) on `main` and successful CI for Phase 07 head `9a6e961`. P08–P09 later integrated. The owner approved P07-M04 as a follow-up while staging awaits AWS authorization.
 
 ## Change record
 
@@ -106,3 +129,4 @@ All three Phase 07 milestones integrated on 12 December 2026 in [PR #22](https:/
 | 2026-12-12 | Approve per-user compensation, clear as a boundary, and conflict without skipping. | [ADR 0013](../adr/0013-compensate-board-actions-per-user.md) |
 | 2026-12-12 | Verify compensation, activity, and replay across the browser and backend suites. | [P07-M03 evidence](#p07-m03) |
 | 2026-12-13 | Verify Phase 07 integration and close its tasks. | [PR #22](https://github.com/mee-lan/mr-white/pull/22) merged at `9046b60`. |
+| 2026-12-26 | Authorize the editing and navigation follow-up. | [P07-M04](#p07-m04) |
