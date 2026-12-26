@@ -1520,6 +1520,34 @@ test('anchors Ctrl-wheel at the pointer, centers button zoom, and saves unscaled
     await expect.poll(() => inkAt(narrowDrawing, 131, 371)).toBeGreaterThan(0);
     await narrow.getByRole('button', { name: 'Reset view' }).tap();
     await expect.poll(() => inkAt(narrowDrawing, 144, 381)).toBeGreaterThan(0);
+
+    await page.getByRole('button', { name: 'Return to live' }).click();
+    await expect(page.getByRole('button', { name: 'Live, version 2' })).toBeVisible();
+    await page.getByRole('button', { name: 'Close History' }).click();
+    await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+    await page.getByRole('button', { name: 'Pen', exact: true }).click();
+    await page.mouse.move(820, 450);
+    await page.mouse.down();
+    await page.mouse.move(850, 450);
+    await page.mouse.move(880, 465);
+    await page.mouse.move(880, 435);
+    await expect.poll(() => inkAt(drawing, 830, 450)).toBeGreaterThan(0);
+    const canvas = drawing.locator('canvas').first();
+    const pixels = () => canvas.evaluate((element: HTMLCanvasElement) => element.toDataURL());
+    const preview = await pixels();
+    const [smoothSave] = await Promise.all([
+      page.waitForResponse(response => new URL(response.url()).pathname === `${path}/strokes`),
+      page.mouse.up(),
+    ]);
+    expect(smoothSave.status(), await smoothSave.text()).toBe(201);
+    await expect(page.getByRole('button', { name: 'Live, version 3' })).toBeVisible();
+    await expect.poll(pixels).toBe(preview);
+    const smoothed = await (await lee.request.get(path)).json();
+    expect(smoothed.strokes[2].points).toHaveLength(6);
+    await page.getByRole('button', { name: 'Open History' }).click();
+    await page.getByRole('button', { name: /^Version 3,/ }).click();
+    await expect(page.getByRole('button', { name: 'Viewing version 3, latest version 3' })).toBeVisible();
+    await expect.poll(pixels).toBe(preview);
   } finally {
     await Promise.all([maya.close(), lee.close()]);
   }

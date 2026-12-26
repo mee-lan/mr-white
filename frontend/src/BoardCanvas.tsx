@@ -11,6 +11,7 @@ import type { PresenceCursor } from './board-presence';
 import { BoardTextEditor, boardTextFont, boardTextSize } from './BoardTextEditor';
 import { anchorZoom, dragBounds, fromCreation, initialCamera, initialFrame, maxZoom, minZoom, previewDrawing,
   type Bounds, type DrawingPreview } from './drawing-tools';
+import { PenPath } from './pen-path';
 import { activateOnTouchEnd } from './touch-activation';
 import { WorkspaceIcon } from './WorkspaceIcon';
 import penDark from './assets/pen-dark.svg';
@@ -42,7 +43,7 @@ type Props = {
 
 type Tool = 'pen' | 'rectangle' | 'ellipse' | 'text' | 'select' | 'hand';
 type Gesture = { pointerId: number } & (
-  | { kind: 'draw'; points: Point[] }
+  | { kind: 'draw'; path: PenPath }
   | { kind: 'pan'; previous: Point }
   | { kind: 'shape'; shapeKind: 'RECTANGLE' | 'ELLIPSE'; start: Point }
   | { kind: 'text'; start: Point }
@@ -95,6 +96,7 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
   const stage = useRef<Konva.Stage>(null);
   const world = useRef<Konva.Group>(null);
   const penPreview = useRef<Konva.Line>(null);
+  const penDot = useRef<Konva.Circle>(null);
   const gesture = useRef<Gesture | null>(null);
   const [gestureKind, setGestureKind] = useState<Gesture['kind'] | null>(null);
   const [dragPreview, setDragPreview] = useState<DragPreview | null>(null);
@@ -242,10 +244,10 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
   }
 
   function addPoint(point: Point, active: Extract<Gesture, { kind: 'draw' }>) {
-    const previous = active.points.at(-1);
-    if (previous?.x === point.x && previous.y === point.y) return;
-    active.points.push(point);
-    penPreview.current?.points(active.points.flatMap(({ x, y }) => [x, y]));
+    active.path.add(point);
+    const points = active.path.points;
+    penDot.current?.setAttrs({ ...points[0], visible: points.length === 1 });
+    penPreview.current?.points(points.length > 1 ? points.flatMap(({ x, y }) => [x, y]) : []);
   }
 
   function begin(event: PointerEvent<HTMLDivElement>) {
@@ -264,7 +266,7 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
       if (!object) return;
       gesture.current = { kind: 'move', pointerId, id: object.id, start, position: { x: object.x, y: object.y } };
     } else if (tool === 'pen') {
-      gesture.current = { kind: 'draw', pointerId, points: [] };
+      gesture.current = { kind: 'draw', pointerId, path: new PenPath() };
       addPoint(start, gesture.current);
     } else if (tool === 'text') {
       gesture.current = { kind: 'text', pointerId, start };
@@ -323,9 +325,8 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
     if (!editable) return;
     switch (active.kind) {
       case 'draw':
-        addPoint(point, active);
-        penPreview.current?.points([]);
-        onStroke({ points: active.points, color: penColor, width: penWidth });
+        active.path.add(point);
+        onStroke({ points: active.path.points, color: penColor, width: penWidth });
         break;
       case 'shape': {
         const bounds = dragBounds(active.start, point);
@@ -350,6 +351,7 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
   function clearGesture() {
     gesture.current = null;
     penPreview.current?.points([]);
+    penDot.current?.hide();
     setDragPreview(null);
     setGestureKind(null);
   }
@@ -412,6 +414,7 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
                   strokeScaleEnabled={false} strokeWidth={1.5} dash={[4, 3]} />}
                 <Line ref={penPreview} listening={false} points={[]} stroke={penColor} strokeWidth={penWidth}
                   lineCap="round" lineJoin="round" />
+                <Circle ref={penDot} listening={false} visible={false} radius={penWidth / 2} fill={penColor} />
               </Group>
             </Layer>
           </Stage>}
