@@ -8,7 +8,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type Keybo
 import { Circle, Ellipse, Group, Layer, Line, Rect, Stage, Text } from 'react-konva/lib/ReactKonvaCore.js';
 import type { DrawingShape, Point, ShapeEdit, Stroke, UndoDirection } from './board-api';
 import type { PresenceCursor } from './board-presence';
-import { BoardTextDialog } from './BoardTextDialog';
+import { BoardTextEditor, boardTextFont, boardTextSize } from './BoardTextEditor';
 import { anchorZoom, dragBounds, fromCreation, initialCamera, initialFrame, maxZoom, minZoom, previewDrawing,
   type Bounds, type DrawingPreview } from './drawing-tools';
 import { activateOnTouchEnd } from './touch-activation';
@@ -84,7 +84,8 @@ const DrawnObject = memo(function DrawnObject({ shape, listening }: { shape: Dra
     {shape.kind === 'RECTANGLE' && <Rect width={shape.data.width} height={shape.data.height} fill={shape.data.color} />}
     {shape.kind === 'ELLIPSE' && <Ellipse x={shape.data.width / 2} y={shape.data.height / 2}
       radiusX={shape.data.width / 2} radiusY={shape.data.height / 2} fill={shape.data.color} />}
-    {shape.kind === 'TEXT' && <Text text={shape.data.text} fill={shape.data.color} fontFamily="Inter, sans-serif" fontSize={24} />}
+    {shape.kind === 'TEXT' && <Text text={shape.data.text} fill={shape.data.color}
+      fontFamily={boardTextFont} fontSize={boardTextSize} />}
   </Group>;
 });
 
@@ -206,6 +207,7 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
   }
 
   function navigate(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.target !== event.currentTarget) return;
     if (event.key === 'Escape') {
       clearGesture();
       setSelectedId(undefined);
@@ -425,7 +427,13 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
             </div>
           ))}
         </div>}
-        {hint && !gestureKind && <p className="board-hint">{hint}</p>}
+        {editable && textPosition && <BoardTextEditor position={{
+          x: left + textPosition.x * scale, y: top + textPosition.y * scale,
+        }} viewport={size} color={penColor} scale={scale} onCancel={closeText} onSave={text => {
+          onShapeEdit({ type: 'ShapeCreated', id: crypto.randomUUID(), kind: 'TEXT', text, color: penColor, ...textPosition });
+          closeText();
+        }} />}
+        {hint && !gestureKind && !textPosition && <p className="board-hint">{hint}</p>}
       </div>
       <div className="canvas-controls frost" role="group" aria-label="Canvas controls">
         {editable && <div className="canvas-control-group">
@@ -454,10 +462,6 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
           <Control label="Reset view" action={resetView}><WorkspaceIcon name="reset" /></Control>
         </div>
       </div>
-      {editable && textPosition && <BoardTextDialog onCancel={closeText} onSubmit={text => {
-        onShapeEdit({ type: 'ShapeCreated', id: crypto.randomUUID(), kind: 'TEXT', text, color: penColor, ...textPosition });
-        closeText();
-      }} />}
     </>
   );
 }

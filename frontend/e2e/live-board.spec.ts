@@ -1341,8 +1341,14 @@ test('draws rectangle, ellipse, and text through versioned creation commands', a
     await drag(page, [640, 370], [730, 440]);
     await page.getByRole('button', { name: 'Text', exact: true }).click();
     await page.mouse.click(680, 515);
-    await page.getByRole('textbox', { name: 'Board text' }).fill('Sketch notes');
-    await page.getByRole('button', { name: 'Place text' }).click();
+    const input = page.getByRole('textbox', { name: 'Board text' });
+    await expect(page.getByRole('dialog', { name: 'Place text' })).toHaveCount(0);
+    await expect(input).toBeFocused();
+    expect(await input.boundingBox()).toMatchObject({ x: 680, y: 515 });
+    await input.fill('Sketch');
+    await input.press('Shift+Enter');
+    await input.pressSequentially('notes');
+    await input.press('Enter');
     const sequence = before.headSequence + 3;
     await expect(observing.getByRole('button', { name: `Live, version ${sequence}` })).toBeVisible();
     await expect(observing.getByRole('img', { name: /Whiteboard drawing/ })).toHaveAccessibleName(/, 3 shapes$/);
@@ -1350,7 +1356,7 @@ test('draws rectangle, ellipse, and text through versioned creation commands', a
     expect(board.shapes.slice(-3)).toEqual([
       expect.objectContaining({ kind: 'RECTANGLE', x: 470, y: 360, data: expect.objectContaining({ width: 80, height: 45 }) }),
       expect.objectContaining({ kind: 'ELLIPSE', x: 640, y: 370, data: expect.objectContaining({ width: 90, height: 70 }) }),
-      expect.objectContaining({ kind: 'TEXT', x: 680, y: 515, data: expect.objectContaining({ text: 'Sketch notes' }) }),
+      expect.objectContaining({ kind: 'TEXT', x: 680, y: 515, data: expect.objectContaining({ text: 'Sketch\nnotes' }) }),
     ]);
     await expect(page.getByRole('button', { name: `Live, version ${sequence}` })).toBeVisible();
     await page.getByRole('button', { name: 'Open History' }).click();
