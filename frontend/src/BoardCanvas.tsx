@@ -543,7 +543,8 @@ export function BoardCanvas({ shapes, pending, editable, dark, emptyHint, onStro
                 {dragPreview?.kind === 'shape' && <DrawnObject shape={dragPreview.shape} listening={false} />}
                 {selected && outline && <Rect listening={false} {...outline} stroke={dark ? '#93c5fd' : '#1d4ed8'}
                   strokeScaleEnabled={false} strokeWidth={1.5} dash={[4, 3]} />}
-                <Line ref={penPreview} listening={false} points={[]} stroke={penDraft?.color ?? color} strokeWidth={penDraft?.width ?? penWidth}
+                {/* The gesture writes and clears the preview points directly. */}
+                <Line ref={penPreview} listening={false} stroke={penDraft?.color ?? color} strokeWidth={penDraft?.width ?? penWidth}
                   lineCap="round" lineJoin="round" />
                 <Circle ref={penDot} listening={false} visible={false} radius={(penDraft?.width ?? penWidth) / 2}
                   fill={penDraft?.color ?? color} />

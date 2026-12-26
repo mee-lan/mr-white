@@ -12,7 +12,7 @@ Phases 07–09 are integrated. [Phase 09 — Performance and resilience](docs/ph
 
 [P10-M01 — Reproducible release artifact](docs/phases/10-release-and-operations.md#p10-m01) is complete through [PR #25](https://github.com/mee-lan/mr-white/pull/25). P10-M02 uses a private Docker Hub repository for staging images.
 
-Active: [P07-M05 — Toolbar and drawing follow-up](docs/phases/07-drawing-and-history-tools.md#p07-m05). Add header collaboration controls, drawing styles, and diamonds, and investigate the pen preview flicker.
+Active: [P07-M05 — Toolbar and drawing follow-up](docs/phases/07-drawing-and-history-tools.md#p07-m05). Add header collaboration controls, drawing styles, and diamonds, and fix the pen preview flicker.
 
 [P10-M02 — Deploy, observe, restore, and roll back](docs/phases/10-release-and-operations.md#p10-m02) passed the private Docker Hub release and manual Azure rehearsal. The staging resources have been removed and the rehearsal evidence is in review. Task status and evidence live in the phase plan.
 

@@ -12,6 +12,6 @@ On the merged PR #36 code, the probe reported four React commits with an active 
 
 The renderer supplies a fresh `points={[]}` during React updates. React Konva sees the changed array reference and overwrites the data written by the pointer handler. In a disposable comparison build, omitting that prop produced zero resets and pixel alpha 255 in both checks. The preview continued to save normally on release.
 
-The proposed fix gives gesture code sole ownership of the line points. Test the initial dot, the held line during presence updates, release, and cancellation. The experiment changed only a temporary checkout. [Preview component](../../frontend/src/BoardCanvas.tsx)
+The follow-up fix removes the React line points prop, so the gesture code alone writes and clears the preview points. A Chromium regression first measured zero alpha mid-stroke, then confirmed the dot and line stayed visible during collaborator updates, release saved the stroke, and Escape canceled the next stroke. [Preview component](../../frontend/src/BoardCanvas.tsx)
 
-**Sharing.** Devlog only. The isolated experiment provides a candidate for a follow-up regression.
+**Sharing.** Devlog only. The regression captures the render-time reset and the verified fix.

@@ -23,6 +23,7 @@ const undoBoardId = '11234567-89ab-4cde-8fab-0123456789ab';
 const presenceBoardId = '21234567-89ab-4cde-8fab-0123456789ab';
 const presenceTabsBoardId = '31234567-89ab-4cde-8fab-0123456789ab';
 const presenceOutageBoardId = '41234567-89ab-4cde-8fab-0123456789ab';
+const penPreviewBoardId = '71234567-89ab-4cde-8fab-0123456789ab';
 const styleBoardId = '61234567-89ab-4cde-8fab-0123456789ab';
 const appearanceBoardId = '51234567-89ab-4cde-8fab-0123456789ab';
 
@@ -56,7 +57,7 @@ test.beforeAll(() => {
         ('${queueBoardId}'), ('${edgeBoardId}'), ('${panBoardId}'), ('${touchPanBoardId}'), ('${clearBoardId}'),
         ('${forkBoardId}'), ('${sharedBoardId}'), ('${recoveryBoardId}'), ('${reconnectBoardId}'), ('${accessBoardId}'),
         ('${shapeReplayBoardId}'), ('${toolEditBoardId}'), ('${zoomBoardId}'), ('${undoBoardId}'),
-        ('${presenceBoardId}'), ('${presenceTabsBoardId}'), ('${presenceOutageBoardId}'), ('${appearanceBoardId}'), ('${styleBoardId}')
+        ('${presenceBoardId}'), ('${presenceTabsBoardId}'), ('${presenceOutageBoardId}'), ('${appearanceBoardId}'), ('${styleBoardId}'), ('${penPreviewBoardId}')
       ON CONFLICT DO NOTHING;
       UPDATE whiteboard.boards SET name = 'Workshop board' WHERE id = '${boardId}';
       INSERT INTO whiteboard.board_memberships (board_id, account_id, role)
@@ -79,7 +80,8 @@ test.beforeAll(() => {
              ('${presenceTabsBoardId}', 'maya', 'EDITOR'), ('${presenceTabsBoardId}', 'lee', 'VIEWER'),
              ('${presenceOutageBoardId}', 'maya', 'EDITOR'), ('${presenceOutageBoardId}', 'lee', 'VIEWER'),
              ('${appearanceBoardId}', 'maya', 'EDITOR'), ('${appearanceBoardId}', 'lee', 'VIEWER'),
-             ('${styleBoardId}', 'maya', 'EDITOR'))
+             ('${styleBoardId}', 'maya', 'EDITOR'),
+             ('${penPreviewBoardId}', 'maya', 'EDITOR'), ('${penPreviewBoardId}', 'lee', 'VIEWER'))
       AS fixture(board_id, username, role)
       JOIN whiteboard.accounts account ON account.username = fixture.username ON CONFLICT DO NOTHING;
   `);
@@ -261,6 +263,57 @@ test('places collaborator badges in the header and discloses overflow on touch',
     await expect(lee.getByRole('region', { name: 'Live collaborators' }).getByRole('listitem')).toHaveText(/maya|lee/);
   } finally {
     await Promise.all([desktop.close(), narrow.close()]);
+  }
+});
+
+test('keeps the held pen preview visible during collaborator updates', async ({ browser, baseURL }) => {
+  test.skip(!process.env.WHITEBOARD_E2E_REDIS, 'Presence requires Redis');
+  const editor = await accountContext(browser, 'maya', { baseURL });
+  const viewer = await accountContext(browser, 'lee', { baseURL });
+  try {
+    const maya = await editor.newPage();
+    const lee = await viewer.newPage();
+    const url = `/workspace/${penPreviewBoardId}`;
+    await Promise.all([maya.goto(url), lee.goto(url)]);
+    await expectCollaborator(maya.getByRole('region', { name: 'Live collaborators' }), 'lee');
+    await maya.getByRole('button', { name: 'Pen', exact: true }).click();
+    const drawing = maya.getByRole('img', { name: /Whiteboard drawing/ });
+    const cursor = maya.getByTestId('presence-cursor').filter({ hasText: 'lee' });
+    const moveCollaborator = async (x: number, y: number) => {
+      await lee.mouse.move(x, y);
+      await expect(cursor).toHaveCSS('left', `${x}px`);
+      // Let Konva paint after React applies the new collaborator position.
+      await maya.evaluate(() => new Promise<void>(resolve => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      }));
+    };
+
+    await maya.mouse.move(500, 410);
+    await maya.mouse.down();
+    await expect.poll(() => inkAt(drawing, 500, 410)).toBeGreaterThan(0);
+    await moveCollaborator(670, 440);
+    expect(await inkAt(drawing, 500, 410)).toBeGreaterThan(0);
+
+    await maya.mouse.move(560, 410);
+    await moveCollaborator(710, 460);
+    expect(await inkAt(drawing, 530, 410)).toBeGreaterThan(0);
+    await expect(drawing).toHaveAccessibleName('Whiteboard drawing, 0 strokes');
+
+    await maya.mouse.up();
+    const saved = lee.getByRole('img', { name: 'Whiteboard drawing, 1 stroke' });
+    await expect.poll(() => inkAt(saved, 530, 410)).toBeGreaterThan(0);
+    await expect(maya.getByRole('button', { name: 'Live, version 1' })).toBeVisible();
+
+    await maya.mouse.move(500, 500);
+    await maya.mouse.down();
+    await maya.mouse.move(560, 500);
+    await expect.poll(() => inkAt(drawing, 530, 500)).toBeGreaterThan(0);
+    await maya.keyboard.press('Escape');
+    await maya.mouse.up();
+    await expect.poll(() => inkAt(drawing, 530, 500)).toBe(0);
+    await expect(maya.getByRole('button', { name: 'Live, version 1' })).toBeVisible();
+  } finally {
+    await Promise.all([editor.close(), viewer.close()]);
   }
 });
 

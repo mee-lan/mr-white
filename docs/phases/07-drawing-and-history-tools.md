@@ -117,17 +117,17 @@ Depends on merged P07-M04 and the live presence contract from P08-M01.
 | --- | --- | --- |
 | P07-M05-T01 | review | Add header collaborator badges and overflow. Move undo and redo to the header and give live editors matching keyboard shortcuts. |
 | P07-M05-T02 | review | Persist drawing styles, add diamond editing and replay, and return to Select after valid shape placement. |
-| P07-M05-T03 | review | Reproduce the held-pen flicker, identify its cause, and verify a candidate in an isolated experiment. |
+| P07-M05-T03 | review | Reproduce and fix the held-pen flicker. Verify the dot, active line, release, and cancellation during collaborator updates. |
 
 **Initial checks.** Chromium could not find a collaborator badge in the header. The Diamond API test expected HTTP 201 and received HTTP 400 from the earlier build.
 
 **Acceptance.** Every online account can be found from the header. Board shortcuts use the same permissions and queue rules as the buttons and leave native text undo available. A styled diamond looks the same when saved, replayed from a snapshot, and forked at that version. A canceled shape remains on its drawing tool, and a successful placement returns to Select.
 
-**Pen investigation.** The preview line received an empty React `points` array on each render while the gesture wrote directly to the same Konva attribute. Chromium showed populated draft samples with an empty Konva line, then saved the stroke normally on release. In an isolated A/B run, the original cleared the line four times. Omitting the React `points` prop held the ink through the collaborator update with zero resets. Ship that change separately after a regression checks held strokes, dots, cancellation, and release. [Reproduction](../devlog/2026-12-26-whiteboard-toolbar.md#pen-preview-flicker)
+**Pen investigation.** The preview line received an empty React `points` array on each render while the gesture wrote directly to the same Konva attribute. Chromium showed populated draft samples with an empty Konva line, then saved the stroke normally on release. In an isolated A/B run, the original cleared the line four times. Omitting the React `points` prop held the ink through the collaborator update with zero resets. The fix gives the gesture sole ownership of the preview points. The regression observed zero alpha mid-stroke before the fix and checks that the dot and line remain visible during collaborator updates, release saves the stroke, and cancellation clears the draft. All six focused Chromium drawing checks passed with Redis. The full browser rerun after the fix passed 30 cases with only the PostgreSQL-only case skipped. The earlier post-History write failure did not recur in this run. [Reproduction](../devlog/2026-12-26-whiteboard-toolbar.md#pen-preview-flicker)
 
 **Verification.** Maven verify passed 79 tests with six skipped and zero Checkstyle violations. The six focused header cases passed in Chromium with Redis. Three clean PostgreSQL-only cases passed, covering the Redis-free fallback, Diamond rotation and fork, and drawing-style persistence. The full Redis-backed rerun passed 28 cases with one skipped and one failed. The existing zoom test reproduced the P07-M04 save failure after returning from History. Temporary diagnostics recorded an HTTP 403 on that stroke write. Both new drawing scenarios passed in the same run. The diagnostics were removed from the feature branch.
 
-**Next action.** Review the follow-up commits. Track the confirmed pen preview fix and the separate post-History write failure before claiming a clean full-browser run. Run `StrokeSaveReloadTest` and `BoardEventStoreTest` in IntelliJ with JDK 21 and Docker to exercise the Diamond API, authorization, snapshot, and fork behavior.
+**Next action.** Review the follow-up commits. Track the separate post-History write failure before claiming a clean full-browser run. Run `StrokeSaveReloadTest` and `BoardEventStoreTest` in IntelliJ with JDK 21 and Docker to exercise the Diamond API, authorization, snapshot, and fork behavior.
 
 ## Phase completion and exclusions
 
