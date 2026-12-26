@@ -2,6 +2,7 @@ const glyphs = {
   undo: 'm9 5-5 5 5 5m-5-5h9a6 6 0 0 1 6 6v3',
   redo: 'm15 5 5 5-5 5m5-5h-9a6 6 0 0 0-6 6v3',
   rectangle: 'M4 5h16v14H4z',
+  diamond: 'm12 4 8 8-8 8-8-8Z',
   ellipse: 'M20 12a8 6 0 1 1-16 0 8 6 0 1 1 16 0z',
   text: 'M5 7V4h14v3m-7-3v16m-4 0h8',
   select: 'm5 3 14 9-7 1-3 7z',

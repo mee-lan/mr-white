@@ -12,7 +12,7 @@ Phases 07–09 are integrated. [Phase 09 — Performance and resilience](docs/ph
 
 [P10-M01 — Reproducible release artifact](docs/phases/10-release-and-operations.md#p10-m01) is complete through [PR #25](https://github.com/mee-lan/mr-white/pull/25). P10-M02 uses a private Docker Hub repository for staging images.
 
-Active: [P07-M04 — Whiteboard editing and navigation](docs/phases/07-drawing-and-history-tools.md#p07-m04). The canvas controls, inline text, shape editing, and pen smoothing are in review.
+Active: [P07-M05 — Toolbar and drawing follow-up](docs/phases/07-drawing-and-history-tools.md#p07-m05). Add header collaboration controls, drawing styles, and diamonds, and fix the pen preview flicker.
 
 [P10-M02 — Deploy, observe, restore, and roll back](docs/phases/10-release-and-operations.md#p10-m02) passed the private Docker Hub release and manual Azure rehearsal. The staging resources have been removed and the rehearsal evidence is in review. Task status and evidence live in the phase plan.
 
@@ -26,7 +26,7 @@ The original baseline is the owner's local `Time-Travel Whiteboard Full Project 
 | FR2 | Create/list boards, owner/editor/viewer roles, invite by username or role-bearing share link. | P06-M02 |
 | FR3 | Server-enforced viewer restrictions on every mutation and authorized subscription. | P02-M02, P06-M02, P07-M01 |
 | FR4 | Join a board, load state, and follow live changes. HTTP plus SSE supersedes the original WebSocket transport proposal. | P02-M03, P04-M01, P05-M02 |
-| FR5 | Freehand, clear the live board, rectangle, ellipse, text, move, delete, fill, and rotation tools. | P04-M01, P04-M02, P07-M02, P07-M04 |
+| FR5 | Freehand, clear the live board, rectangle, ellipse, text, move, delete, fill, and rotation tools, plus diamonds and drawing styles. | P04-M01, P04-M02, P07-M02, P07-M04, P07-M05 |
 | FR6 | Live cursors and presence list. | P08-M01 |
 | FR7 | Per-user undo/redo through compensating events. | P07-M03 |
 | FR8 | Immutable events with per-board ordering. | P02-M01, P02-M04, P07-M01 |
@@ -85,5 +85,6 @@ Java 21, Spring Boot 4, JdbcTemplate, PostgreSQL, and Flyway provide the durable
 | 2026-12-13 | Record verified Phase 07 integration and approve the Phase 08 presence design. | [Phase 07 merge evidence](docs/phases/07-drawing-and-history-tools.md#decisions-and-next-action) · [ADR 0014](docs/adr/0014-separate-ephemeral-presence-from-durable-collaboration.md) |
 | 2026-12-16 | Complete Phase 09 after verified PR #24 merge; identify P10-M01 refinement as the next action. | [Phase 09 integration evidence](docs/phases/09-performance-and-resilience.md#verified-integration--16-december-2026) |
 | 2026-12-26 | Start an owner-approved canvas editing and navigation follow-up. | [P07-M04](docs/phases/07-drawing-and-history-tools.md#p07-m04) |
+| 2026-12-26 | Authorize header controls, drawing styles, diamonds, and investigation of the pen preview. | [P07-M05](docs/phases/07-drawing-and-history-tools.md#p07-m05) |
 
 Future scope changes update this table and affected phase records. Significant architectural decisions belong in ADRs.

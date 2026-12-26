@@ -30,11 +30,11 @@ export function dragBounds(start: Point, end: Point): Bounds {
 export function fromCreation(edit: Extract<ShapeEdit, { type: 'ShapeCreated' }>): DrawingShape {
   const { id, x, y, color } = edit;
   if (edit.kind === 'TEXT') return { id, kind: edit.kind, x, y, data: { text: edit.text, color } };
-  return { id, kind: edit.kind, x, y, data: { width: edit.width, height: edit.height, color, filled: edit.filled } };
+  return { id, kind: edit.kind, x, y, data: { width: edit.width, height: edit.height, color, filled: edit.filled, outlineWidth: edit.outlineWidth } };
 }
 
 export function isGeometric(shape: DrawingShape | undefined): shape is GeometricShape {
-  return shape?.kind === 'RECTANGLE' || shape?.kind === 'ELLIPSE';
+  return shape?.kind === 'RECTANGLE' || shape?.kind === 'ELLIPSE' || shape?.kind === 'DIAMOND';
 }
 
 export function normalizeRotation(degrees: number) {

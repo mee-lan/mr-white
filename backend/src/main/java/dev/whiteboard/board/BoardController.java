@@ -128,7 +128,7 @@ class BoardController {
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "Create, move, delete, fill, or rotate a board object",
             description = "Requires CSRF and a UUID idempotency key. Moves set an absolute world position. "
-                    + "Fill and rotation edits apply to rectangles and ellipses.",
+                    + "Fill and rotation edits apply to rectangles, ellipses, and diamonds.",
             parameters = @Parameter(name = "X-CSRF-TOKEN", in = ParameterIn.HEADER, required = true),
             responses = {@ApiResponse(responseCode = "429", description = "New write budget exhausted",
                     headers = @Header(name = "Retry-After", description = "Seconds before retrying",

@@ -150,8 +150,8 @@ class BoardEventStoreTest {
         String id = UUID.randomUUID().toString();
         JsonMapper json = JsonMapper.builder().build();
         var shape = json.readTree("""
-                {"id":"%s","kind":"RECTANGLE","x":1,"y":2,
-                 "data":{"width":40,"height":20,"color":"blue","filled":false}}
+                {"id":"%s","kind":"DIAMOND","x":1,"y":2,
+                 "data":{"width":40,"height":20,"color":"blue","filled":false,"outlineWidth":6}}
                 """.formatted(id));
         var fill = json.createObjectNode().put("id", id).put("filled", true);
         var rotate = json.createObjectNode().put("id", id).put("rotation", 30);
@@ -162,6 +162,7 @@ class BoardEventStoreTest {
                 .isInstanceOf(BoardEventStore.ShapeConflictException.class);
         var full = read(board, null);
         assertThat(full.displayedSequence()).isEqualTo(3);
+        assertThat(full.shapes().getFirst().data().path("outlineWidth").asDouble()).isEqualTo(6);
         snapshots.generate(board, 2, 1);
         var fromSnapshot = read(board, null);
         assertThat(fromSnapshot.snapshotSequence()).isEqualTo(2);

@@ -92,10 +92,10 @@ Dependencies — P07-M01..M03 and P08-M01.
 
 | Task | State | Work and deliverable |
 | --- | --- | --- |
-| P07-M04-T01 | review | Open in Select mode, draw collaborator arrows, fix workspace menu alignment, pan on scroll, and preserve pointer-anchored zoom. |
-| P07-M04-T02 | review | Place multiline text directly on the board with matching draft and saved geometry. |
-| P07-M04-T03 | review | Make new geometries outlines, add fill and center rotation, and preserve collaboration, undo, History, and forks. |
-| P07-M04-T04 | review | Smooth newly captured pen paths and preserve existing ink. |
+| P07-M04-T01 | completed | Open in Select mode, draw collaborator arrows, fix workspace menu alignment, pan on scroll, and preserve pointer-anchored zoom. |
+| P07-M04-T02 | completed | Place multiline text directly on the board with matching draft and saved geometry. |
+| P07-M04-T03 | completed | Make new geometries outlines, add fill and center rotation, and preserve collaboration, undo, History, and forks. |
+| P07-M04-T04 | completed | Smooth newly captured pen paths and preserve existing ink. |
 
 **Acceptance and validation.** Scroll pans on both available axes without changing the board head. Ctrl+scroll keeps the world point under the pointer fixed. In-place text preserves line breaks and the placement transform. Hollow centers allow selecting objects underneath. Fill and rotation replay identically from events and snapshots, work across sessions, respect viewer and undo rules, and remain independent in forks. A gentle bend becomes smoother while dots, sharp corners, and earlier ink keep their appearance. [Workspace design](../design/workspace.md) · [ADR 0018](../adr/0018-save-shape-appearance-edits.md)
 
@@ -105,7 +105,29 @@ Dependencies — P07-M01..M03 and P08-M01.
 
 **Browser verification.** Chromium passed all 27 Redis-backed cases with the PostgreSQL-only case skipped. A separate PostgreSQL-only run passed the fallback and shape appearance cases. An earlier run intermittently failed to save a stroke after returning from History. The focused and full diagnostic reruns passed without reproducing it. The clean build passed after removing temporary logging, and the final browser rerun was interrupted. A physical mouse and touchpad check remains pending.
 
-**Next action.** Review the whiteboard changes and rerun Chromium on the review branch. Verify both physical scroll inputs before integration. [Devlog](../devlog/2026-12-26-whiteboard-editing.md)
+**Integration.** [PR #36](https://github.com/mee-lan/mr-white/pull/36) merged as `d14169c`. The physical mouse and touchpad check remains pending. [Devlog](../devlog/2026-12-26-whiteboard-editing.md)
+
+<a id="p07-m05"></a>
+
+## P07-M05 — Toolbar and drawing follow-up
+
+Depends on merged P07-M04 and the live presence contract from P08-M01.
+
+| Task | State | Work and deliverable |
+| --- | --- | --- |
+| P07-M05-T01 | review | Add header collaborator badges and overflow. Move undo and redo to the header and give live editors matching keyboard shortcuts. |
+| P07-M05-T02 | review | Persist drawing styles, add diamond editing and replay, and return to Select after valid shape placement. |
+| P07-M05-T03 | review | Reproduce and fix the held-pen flicker. Verify the dot, active line, release, and cancellation during collaborator updates. |
+
+**Initial checks.** Chromium could not find a collaborator badge in the header. The Diamond API test expected HTTP 201 and received HTTP 400 from the earlier build.
+
+**Acceptance.** Every online account can be found from the header. Board shortcuts use the same permissions and queue rules as the buttons and leave native text undo available. A styled diamond looks the same when saved, replayed from a snapshot, and forked at that version. A canceled shape remains on its drawing tool, and a successful placement returns to Select.
+
+**Pen investigation.** The preview line received an empty React `points` array on each render while the gesture wrote directly to the same Konva attribute. Chromium showed populated draft samples with an empty Konva line, then saved the stroke normally on release. In an isolated A/B run, the original cleared the line four times. Omitting the React `points` prop held the ink through the collaborator update with zero resets. The fix gives the gesture sole ownership of the preview points. The regression observed zero alpha mid-stroke before the fix and checks that the dot and line remain visible during collaborator updates, release saves the stroke, and cancellation clears the draft. All six focused Chromium drawing checks passed with Redis. The full browser rerun after the fix passed 30 cases with only the PostgreSQL-only case skipped. The earlier post-History write failure did not recur in this run. [Reproduction](../devlog/2026-12-26-whiteboard-toolbar.md#pen-preview-flicker)
+
+**Verification.** Maven verify passed 79 tests with six skipped and zero Checkstyle violations. The six focused header cases passed in Chromium with Redis. Three clean PostgreSQL-only cases passed, covering the Redis-free fallback, Diamond rotation and fork, and drawing-style persistence. The full Redis-backed rerun passed 28 cases with one skipped and one failed. The existing zoom test reproduced the P07-M04 save failure after returning from History. Temporary diagnostics recorded an HTTP 403 on that stroke write. Both new drawing scenarios passed in the same run. The diagnostics were removed from the feature branch.
+
+**Next action.** Review the follow-up commits. Track the separate post-History write failure before claiming a clean full-browser run. Run `StrokeSaveReloadTest` and `BoardEventStoreTest` in IntelliJ with JDK 21 and Docker to exercise the Diamond API, authorization, snapshot, and fork behavior.
 
 ## Phase completion and exclusions
 
@@ -130,3 +152,4 @@ The first three Phase 07 milestones integrated on 12 December 2026 in [PR #22](h
 | 2026-12-12 | Verify compensation, activity, and replay across the browser and backend suites. | [P07-M03 evidence](#p07-m03) |
 | 2026-12-13 | Verify Phase 07 integration and close its tasks. | [PR #22](https://github.com/mee-lan/mr-white/pull/22) merged at `9046b60`. |
 | 2026-12-26 | Authorize the editing and navigation follow-up. | [P07-M04](#p07-m04) |
+| 2026-12-26 | Authorize header and drawing changes plus the pen flicker investigation. | [P07-M05](#p07-m05) |

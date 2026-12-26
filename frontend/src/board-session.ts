@@ -88,13 +88,15 @@ function applyPage(board: Board, page: CatchUpPage, target: number): Board {
         const shape = event.payload;
         if (event.schemaVersion !== 2 || !shape || shapes.has(shape.id)
           || typeof shape.id !== 'string' || !Number.isFinite(shape.x) || !Number.isFinite(shape.y)
-          || !['RECTANGLE', 'ELLIPSE', 'TEXT'].includes(shape.kind) || typeof shape.data?.color !== 'string') {
+          || !(shape.kind === 'TEXT' || isGeometric(shape)) || typeof shape.data?.color !== 'string') {
           throw new Error('Invalid shape creation');
         }
         if (shape.kind === 'TEXT' ? typeof shape.data.text !== 'string'
           : !Number.isFinite(shape.data.width) || !Number.isFinite(shape.data.height)
             || shape.data.width <= 0 || shape.data.height <= 0
-            || (shape.data.filled !== undefined && typeof shape.data.filled !== 'boolean')) {
+            || (shape.data.filled !== undefined && typeof shape.data.filled !== 'boolean')
+            || (shape.data.outlineWidth !== undefined
+              && (!Number.isFinite(shape.data.outlineWidth) || shape.data.outlineWidth <= 0))) {
           throw new Error('Invalid shape geometry');
         }
         shapes.set(shape.id, shape);

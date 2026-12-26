@@ -1,4 +1,4 @@
-import { canEdit } from './board-api';
+import { canEdit, type UndoDirection } from './board-api';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BoardCanvas } from './BoardCanvas';
 import { BoardActivity } from './BoardActivity';
@@ -16,8 +16,6 @@ import historyCloseDark from './assets/history-close-dark.svg';
 import historyCloseLight from './assets/history-close-light.svg';
 import historyDark from './assets/history-dark.svg';
 import historyLight from './assets/history-light.svg';
-import liveDark from './assets/live-dark.svg';
-import liveLight from './assets/live-light.svg';
 import moon from './assets/moon.svg';
 import replayDark from './assets/replay-dark.svg';
 import replayLight from './assets/replay-light.svg';
@@ -53,6 +51,7 @@ export function Workspace({ boardId, accountActions, accountError }: {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
+  const [gestureActive, setGestureActive] = useState(false);
   const [fork, setFork] = useState<{ sequence: number; phase: ForkPhase } | null>(null);
   const [slowSave, setSlowSave] = useState(false);
   const [presence, setPresence] = useState<PresenceState>({ phase: 'connecting' });
@@ -66,6 +65,7 @@ export function Workspace({ boardId, accountActions, accountError }: {
   const restoreFocus = useRef(false);
   const dark = theme === 'dark';
   const { board, history, pending, connection, readError, editConflict } = state;
+  const editor = canEdit(board?.role);
   const livePresence = board !== null && state.presenceEnabled && history === null;
   const remoteCursors = livePresence && presence.phase === 'ready' ? presence.members.flatMap(member =>
     member.tabs.flatMap(tab => tab.cursor && tab.cursorId !== presence.ownCursorId
@@ -112,6 +112,28 @@ export function Workspace({ boardId, accountActions, accountError }: {
     }
   }, [state.history]);
 
+  const canCompensate = editor && !history && !clearOpen && !fork && !activityOpen && !gestureActive
+    && !!board?.headSequence && pending.length === 0;
+
+  function compensate(direction: UndoDirection) {
+    if (canCompensate) session.current?.compensate(direction);
+  }
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      const target = event.target;
+      if (event.defaultPrevented || !event.ctrlKey || event.altKey || event.metaKey || event.shiftKey
+        || event.isComposing || !canCompensate
+        || (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select, dialog, .board-text-editor')))) return;
+      const key = event.key.toLowerCase();
+      if (key !== 'z' && key !== 'y') return;
+      event.preventDefault();
+      if (!event.repeat) compensate(key === 'z' ? 'undo' : 'redo');
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [canCompensate]);
+
   function closeHistory() {
     setHistoryOpen(false);
     historyToggle.current?.focus();
@@ -127,7 +149,6 @@ export function Workspace({ boardId, accountActions, accountError }: {
   const latest = latestKnownVersion(state);
   const newerVersion = !!history && latest > history.displayed.displayedSequence;
   const replayArt = newerVersion ? (dark ? replayNewerDark : replayNewerLight) : (dark ? replayDark : replayLight);
-  const editor = canEdit(board?.role);
   const canClear = editor && !history && !!board?.shapes.length && !pending.length;
   const clearSequences = history && history.displayed.headSequence > (board?.displayedSequence ?? 0)
     ? history.displayed.clearSequences : board?.clearSequences;
@@ -182,7 +203,7 @@ export function Workspace({ boardId, accountActions, accountError }: {
   }
 
   return (
-    <main className="workspace" data-theme={theme} data-replay={!!history} onKeyDown={event => {
+    <main className="workspace" data-theme={theme} data-replay={!!history} data-editor={editor} onKeyDown={event => {
       if (event.key === 'Escape' && historyOpen && !clearOpen && !fork) closeHistory();
     }}>
       <header className="workspace-header frost">
@@ -199,10 +220,11 @@ export function Workspace({ boardId, accountActions, accountError }: {
           {board && (
             <Detail label={connectionLabel} text={connectionLabel}>
               {history ? <img src={replayArt} alt="" />
-                : connection === 'live' ? <img src={dark ? liveDark : liveLight} alt="" />
+                : connection === 'live' ? <span className="live-version">v{board.displayedSequence}</span>
                 : <span className="icon-surface connection-icon"><span aria-hidden="true">…</span></span>}
             </Detail>
           )}
+          {livePresence && presence.phase === 'ready' && <PresenceRoster state={presence} />}
         </div>
         {history && (
           <button className="return-live" type="button" disabled={history.phase === 'returning'}
@@ -214,6 +236,13 @@ export function Workspace({ boardId, accountActions, accountError }: {
           </button>
         )}
         <div className="workspace-actions">
+          {editor && !history && (['undo', 'redo'] as const).map(direction => {
+            const label = direction === 'undo' ? 'Undo' : 'Redo';
+            return <button key={direction} type="button" className="icon-target" aria-label={label} title={label}
+              disabled={!canCompensate} onClick={() => compensate(direction)}>
+              <span className="icon-surface"><WorkspaceIcon name={direction} /></span>
+            </button>;
+          })}
           {editor && !history && (
             <button ref={clearToggle} type="button" className="icon-target" aria-label="Clear board" title="Clear board"
               aria-haspopup="dialog" aria-disabled={!canClear} onClick={openClear}
@@ -263,7 +292,7 @@ export function Workspace({ boardId, accountActions, accountError }: {
         </div>
       </header>
       {accountError && <p className="board-hint" role="alert">{accountError}</p>}
-      {livePresence && <PresenceRoster state={presence} />}
+      {livePresence && presence.phase !== 'ready' && <PresenceRoster state={presence} />}
 
       {displayed && <BoardCanvas key={boardId} shapes={displayed.shapes}
         pending={history ? [] : pending.filter(entry => entry.kind === 'stroke' || entry.kind === 'shape')
@@ -272,8 +301,7 @@ export function Workspace({ boardId, accountActions, accountError }: {
         onStroke={stroke => session.current?.save(stroke)} onShapeEdit={edit => session.current?.editShape(edit)}
         remoteCursors={remoteCursors}
         onPresencePoint={livePresence ? point => presenceSession.current?.point(point) : undefined}
-        onCompensate={direction => session.current?.compensate(direction)}
-        canCompensate={board != null && board.headSequence > 0 && pending.length === 0} />}
+        onGestureChange={setGestureActive} />}
 
       {!board && <section className="board-hint entry-status" aria-live="polite">
         <p>{unavailable}</p>

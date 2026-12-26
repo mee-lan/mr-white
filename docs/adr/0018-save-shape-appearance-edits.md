@@ -10,4 +10,8 @@ The workspace explicitly sets `filled: false` on new geometries. Older creation 
 
 Each app instance needs readers that support the two new event types before this build accepts shape appearance edits. An older release cannot replay logs containing those events without a compatibility backport.
 
+## Diamond and outline width
+
+P07-M05 adds diamonds to the same event payload and editing rules. A diamond uses the four side midpoints of its bounds and rotates around their center. An omitted fill on a new diamond means an outline. An optional `outlineWidth` on geometric creation persists the selected board-unit width. An outline without a width uses the previous default of 3. New readers can replay existing boards. Readers must support the new kind before any runtime accepts diamond creation.
+
 [Phase plan](../phases/07-drawing-and-history-tools.md#p07-m04)

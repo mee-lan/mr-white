@@ -196,6 +196,8 @@ class StrokeSaveReloadTest {
             assertThat(edit.path("parameters").toString()).contains("Idempotency-Key", CSRF_HEADER);
             assertThat(edit.path("responses").has("409")).isTrue();
             JsonNode editProperties = document.at("/components/schemas/ShapeEdit/properties");
+            assertThat(editProperties.at("/kind/enum").toString()).contains("DIAMOND");
+            assertThat(editProperties.at("/outlineWidth/type").asString()).isEqualTo("number");
             assertThat(editProperties.at("/type/enum").toString()).contains("ShapeFillChanged", "ShapeRotated");
             assertThat(editProperties.at("/filled/type").asString()).isEqualTo("boolean");
             assertThat(editProperties.at("/rotation/type").asString()).isEqualTo("number");
@@ -239,8 +241,8 @@ class StrokeSaveReloadTest {
         addMember(board, "lee", "VIEWER");
         String id = UUID.randomUUID().toString();
         String create = """
-                {"type":"ShapeCreated","id":"%s","kind":"ELLIPSE","x":10,"y":20,
-                 "width":60,"height":40,"color":"blue","filled":false}
+                {"type":"ShapeCreated","id":"%s","kind":"DIAMOND","x":10,"y":20,
+                 "width":60,"height":40,"color":"blue","filled":false,"outlineWidth":6}
                 """.formatted(id);
         String fill = """
                 {"type":"ShapeFillChanged","id":"%s","filled":true}
@@ -256,6 +258,9 @@ class StrokeSaveReloadTest {
             assertThat(sendEdit(viewer, board, "lee", LEE_PASSWORD, fill, UUID.randomUUID()).statusCode()).isEqualTo(403);
             assertThat(sendEdit(editor, board, "maya", MAYA_PASSWORD, rotate.replace(":45", ":360"), UUID.randomUUID())
                     .statusCode()).isEqualTo(400);
+            assertThat(sendEdit(editor, board, "maya", MAYA_PASSWORD,
+                    create.replace(id, UUID.randomUUID().toString()).replace(":6}", ":0}"), UUID.randomUUID())
+                    .statusCode()).isEqualTo(400);
             UUID key = UUID.randomUUID();
             assertThat(sendEdit(editor, board, "maya", MAYA_PASSWORD, fill, key).body()).isEqualTo("{\"sequence\":2}");
             assertThat(sendEdit(editor, board, "maya", MAYA_PASSWORD, rotate, UUID.randomUUID()).body())
@@ -265,6 +270,7 @@ class StrokeSaveReloadTest {
                 var state = watcher.state().get(5, TimeUnit.SECONDS);
                 assertThat(state.cursor()).isEqualTo(3);
                 var data = state.shapes().getFirst().path("data");
+                assertThat(data.path("outlineWidth").asDouble()).isEqualTo(6);
                 assertThat(data.path("filled").asBoolean()).isTrue();
                 assertThat(data.path("rotation").asDouble()).isEqualTo(45);
             });

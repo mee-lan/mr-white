@@ -229,32 +229,58 @@ button:disabled { cursor: default; opacity: 0.55; }
   white-space: nowrap;
 }
 
-.presence-roster {
+.presence-badges {
+  display: flex;
+  align-items: center;
+}
+
+.presence-badge .icon-surface {
+  border-color: var(--border);
+  border-radius: 50%;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.presence-overflow { position: relative; }
+.presence-overflow summary { list-style: none; cursor: pointer; }
+.presence-overflow summary::-webkit-details-marker { display: none; }
+
+.presence-overflow ul,
+.presence-feedback {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-strong);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  font-size: 0.75rem;
+}
+
+.presence-overflow ul {
+  position: absolute;
+  z-index: 3;
+  top: calc(100% + 6px);
+  right: 0;
+  width: max-content;
+  max-width: 180px;
+  max-height: 180px;
+  margin: 0;
+  padding: 8px 12px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  list-style: none;
+}
+
+.presence-feedback {
   position: absolute;
   z-index: 1;
-  top: calc(var(--inset) + var(--header-height) + 12px);
+  top: calc(var(--inset) + var(--header-height) + 8px);
   left: var(--inset);
-  width: 168px;
-  max-width: calc(100% - 2 * var(--inset));
-  padding: 8px 10px;
-  color: var(--text-strong);
-  font-size: 0.75rem;
-  line-height: 16px;
+  padding: 6px 10px;
   pointer-events: none;
 }
 
-.presence-roster h2 { margin: 0 0 4px; font-size: inherit; font-weight: 600; }
-.presence-roster p { margin: 0; }
-.presence-roster ul {
-  display: grid;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.presence-roster ul[tabindex] { max-height: 100px; overflow: auto; pointer-events: auto; }
-.presence-roster li { overflow-wrap: anywhere; }
-.presence-roster ul:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.presence-feedback p { margin: 0; }
+.live-version { font-size: 0.75rem; color: var(--text-strong); }
 
 .frost {
   background: var(--floating);
@@ -386,6 +412,44 @@ button:disabled { cursor: default; opacity: 0.55; }
 }
 
 .canvas-control-group { display: flex; flex-wrap: wrap; justify-content: center; max-width: 100%; }
+
+.drawing-style-controls {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.drawing-colors { display: flex; }
+
+.drawing-swatch span {
+  display: block;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--control-border);
+  border-radius: 50%;
+}
+
+.drawing-swatch[aria-pressed='true'] span {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.drawing-width {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 6px;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.drawing-width input { width: 78px; accent-color: var(--focus); }
+.drawing-width output { min-width: 2ch; text-align: right; }
 
 .board-text-input {
   display: grid;
@@ -619,10 +683,18 @@ button:disabled { cursor: default; opacity: 0.55; }
   .workspace[data-replay='true'] .workspace-status { grid-area: 2 / 1; }
   .workspace[data-replay='true'] .return-live { grid-area: 2 / 2; justify-self: end; }
   .workspace-side { top: calc(var(--inset) + var(--header-height) + 8px); }
-  .presence-roster {
-    top: calc(var(--inset) + var(--header-height) + 8px);
-    width: min(130px, calc(100% - 248px - 3 * var(--inset)));
-    min-width: min(92px, calc(100% - 2 * var(--inset)));
+  .workspace[data-editor='true'][data-replay='false'] { --header-height: 98px; }
+  .workspace[data-editor='true'][data-replay='false'] .workspace-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: 44px 44px;
+    gap: 4px;
+    align-content: center;
+  }
+  .workspace[data-editor='true'][data-replay='false'] .workspace-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+    gap: 0;
   }
   .history-panel { width: 248px; background: var(--history-dense); }
   .history-panel h2 { font-size: 1rem; line-height: 22px; }
