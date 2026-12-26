@@ -4,13 +4,26 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      staging_action:
+        description: Verify the code, test Docker Hub with a harmless image, or publish Whiteboard
+        type: choice
+        default: verify-only
+        options:
+          - verify-only
+          - probe-docker-hub
+          - publish-staging
 
 permissions:
   contents: read
 
+env:
+  STAGING_REPOSITORY: meelan404/mr-white-staging
+
 jobs:
   verify:
     name: Maven verify (Java 21)
+    if: inputs.staging_action != 'probe-docker-hub'
     runs-on: ubuntu-latest
     steps:
       - name: Check out the pull request
@@ -32,6 +45,7 @@ jobs:
 
   browser:
     name: Browser E2E (Chromium)
+    if: inputs.staging_action != 'probe-docker-hub'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -78,11 +92,13 @@ jobs:
 
   image:
     name: Packaged image (Linux amd64)
+    if: inputs.staging_action != 'probe-docker-hub'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       WHITEBOARD_IMAGE: whiteboard:sha-${{ github.sha }}
     outputs:
+      release-artifact: ${{ steps.release.outputs.artifact }}
       image-id: ${{ steps.build.outputs.id }}
     steps:
       - uses: actions/checkout@v7
@@ -116,62 +132,156 @@ jobs:
           path: frontend/test-results/release
           if-no-files-found: ignore
           retention-days: 7
+      - name: Name the release artifact for an owner dispatch on main
+        id: release
+        if: >-
+          github.event_name == 'workflow_dispatch' &&
+          github.ref == 'refs/heads/main' &&
+          github.actor == github.repository_owner &&
+          github.triggering_actor == github.repository_owner &&
+          inputs.staging_action == 'publish-staging'
+        run: printf 'artifact=tested-image-%s\n' "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - name: Save tested image
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+        if: steps.release.outputs.artifact != ''
         run: docker image save -o "$RUNNER_TEMP/whiteboard.tar" "$WHITEBOARD_IMAGE"
       - name: Transfer tested image to publication job
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+        if: steps.release.outputs.artifact != ''
         uses: actions/upload-artifact@v7
         with:
-          name: tested-image
+          name: ${{ steps.release.outputs.artifact }}
           path: ${{ runner.temp }}/whiteboard.tar
+          if-no-files-found: error
           compression-level: 0
           retention-days: 1
 
-  publish:
-    name: Publish verified image to Docker Hub
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+  publish-staging:
+    name: Push image to private Docker Hub staging
+    if: >-
+      !cancelled() &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == github.repository_owner &&
+      github.triggering_actor == github.repository_owner &&
+      (inputs.staging_action == 'probe-docker-hub' ||
+      (inputs.staging_action == 'publish-staging' &&
+      needs.verify.result == 'success' && needs.browser.result == 'success' &&
+      needs.image.result == 'success' && needs.image.outputs.release-artifact != ''))
     needs: [verify, browser, image]
-    environment: docker-hub
+    environment: docker-hub-staging
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
-      group: docker-hub-${{ github.sha }}
+      group: docker-hub-staging
       cancel-in-progress: false
     env:
       WHITEBOARD_IMAGE: whiteboard:sha-${{ github.sha }}
-      DOCKERHUB_IMAGE: ${{ vars.DOCKERHUB_IMAGE }}
-      DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
       TESTED_IMAGE_ID: ${{ needs.image.outputs.image-id }}
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@v7
         with:
-          name: tested-image
+          persist-credentials: false
+      - name: Verify Docker Hub reports a private repository
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: python3 ops/release/check-dockerhub-private.py --before-publish "$STAGING_REPOSITORY"
+      - name: Authenticate to Docker Hub
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "${STAGING_REPOSITORY%/*}" --password-stdin
+      - name: Require a private registry probe before publishing Whiteboard
+        if: inputs.staging_action == 'publish-staging'
+        shell: bash
+        run: |
+          probe="docker.io/$STAGING_REPOSITORY:staging-access-probe"
+          docker image pull --platform linux/amd64 "$probe" | tee "$RUNNER_TEMP/docker-hub-probe.log"
+          test "$(docker image inspect "$probe" --format '{{index .Config.Labels "dev.whiteboard.registry-probe"}}')" = 'true'
+          digest=$(awk '/^Digest: sha256:/ {print $2}' "$RUNNER_TEMP/docker-hub-probe.log")
+          python3 ops/release/check-dockerhub-private.py "$STAGING_REPOSITORY" "$digest"
+      - uses: actions/download-artifact@v8
+        if: inputs.staging_action == 'publish-staging'
+        with:
+          name: ${{ needs.image.outputs.release-artifact }}
           path: ${{ runner.temp }}
       - name: Load and verify tested image
+        if: inputs.staging_action == 'publish-staging'
         run: |
           docker image load -i "$RUNNER_TEMP/whiteboard.tar"
           test "$(docker image inspect "$WHITEBOARD_IMAGE" --format '{{.Id}}')" = "$TESTED_IMAGE_ID"
           test "$(docker image inspect "$WHITEBOARD_IMAGE" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$GITHUB_SHA"
-          [[ "$DOCKERHUB_IMAGE" =~ ^[a-z0-9_-]+/[a-z0-9._-]+$ ]]
-          test -n "$DOCKERHUB_USERNAME"
+      - name: Build the harmless registry probe
+        if: inputs.staging_action == 'probe-docker-hub'
+        run: |
+          context=$(mktemp -d)
+          trap 'unlink "$context/probe.txt"; rmdir "$context"' EXIT
+          printf '%s\n' 'Whiteboard registry access check' > "$context/probe.txt"
+          docker build --platform linux/amd64 -t whiteboard-registry-probe:local -f- "$context" <<'DOCKERFILE'
+          FROM scratch
+          LABEL dev.whiteboard.registry-probe="true"
+          COPY probe.txt /probe.txt
+          DOCKERFILE
+      - name: Push the selected image and record its digest
+        id: push
+        env:
+          STAGING_ACTION: ${{ inputs.staging_action }}
+        shell: bash
+        run: |
+          image="docker.io/$STAGING_REPOSITORY"
+          if [[ "$STAGING_ACTION" == 'probe-docker-hub' ]]; then
+            source_image=whiteboard-registry-probe:local
+            tag="$image:staging-access-probe"
+          else
+            source_image="$WHITEBOARD_IMAGE"
+            tag="$image:sha-$GITHUB_SHA"
+          fi
+          docker image tag "$source_image" "$tag"
+          docker image push "$tag" | tee "$RUNNER_TEMP/docker-hub-push.log"
+          digest=$(awk '/digest: sha256:/ {print $3}' "$RUNNER_TEMP/docker-hub-push.log")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+          {
+            printf 'Published `%s`\n\n' "$tag"
+            printf 'Registry reference `%s@%s`\n\n' "$image" "$digest"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Clear Docker Hub credentials
+        if: always()
+        run: docker logout
+
+  verify-private-staging:
+    name: Verify private Docker Hub access by digest
+    # The probe intentionally skips the app checks upstream of publish-staging.
+    if: >-
+      !cancelled() &&
+      needs.publish-staging.result == 'success' &&
+      github.triggering_actor == github.repository_owner
+    needs: publish-staging
+    environment: docker-hub-staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      STAGING_DIGEST: ${{ needs.publish-staging.outputs.digest }}
+      STAGING_ACTION: ${{ inputs.staging_action }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Confirm anonymous manifest access is denied
+        run: python3 ops/release/check-dockerhub-private.py "$STAGING_REPOSITORY" "$STAGING_DIGEST"
       - name: Authenticate to Docker Hub
         env:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
-      - name: Push immutable revision and record digest
-        shell: bash
+        run: printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "${STAGING_REPOSITORY%/*}" --password-stdin
+      - name: Pull and verify the published digest
         run: |
-          tag="docker.io/$DOCKERHUB_IMAGE:sha-$GITHUB_SHA"
-          docker image tag "$WHITEBOARD_IMAGE" "$tag"
-          docker image push "$tag" | tee "$RUNNER_TEMP/whiteboard-push.log"
-          digest=$(awk '/digest: sha256:/ {print $3}' "$RUNNER_TEMP/whiteboard-push.log")
-          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-          {
-            printf 'Published `%s`\n\n' "$tag"
-            printf 'Deploy by digest `docker.io/%s@%s`\n\n' "$DOCKERHUB_IMAGE" "$digest"
-            printf 'Source `%s`, tested image `%s`\n' "$GITHUB_SHA" "$TESTED_IMAGE_ID"
-          } >> "$GITHUB_STEP_SUMMARY"
-      - name: Clear registry credentials
+          reference="docker.io/$STAGING_REPOSITORY@$STAGING_DIGEST"
+          docker image pull --platform linux/amd64 "$reference"
+          if [ "$STAGING_ACTION" = 'probe-docker-hub' ]; then
+            test "$(docker image inspect "$reference" --format '{{index .Config.Labels "dev.whiteboard.registry-probe"}}')" = 'true'
+          else
+            test "$(docker image inspect "$reference" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$GITHUB_SHA"
+          fi
+          printf 'Verified anonymous denial and authenticated pull for `%s`\n' "$reference" >> "$GITHUB_STEP_SUMMARY"
+      - name: Clear Docker Hub credentials
         if: always()
         run: docker logout

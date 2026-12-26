@@ -137,8 +137,8 @@ Dependencies — P05-M02..M03.
 
 | Task        | State       | Work and deliverable                                                                                                |
 | ----------- | ----------- | ------------------------------------------------------------------------------------------------------------------- |
-| P05-M04-T01 | review      | Stop A, continue through B, retry a previously committed stroke, and compare final ordered state with a fresh read. |
-| P05-M04-T02 | review      | Record replay work/timing and separate lost-notice and instance-failure recovery measurements.                      |
+| P05-M04-T01 | completed   | Stop A, continue through B, retry a previously committed stroke, and compare final ordered state with a fresh read. |
+| P05-M04-T02 | completed   | Record replay work/timing and separate lost-notice and instance-failure recovery measurements.                      |
 
 **Technical approach and trade-offs.** Keep the Java client cursor across a switch between explicit local URLs. Use the same seeded dataset for snapshot/full replay comparisons.
 
@@ -190,13 +190,13 @@ The shutdown-to-recovery samples include the test's save through B. The test exp
 
 ## Phase completion and exclusions
 
-Complete when all required tasks meet their milestone acceptance and the [shared Definition of Done](../README.md#definition-of-done). Deliverables are the working increments above, regression evidence, updated API/setup/design references where affected, and recorded decisions.
+**Completed on 10 December 2026.** All four milestones met their acceptance criteria. [PR #19](https://github.com/mee-lan/mr-white/pull/19) integrated P05-M04, and merge commit [`dbebb88`](https://github.com/mee-lan/mr-white/commit/dbebb88b07d8414f3ddd40ef2997c08b663fd66d) was verified on `main`. The [final PR CI run](https://github.com/mee-lan/mr-white/actions/runs/48608045310) passed Maven verify and Chromium E2E. The P5-D3 and P5-D4 results above came from the local opt-in run.
 
 Excluded — Hosting-provider selection, public onboarding, permanent event-stream infrastructure, and performance promises.
 
 ## Decisions and next action
 
-Review and integrate P05-M04. Verify the merge before marking the milestone complete.
+The next task is [P06-M01-T01](06-accounts-and-board-management.md#p06-m01), starting with design review for migrating demo identities and handling access and refresh tokens.
 
 ## Change record
 
@@ -212,6 +212,7 @@ Review and integrate P05-M04. Verify the merge before marking the milestone comp
 | 2026-12-10 | Verify P05-M03 integration and prepare the two-instance failover check. | [PR #18](https://github.com/mee-lan/mr-white/pull/18) merged at `cb081e9`. |
 | 2026-12-10 | Verify Java watcher failover and same-key retry across instances. | [P5-D1 and P5-D2 evidence](#p05-m04) |
 | 2026-12-10 | Measure warm replay, missed-notice recovery, and instance failover. | [P5-D3 and P5-D4 evidence](#p05-m04) |
+| 2026-12-10 | Verify P05-M04 integration and close Phase 05. | [PR #19](https://github.com/mee-lan/mr-white/pull/19) merged at `dbebb88`. |
 
 ## Legacy acceptance cross-reference
 

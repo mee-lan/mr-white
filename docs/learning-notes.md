@@ -66,9 +66,19 @@ If Lee views version 1 while live catch-up reaches version 105, History still sh
 
 A save receipt tells Maya which committed sequence belongs to her queued stroke. Applying that event and removing its optimistic copy in the same state update prevents double drawing. If the receipt is lost, the browser hides the uncertain preview until a retry with the original key returns the sequence. Identical stroke geometry can belong to two independent saves. [Browser recovery decision](adr/0007-recover-from-the-board-event-log.md#browser-integration)
 
+## Retain progress across instance failover
+
+If Lee's watcher applied sequence 1 on A, its first request on B asks for events after 1. That cursor tells B where Lee's drawing stopped. If Maya retries the first save through B, her original idempotency key lets B return sequence 1 again. The test stops A, verifies the first catch-up cursor on B, and checks that both the drawing and durable event count contain the two strokes exactly once. [Failover test](../backend/src/test/java/dev/whiteboard/board/CrossInstanceBoardUpdatesTest.java)
+
+The snapshot at 900 reduced replay from 1,000 event rows to 100 in the local comparison. Both reads still assembled 1,000 strokes, so the warm median moved only from 2.735 ms to 2.628 ms. This is why the harness measures work and latency separately. [Replay measurements](phases/05-durable-recovery.md#p05-m04)
+
 ## Revoke renewal across instances
 
 Lee's access JWT names his account and one login session. B verifies its signature and expiry locally. When A signs Lee out, PostgreSQL blocks renewal on both instances, and his browser clears its cookies. A copied access JWT remains usable until its original expiry. Refresh spends the previous credential and writes its replacement in one transaction so reuse can revoke further renewal. [JWT and logout decision](adr/0009-persist-accounts-and-rotate-browser-sessions.md#logout-and-live-access)
+
+## Redeem invitations and enforce board roles
+
+Lee may edit Maya's board and own a fork he creates. The owner role comes from Lee's membership on the new board. A username invite is bound to the chosen account, while a share link can grant one new membership. Redemption locks the board, rechecks the invitation, and commits membership and acceptance together. A concurrent redeemer sees the spent invitation after the first commit. [Board ownership and invitation decision](adr/0010-own-boards-and-redeem-invitations.md)
 
 ## Test the boundary that can fail
 

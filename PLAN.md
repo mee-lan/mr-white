@@ -10,9 +10,11 @@ The completion target is a versioned portfolio release deployed to a separate en
 
 Phases 07–09 are integrated. [Phase 09 — Performance and resilience](docs/phases/09-performance-and-resilience.md) is completed through [PR #24](https://github.com/mee-lan/mr-white/pull/24), merged on 16 December 2026 as `f46a93c` after Maven and Chromium CI passed. The accepted local budgets and unmet stretch goals remain recorded in the phase plan.
 
-[P10-M01 — Reproducible release artifact](docs/phases/10-release-and-operations.md#p10-m01) is complete through [PR #25](https://github.com/mee-lan/mr-white/pull/25). The packaged demos and owner-triggered publication workflow are integrated. The first Docker Hub publication awaits owner authorization.
+[P10-M01 — Reproducible release artifact](docs/phases/10-release-and-operations.md#p10-m01) is complete through [PR #25](https://github.com/mee-lan/mr-white/pull/25). P10-M02 uses a private Docker Hub repository for staging images.
 
-Active: [P07-M04 — Whiteboard editing and navigation](docs/phases/07-drawing-and-history-tools.md#p07-m04). Refine canvas controls, inline text, geometry editing, and new pen strokes. [P10-M02](docs/phases/10-release-and-operations.md#p10-m02) has passed its local rehearsal and is waiting on AWS account eligibility and budget approval.
+Active: [P07-M04 — Whiteboard editing and navigation](docs/phases/07-drawing-and-history-tools.md#p07-m04). The canvas controls, inline text, shape editing, and pen smoothing are in review.
+
+[P10-M02 — Deploy, observe, restore, and roll back](docs/phases/10-release-and-operations.md#p10-m02) passed the private Docker Hub release and manual Azure rehearsal. The staging resources have been removed and the rehearsal evidence is in review. Task status and evidence live in the phase plan.
 
 ## Requirements and scope
 
@@ -82,6 +84,6 @@ Java 21, Spring Boot 4, JdbcTemplate, PostgreSQL, and Flyway provide the durable
 | 2026-12-08 | Schedule deferred board zoom in Phase 07. | [P07-M02-T03](docs/phases/07-drawing-and-history-tools.md#p07-m02) |
 | 2026-12-13 | Record verified Phase 07 integration and approve the Phase 08 presence design. | [Phase 07 merge evidence](docs/phases/07-drawing-and-history-tools.md#decisions-and-next-action) · [ADR 0014](docs/adr/0014-separate-ephemeral-presence-from-durable-collaboration.md) |
 | 2026-12-16 | Complete Phase 09 after verified PR #24 merge; identify P10-M01 refinement as the next action. | [Phase 09 integration evidence](docs/phases/09-performance-and-resilience.md#verified-integration--16-december-2026) |
-| 2026-12-26 | Start an owner-approved canvas editing and navigation follow-up while the staging rehearsal awaits AWS authorization. | [P07-M04](docs/phases/07-drawing-and-history-tools.md#p07-m04) |
+| 2026-12-26 | Start an owner-approved canvas editing and navigation follow-up. | [P07-M04](docs/phases/07-drawing-and-history-tools.md#p07-m04) |
 
 Future scope changes update this table and affected phase records. Significant architectural decisions belong in ADRs.

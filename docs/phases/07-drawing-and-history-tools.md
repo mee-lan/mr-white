@@ -115,7 +115,7 @@ Excluded — CRDT/OT implementation, per-field conflict resolution, and destruct
 
 ## Decisions and next action
 
-The first three Phase 07 milestones integrated on 12 December 2026 in [PR #22](https://github.com/mee-lan/mr-white/pull/22). GitHub confirmed merge commit [`9046b60`](https://github.com/mee-lan/mr-white/commit/9046b608fff3a19ac29634ba25d64f28ac69951a) on `main` and successful CI for Phase 07 head `9a6e961`. P08–P09 later integrated. The owner approved P07-M04 as a follow-up while staging awaits AWS authorization.
+The first three Phase 07 milestones integrated on 12 December 2026 in [PR #22](https://github.com/mee-lan/mr-white/pull/22). GitHub confirmed merge commit [`9046b60`](https://github.com/mee-lan/mr-white/commit/9046b608fff3a19ac29634ba25d64f28ac69951a) on `main` and successful CI for Phase 07 head `9a6e961`. P08–P09 later integrated. The owner approved P07-M04 as a follow-up. The [Phase 10 plan](10-release-and-operations.md#p10-m02) records the completed Azure rehearsal and its review status.
 
 ## Change record
 

@@ -20,8 +20,8 @@ Dependencies — P04-M04.
 
 | Task | State | Work and deliverable |
 | --- | --- | --- |
-| P06-M01-T01 | review | Approve identity migration, password policy, access/refresh token lifecycle, revocation, browser storage, CSRF, and SSE authentication design in an ADR. |
-| P06-M01-T02 | review | Implement persistence and registration/login/logout/refresh in small verified increments, including migration of existing memberships and idempotency identities. |
+| P06-M01-T01 | completed | Approve identity migration, password policy, access/refresh token lifecycle, revocation, browser storage, CSRF, and SSE authentication design in an ADR. |
+| P06-M01-T02 | completed | Implement persistence and registration/login/logout/refresh in small verified increments, including migration of existing memberships and idempotency identities. |
 
 **Owner decision on 11 December 2026.** Use JWT access tokens and opaque rotating refresh tokens in HttpOnly cookies. Migrate the existing identities to account UUIDs, provision Maya and Lee through a trusted path, and reserve the remaining legacy names. [ADR 0009](../adr/0009-persist-accounts-and-rotate-browser-sessions.md) describes the approved design, including native EventSource and PostgreSQL-backed revocation.
 
@@ -45,8 +45,8 @@ Dependencies — P06-M01.
 
 | Task | State | Work and deliverable |
 | --- | --- | --- |
-| P06-M02-T01 | review | Define owner powers, membership changes, fork ownership, invitation expiry/revocation, and share-link role restrictions. |
-| P06-M02-T02 | review | Deliver create/list/open boards, owner/editor/viewer roles, username invitations, and share-link acceptance with browser flows. |
+| P06-M02-T01 | completed | Define owner powers, membership changes, fork ownership, invitation expiry/revocation, and share-link role restrictions. |
+| P06-M02-T02 | completed | Deliver create/list/open boards, owner/editor/viewer roles, username invitations, and share-link acceptance with browser flows. |
 
 **Owner decision on 11 December 2026.** Maya owns the known Workshop board. Other legacy boards and forks preserve existing access and receive an owner through explicit assignment. The person who creates a board or a fork owns it. Editors can invite people to forks they own. [ADR 0010](../adr/0010-own-boards-and-redeem-invitations.md) defines the role matrix and the username and share-link contracts.
 
@@ -62,13 +62,13 @@ Dependencies — P06-M01.
 
 ## Phase completion and exclusions
 
-Complete when all required tasks meet their milestone acceptance and the [shared Definition of Done](../README.md#definition-of-done). Deliverables are the working increments above, regression evidence, updated API/setup/design references where affected, and recorded decisions.
+**Completed on 11 December 2026.** [PR #20](https://github.com/mee-lan/mr-white/pull/20) integrated P06-M01 and P06-M02. The merge commit [`b20cea9`](https://github.com/mee-lan/mr-white/commit/b20cea92334c4bcf9b4e3a01febfafa91a228e8c) was verified on `main`. [PR CI](https://github.com/mee-lan/mr-white/actions/runs/48820150932) passed Maven verify and Chromium E2E.
 
 Excluded — Enterprise SSO, payments, and a commercial service account-support commitment.
 
 ## Decisions and next action
 
-Review and integrate Phase 06. Verify the merge before marking the milestones complete.
+Next is [P07-M01-T01](07-drawing-and-history-tools.md#p07-m01), the design review for shape identity, event compatibility, and conflict rules.
 
 ## Change record
 
@@ -79,3 +79,4 @@ Review and integrate Phase 06. Verify the merge before marking the milestones co
 | 2026-12-11 | Verify account migration, session lifecycle, and browser entry locally. | [P06-M01 evidence](#p06-m01) |
 | 2026-12-11 | Approve Workshop ownership, explicit legacy assignment, and shareable forks. | [ADR 0010](../adr/0010-own-boards-and-redeem-invitations.md) |
 | 2026-12-11 | Verify ownership, invitation redemption, and live access changes. | [P06-M02 evidence](#p06-m02) |
+| 2026-12-11 | Verify both milestone commits landed and close Phase 06. | [PR #20](https://github.com/mee-lan/mr-white/pull/20) merged at `b20cea9`. |

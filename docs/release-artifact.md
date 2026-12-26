@@ -18,12 +18,12 @@ In IntelliJ, open `backend/pom.xml` with JDK 21 and run `PostgreSqlStartupTest` 
 
 ## Publish through GitHub Actions
 
-1. Create the destination Docker Hub repository. Under tag mutability, enable immutable tags matching `^sha-[0-9a-f]{40}$` before the first run. [Docker Hub immutable tags](https://docs.docker.com/docker-hub/repos/manage/hub-images/immutable-tags/)
-2. Create the GitHub Actions environment `docker-hub` and restrict deployments to `main`. Set environment variables `DOCKERHUB_IMAGE` (the Docker Hub `namespace/repository`) and `DOCKERHUB_USERNAME`, and store a write-capable Docker Hub access token in the `DOCKERHUB_TOKEN` environment secret.
-3. After merge, the repository owner runs **Actions → CI → Run workflow** for `main` when ready to publish. The same revision must pass Maven, Chromium and both image smoke paths. Publication checks the original actor and any rerun actor against the owner of this personal repository. Pull requests run the same checks with no publication job.
-4. The publication job loads the saved image from the smoke job, checks its image ID and source label, and pushes `sha-<full-commit>`. Its run summary records the source revision, tested image ID, and published registry digest. A duplicate immutable tag requires a new revision for a different image.
+The **CI** workflow defaults to **verify-only**. Pull requests and default manual runs execute Maven verify, Chromium E2E, and both packaged Compose smoke tests. Only the owner can push from a manual run on `main`.
 
-To run a published revision locally, set `WHITEBOARD_IMAGE` to the `docker.io/namespace/repository@sha256:…` reference from the workflow summary, run `docker pull "$WHITEBOARD_IMAGE"`, and start either Compose profile. The content digest is the deployment identity. The Git SHA tag is useful for finding it.
+1. Create `meelan404/mr-white-staging` as a **Private** Docker Hub repository. Set the `DOCKERHUB_TOKEN` environment secret in the GitHub Actions environment `docker-hub-staging` using a Docker Hub token with Read & Write access. [Docker Hub visibility](https://docs.docker.com/docker-hub/repos/manage/access/) · [Docker access tokens](https://docs.docker.com/security/access-tokens/personal-access-tokens/)
+2. In **Actions → CI → Run workflow**, select `main` and **probe-docker-hub**. The job requires Docker Hub to report private repository visibility before pushing a scratch-based image containing only a text marker. A fresh runner checks that anonymous clients cannot read its manifest, signs in, and pulls it by exact digest.
+3. After probe verification and owner authorization, choose **publish-staging**. The job checks the private repository and the existing probe again. It waits for all three CI checks, loads the exact tested Whiteboard image, verifies its image ID and commit label, and pushes the commit tag. The separate access check performs anonymous denial and an authenticated pull by digest again.
+4. For staging and rollback, use the `docker.io/meelan404/mr-white-staging@sha256:…` reference from the successful verification job. On an operator machine, authenticate with a separate read-only Docker Hub credential, set `WHITEBOARD_IMAGE` to that reference, and run `docker pull "$WHITEBOARD_IMAGE"` before starting Compose. Keep tokens out of shell history, Compose files, and version control.
 
 ## Runtime configuration
 
